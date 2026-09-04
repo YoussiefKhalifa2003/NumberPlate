@@ -1342,8 +1342,9 @@ async function boot() {
     resetPage();
   });
   ["av-type", "av-digits"].forEach((id) => $(id).addEventListener("change", resetAv));
-  $("av-q").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") resetAv();
+  $("av-q").addEventListener("input", (e) => {
+    e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
+    resetAv();
   });
   $("prev-page").addEventListener("click", () => {
     state.offset = Math.max(0, state.offset - state.limit);

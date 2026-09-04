@@ -605,7 +605,7 @@ function createPlanner(cfg) {
     if (!box) return [];
     return [...box.querySelectorAll("[data-pat].is-on")]
       .map((btn) => btn.dataset.pat)
-      .filter((p) => p && p !== "any");
+      .filter((p) => p && p !== "any" && p !== "786");
   }
 
   function setPrefer(list) {
@@ -798,6 +798,173 @@ function createPlanner(cfg) {
     const exp = el("export");
     if (again) again.disabled = on || !lastPayload;
     if (exp) exp.disabled = on || !lastPayload;
+    const desk = el("buildDesk");
+    if (desk) {
+      desk.closest(".sk-card")?.classList.toggle("is-building", on);
+      if (on) resetBuildDesk();
+      else desk.hidden = true;
+    }
+    const target = el("target");
+    if (target) target.disabled = on;
+    const dateEl = el("date");
+    if (dateEl) dateEl.disabled = on;
+    const presets = el("presets");
+    if (presets) presets.querySelectorAll("button").forEach((b) => { b.disabled = on; });
+  }
+
+  const BUILD_STAGES = ["stock", "score", "shortlist", "mix", "price", "pack", "trend"];
+
+  function stageCopy(ev) {
+    const stage = ev && ev.stage;
+    const n = ev && ev.n != null ? Number(ev.n).toLocaleString("en-AE") : "";
+    const done = ev && ev.done != null ? Number(ev.done).toLocaleString("en-AE") : "";
+    const of = ev && ev.of != null ? Number(ev.of).toLocaleString("en-AE") : "";
+    const plate = ev && ev.plate != null ? String(ev.plate) : "";
+    if (stage === "stock") return n ? t("strategy_build_stock_n", { n }) : t("strategy_build_stock");
+    if (stage === "score") return t("strategy_build_score");
+    if (stage === "shortlist") return n ? t("strategy_build_short", { n }) : t("strategy_build_hold");
+    if (stage === "mix") return t("strategy_build_mix");
+    if (stage === "price") {
+      if (plate && of) return t("strategy_build_price_plate", { plate, done, of });
+      return of ? t("strategy_build_price_n", { done, of }) : t("strategy_build_price");
+    }
+    if (stage === "pack") return n ? t("strategy_build_pack_n", { n }) : t("strategy_build_pack");
+    if (stage === "trend") {
+      if (plate && of) return t("strategy_build_trend_plate", { plate, done, of });
+      return of ? t("strategy_build_trend_n", { done, of }) : t("strategy_build_trend");
+    }
+    return t("strategy_go_wait");
+  }
+
+  function figureCopy(ev) {
+    if (!ev) return "";
+    if (ev.plate != null && ev.plate !== "") return String(ev.plate);
+    if (ev.n != null) return Number(ev.n).toLocaleString("en-AE");
+    if (ev.done != null && ev.of != null) {
+      return `${Number(ev.done).toLocaleString("en-AE")} / ${Number(ev.of).toLocaleString("en-AE")}`;
+    }
+    return "";
+  }
+
+  function paintFigure(ev) {
+    const fig = el("buildFigure");
+    const kindEl = el("buildKind");
+    if (!ev) {
+      if (fig) {
+        fig.hidden = true;
+        fig.textContent = "";
+      }
+      if (kindEl) {
+        kindEl.hidden = true;
+        kindEl.textContent = "";
+      }
+      return;
+    }
+    const text = figureCopy(ev);
+    if (fig && text) {
+      fig.hidden = false;
+      fig.textContent = text;
+    }
+    if (kindEl) {
+      const kind = ev.kind ? I18n.kindLo(ev.kind) : "";
+      if (kind) {
+        kindEl.hidden = false;
+        kindEl.textContent = kind;
+      } else if (text) {
+        kindEl.hidden = true;
+        kindEl.textContent = "";
+      }
+    }
+  }
+
+  function pushLog(ev) {
+    const log = el("buildLog");
+    if (!log || !ev || !ev.stage) return;
+    const text = stageCopy(ev);
+    const last = log.firstElementChild;
+    if (last && last.textContent === text) return;
+    const li = document.createElement("li");
+    li.textContent = text;
+    log.prepend(li);
+    while (log.children.length > 8) log.lastElementChild.remove();
+  }
+
+  function resetBuildDesk() {
+    const desk = el("buildDesk");
+    const now = el("buildNow");
+    const steps = el("buildSteps");
+    const log = el("buildLog");
+    if (!desk || !steps) return;
+    desk.hidden = false;
+    steps.innerHTML = BUILD_STAGES.map(
+      (id, i) =>
+        `<li data-stage="${id}"><span>${pad2(i + 1)}</span><strong>${stageCopy({ stage: id })}</strong></li>`
+    ).join("");
+    if (now) now.textContent = t("strategy_go_wait");
+    if (log) log.innerHTML = "";
+    paintFigure(null);
+  }
+
+  function paintBuild(ev) {
+    const now = el("buildNow");
+    const steps = el("buildSteps");
+    if (!steps || !ev || !ev.stage) return;
+    const idx = BUILD_STAGES.indexOf(ev.stage);
+    steps.querySelectorAll("li").forEach((li) => {
+      const i = BUILD_STAGES.indexOf(li.dataset.stage);
+      li.classList.toggle("is-done", idx >= 0 && i < idx);
+      li.classList.toggle("is-on", li.dataset.stage === ev.stage);
+      if (li.dataset.stage === ev.stage) {
+        const label = li.querySelector("strong");
+        if (label) label.textContent = stageCopy(ev);
+      }
+    });
+    if (now) now.textContent = stageCopy(ev);
+    paintFigure(ev);
+    pushLog(ev);
+  }
+
+  async function streamPlan(body) {
+    const r = await fetch("/api/strategy/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const ctype = r.headers.get("content-type") || "";
+    if (!r.ok) {
+      const data = await r.json().catch(() => ({}));
+      const detail = data.detail;
+      throw new Error(typeof detail === "string" ? detail : t("strategy_bad_input"));
+    }
+    if (!r.body || !ctype.includes("ndjson")) {
+      return jpost("/api/strategy", body);
+    }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    let plan = null;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, { stream: true });
+      const parts = buf.split("\n");
+      buf = parts.pop() || "";
+      for (const line of parts) {
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.stage === "error") throw new Error(ev.detail || t("strategy_bad_input"));
+        if (ev.stage === "done") plan = ev.plan;
+        else paintBuild(ev);
+      }
+    }
+    if (buf.trim()) {
+      const ev = JSON.parse(buf);
+      if (ev.stage === "error") throw new Error(ev.detail || t("strategy_bad_input"));
+      if (ev.stage === "done") plan = ev.plan;
+      else paintBuild(ev);
+    }
+    if (!plan) throw new Error(t("strategy_bad_input"));
+    return plan;
   }
 
   async function build(seed) {
@@ -813,7 +980,7 @@ function createPlanner(cfg) {
     if (seed != null) body.seed = seed;
     setBusy(true);
     try {
-      const data = await jpost("/api/strategy", body);
+      const data = await streamPlan(body);
       render(data);
     } catch (err) {
       setErr(`${t("strategy_bad_input")} ${err.message || ""}`.trim());
@@ -838,7 +1005,7 @@ function createPlanner(cfg) {
       q.set("n_classic", String(mix.classic || 0));
       q.set("n_motorcycle", String(mix.motorcycle || 0));
     }
-    const prefer = lastPayload.prefer_patterns || [];
+    const prefer = (lastPayload.prefer_patterns || []).filter((p) => p !== "786");
     if (prefer.length) q.set("prefer_patterns", prefer.join(","));
     const a = document.createElement("a");
     a.href = "/api/strategy/export?" + q.toString();
@@ -1044,4 +1211,10 @@ const PatternPlan = createPlanner({
   rail: "pattern-rail",
   back: "pattern-back",
   next: "pattern-next",
+  buildDesk: "pattern-build",
+  buildNow: "pattern-build-now",
+  buildSteps: "pattern-build-steps",
+  buildFigure: "pattern-build-figure",
+  buildKind: "pattern-build-kind",
+  buildLog: "pattern-build-log",
 });

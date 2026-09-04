@@ -1,5 +1,5 @@
 const Charts = (() => {
-  const PALETTE = [
+  const PAPER_PALETTE = [
     "#9f1d16",
     "#2f4f4a",
     "#3d4a73",
@@ -15,17 +15,22 @@ const Charts = (() => {
     "#3b82f6",
     "#22c55e",
     "#a78bfa",
-    "#f59e0b",
+    "#eab308",
     "#22d3ee",
+    "#f97316",
     "#f43f5e",
-    "#818cf8",
-    "#34d399",
-    "#fb923c",
     "#38bdf8",
+    "#84cc16",
+    "#818cf8",
   ];
 
+  function isDash() {
+    return document.documentElement.classList.contains("market-night")
+      || document.body.classList.contains("market-night");
+  }
+
   function palette() {
-    return document.body.classList.contains("dash-market") ? DASH_PALETTE : PALETTE;
+    return isDash() ? DASH_PALETTE : PAPER_PALETTE;
   }
 
   function clear(mount) {
@@ -534,7 +539,7 @@ const Charts = (() => {
         path.setAttribute("d", donutPath(cx, cy, outer, r0, a0, a1));
       }
       path.setAttribute("fill", color);
-      path.setAttribute("stroke", on ? "#1c140c" : "#efe4cc");
+      path.setAttribute("stroke", on ? (isDash() ? "#93c5fd" : "#1c140c") : (isDash() ? "#0b1220" : "#efe4cc"));
       path.setAttribute("stroke-width", on ? "2.4" : "1.5");
       path.setAttribute("opacity", off ? "0.18" : "1");
       if (on) {
@@ -1557,7 +1562,8 @@ const Charts = (() => {
     bulletList,
     rings,
     matrixGrid,
-    PALETTE,
-    palette,
+    get PALETTE() {
+      return palette();
+    },
   };
 })();

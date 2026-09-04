@@ -1,5 +1,5 @@
 const MIN_TARGET = 50000;
-const MAX_TARGET = 2000000000;
+const MAX_TARGET = 500000000;
 const MIN_LOTS = 8;
 const MAX_LOTS = 80;
 const MAX_SEED = 2147483646;
@@ -17,8 +17,10 @@ function createPlanner(cfg) {
   let inflight = false;
   let facesReady = false;
   let maxStep = 1;
+  let viewStep = 1;
   let innerOpen = false;
   let built = false;
+  const pager = Boolean(cfg.pager);
 
   function yearBounds() {
     const y = new Date().getFullYear();
@@ -164,16 +166,165 @@ function createPlanner(cfg) {
     return page.querySelector(`.sk-setup [data-step="${n}"]`);
   }
 
+  function lotsReady() {
+    const sum = splitSum();
+    if (sum != null) return sum >= MIN_LOTS && sum <= MAX_LOTS;
+    const n = Number(el("lots") && el("lots").value);
+    return Number.isInteger(n) && n >= MIN_LOTS && n <= MAX_LOTS;
+  }
+
+  function stepReady(n) {
+    if (pager && mode === "pattern") {
+      if (n <= 1) return kindReady() && lotsReady();
+      if (n === 2) return stepReady(1) && patternReady();
+      if (n === 3) return stepReady(2) && dateReady() && targetReady();
+      return built;
+    }
+    if (pager && mode === "mix") {
+      if (n <= 1) return kindReady();
+      if (n === 2) return stepReady(1) && dateReady() && targetReady();
+      if (n === 3) return stepReady(2) && lotsReady();
+      return built;
+    }
+    if (n <= 1) return mode === "pattern" ? patternReady() : kindReady();
+    if (n === 2) return stepReady(1) && dateReady() && targetReady();
+    if (n === 3) {
+      if (mode === "pattern") return stepReady(2) && kindReady() && lotsReady();
+      return stepReady(2) && lotsReady();
+    }
+    return built;
+  }
+
+  function nextIssue() {
+    if (pager && mode === "mix") {
+      if (viewStep === 1 && !kindReady()) return t("strategy_need_kind");
+      if (viewStep === 2) {
+        if (!dateReady()) return t("strategy_need_month");
+        if (!targetReady()) return t("strategy_need_target");
+      }
+      if (viewStep === 3 && !lotsReady()) return t("strategy_bad_input");
+      return "";
+    }
+    if (pager && mode === "pattern") {
+      if (viewStep === 1) {
+        if (!kindReady()) return t("strategy_need_kind");
+        if (!lotsReady()) return t("strategy_bad_input");
+      }
+      if (viewStep === 2 && !patternReady()) return t("pattern_need");
+      if (viewStep === 3) {
+        if (!targetReady()) return t("strategy_need_target");
+        if (!dateReady()) return t("strategy_need_month");
+      }
+      return "";
+    }
+    if (viewStep === 1) {
+      if (mode === "pattern" && !patternReady()) return t("pattern_need");
+      if (mode === "mix" && !kindReady()) return t("strategy_need_kind");
+    }
+    if (viewStep === 2) {
+      if (!targetReady()) return t("strategy_need_target");
+      if (!dateReady()) return t("strategy_need_month");
+    }
+    if (viewStep === 3) {
+      if (mode === "pattern" && !kindReady()) return t("strategy_need_kind");
+      if (!lotsReady()) return t("strategy_bad_input");
+    }
+    return "";
+  }
+
+  function gotoStep(n) {
+    const next = Number(n);
+    if (!Number.isInteger(next) || next < 1 || next > 4) return;
+    if (next === viewStep) return;
+    if (next > viewStep) {
+      if (next === 4 && !built) return;
+      if (next > maxStep && next !== viewStep + 1) return;
+      if (next === viewStep + 1 && !stepReady(viewStep)) return;
+      maxStep = Math.max(maxStep, next === 4 ? 3 : next);
+    }
+    viewStep = next;
+    paintPager();
+  }
+
+  function advance() {
+    if (!pager || inflight) return;
+    const issue = nextIssue();
+    if (issue) {
+      setErr(issue);
+      return;
+    }
+    setErr("");
+    if (viewStep === 3) {
+      build(null);
+      return;
+    }
+    gotoStep(viewStep + 1);
+  }
+
+  function paintPager() {
+    const page = el("page");
+    if (!page || !pager) return;
+    const form = el("form");
+    if (form) form.hidden = viewStep === 4;
+    [1, 2, 3].forEach((n) => {
+      const card = stepCard(n);
+      if (!card) return;
+      const on = viewStep === n;
+      card.hidden = !on;
+      card.classList.toggle("is-in", on);
+    });
+    const preview = el("preview");
+    if (preview) {
+      preview.hidden = viewStep !== 4;
+      preview.classList.toggle("is-in", viewStep === 4);
+    }
+    const whenCol = el("whenCol");
+    const targetCol = el("targetCol");
+    if (whenCol) {
+      whenCol.hidden = false;
+      whenCol.classList.add("is-in");
+    }
+    if (targetCol) {
+      targetCol.hidden = false;
+      targetCol.classList.add("is-in");
+    }
+    const back = el("back");
+    const next = el("next");
+    if (back) back.disabled = viewStep <= 1 || inflight;
+    if (next) {
+      next.hidden = viewStep === 4;
+      if (viewStep === 3) {
+        next.textContent = inflight ? t("strategy_go_wait") : t("strategy_go");
+        next.disabled = inflight || !stepReady(3);
+      } else {
+        next.textContent = t("strategy_next");
+        next.disabled = inflight || !stepReady(viewStep);
+      }
+    }
+    const go = el("go");
+    if (go) {
+      go.hidden = true;
+      go.disabled = true;
+    }
+    page.classList.toggle("is-built", built && viewStep === 4);
+    if (viewStep === 3) scheduleHint();
+    syncRail();
+  }
+
   function syncRail() {
     const rail = el("rail");
     if (!rail) return;
-    const current = built ? 4 : maxStep;
+    const current = pager ? viewStep : built ? 4 : maxStep;
     rail.querySelectorAll("[data-goto]").forEach((btn) => {
       const n = Number(btn.dataset.goto);
-      const ready = n <= maxStep || (n === 4 && built);
+      const ready = pager
+        ? n <= maxStep || (n === 4 && built)
+        : n <= maxStep || (n === 4 && built);
       btn.disabled = !ready;
       btn.classList.toggle("is-ready", ready);
       btn.classList.toggle("is-on", n === current);
+      if (n === current) btn.setAttribute("aria-current", "step");
+      else btn.removeAttribute("aria-current");
     });
   }
 
@@ -187,6 +338,10 @@ function createPlanner(cfg) {
   }
 
   function syncWizard() {
+    if (pager) {
+      paintPager();
+      return;
+    }
     const page = el("page");
     if (!page) return;
 
@@ -572,6 +727,7 @@ function createPlanner(cfg) {
     lastPayload = data;
     built = true;
     maxStep = 4;
+    if (pager) viewStep = 4;
     const tally = el("tally");
     if (tally) {
       tally.textContent = t("strategy_tally", {
@@ -627,10 +783,17 @@ function createPlanner(cfg) {
   function setBusy(on) {
     inflight = on;
     const go = el("go");
-    if (go) {
+    if (go && !pager) {
       go.disabled = on;
       go.textContent = on ? t("strategy_go_wait") : t("strategy_go");
     }
+    const next = el("next");
+    if (next && pager) {
+      if (viewStep === 3) next.textContent = on ? t("strategy_go_wait") : t("strategy_go");
+      next.disabled = on || (viewStep < 4 && !stepReady(viewStep));
+    }
+    const back = el("back");
+    if (back && pager) back.disabled = on || viewStep <= 1;
     const again = el("again");
     const exp = el("export");
     if (again) again.disabled = on || !lastPayload;
@@ -737,11 +900,24 @@ function createPlanner(cfg) {
     });
 
     el("form").addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && maxStep < 3) ev.preventDefault();
+      if (ev.key !== "Enter") return;
+      if (pager) {
+        if (viewStep < 3) {
+          ev.preventDefault();
+          advance();
+        }
+        return;
+      }
+      if (maxStep < 3) ev.preventDefault();
     });
     el("form").addEventListener("submit", (ev) => {
       ev.preventDefault();
-      if (maxStep < 3 || inflight) return;
+      if (inflight) return;
+      if (pager) {
+        if (viewStep === 3) build(null);
+        return;
+      }
+      if (maxStep < 3) return;
       build(null);
     });
     const kinds = el("kinds");
@@ -788,12 +964,21 @@ function createPlanner(cfg) {
       rail.addEventListener("click", (ev) => {
         const btn = ev.target.closest("[data-goto]");
         if (!btn || btn.disabled) return;
-        const card = stepCard(Number(btn.dataset.goto));
+        const n = Number(btn.dataset.goto);
+        if (pager) {
+          gotoStep(n);
+          return;
+        }
+        const card = stepCard(n);
         if (card && !card.hidden) {
           card.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" });
         }
       });
     }
+    const back = el("back");
+    if (back) back.addEventListener("click", () => gotoStep(viewStep - 1));
+    const nextBtn = el("next");
+    if (nextBtn) nextBtn.addEventListener("click", advance);
     syncWizard();
   }
 
@@ -817,48 +1002,16 @@ function createPlanner(cfg) {
     fetchHint();
     if (lastPayload && !inflight) build(lastPayload.seed);
     const go = el("go");
-    if (go && !inflight) go.textContent = t("strategy_go");
+    if (go && !inflight && !pager) go.textContent = t("strategy_go");
+    if (pager && !inflight) paintPager();
   }
 
   return { load, refresh };
 }
 
-const Strategy = createPlanner({
-  mode: "mix",
-  page: "strategy-page",
-  form: "strategy-form",
-  type: "strategy-type",
-  kinds: "strategy-kinds",
-  split: "strategy-split",
-  nPrefix: "strategy-n-",
-  date: "strategy-date",
-  dateDay: "strategy-date-day",
-  dateMonth: "strategy-date-month",
-  dateYear: "strategy-date-year",
-  whenCol: "strategy-when-col",
-  targetCol: "strategy-target-col",
-  target: "strategy-target",
-  presets: "strategy-presets",
-  prefer: "strategy-prefer",
-  lots: "strategy-lots",
-  lotsRange: "strategy-lots-range",
-  go: "strategy-go",
-  hint: "strategy-hint",
-  err: "strategy-err",
-  preview: "strategy-preview",
-  pack: "strategy-pack",
-  short: "strategy-short",
-  mix: "strategy-mix",
-  table: "strategy-table",
-  foot: "strategy-foot",
-  again: "strategy-again",
-  export: "strategy-export",
-  tally: "strategy-tally",
-  rail: "strategy-rail",
-});
-
 const PatternPlan = createPlanner({
   mode: "pattern",
+  pager: true,
   page: "pattern-page",
   form: "pattern-form",
   type: "pattern-type",
@@ -889,4 +1042,6 @@ const PatternPlan = createPlanner({
   export: "pattern-export",
   tally: "pattern-tally",
   rail: "pattern-rail",
+  back: "pattern-back",
+  next: "pattern-next",
 });

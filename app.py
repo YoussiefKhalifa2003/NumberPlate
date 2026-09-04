@@ -21,7 +21,6 @@ from src.dashboard import (
     series as market_series,
     timeline as market_timeline,
 )
-from src.studio import studio as studio_payload
 from src.predict import load_artifacts, predict_plate, _auction_label, _safe_auction_no, _safe_str
 from src.strategy import StrategyError, export_csv, historic_hint, plan_lots, typical_sold_map
 
@@ -47,6 +46,8 @@ class StrategyIn(BaseModel):
     n_lots: int
     seed: int | None = None
     lang: str = "en"
+    kind_mix: dict[str, int] | None = None
+    prefer_patterns: list[str] | None = None
 
 
 @app.get("/")
@@ -132,11 +133,6 @@ def market_series_route(
             raise HTTPException(400, "Year must be a number or 'all'")
         year = int(year)
     return market_series(plate_type, digits, year, month, group_by)
-
-
-@app.get("/api/studio")
-def studio_route():
-    return studio_payload()
 
 
 @app.get("/api/market/auction")
@@ -245,6 +241,8 @@ def strategy_plan(body: StrategyIn):
             body.seed,
             body.lang,
             auction_date=body.auction_date,
+            kind_mix=body.kind_mix,
+            prefer_patterns=body.prefer_patterns,
         )
     except StrategyError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -258,7 +256,19 @@ def strategy_export(
     plate_type: str = "all",
     seed: int | None = None,
     lang: str = "en",
+    n_private: int | None = None,
+    n_classic: int | None = None,
+    n_motorcycle: int | None = None,
+    prefer_patterns: str = "",
 ):
+    mix = None
+    if n_private is not None or n_classic is not None or n_motorcycle is not None:
+        mix = {
+            "private": int(n_private or 0),
+            "classic": int(n_classic or 0),
+            "motorcycle": int(n_motorcycle or 0),
+        }
+    prefer = [p.strip() for p in prefer_patterns.split(",") if p.strip()]
     try:
         payload = plan_lots(
             plate_type,
@@ -268,6 +278,8 @@ def strategy_export(
             seed,
             lang,
             auction_date=auction_date,
+            kind_mix=mix,
+            prefer_patterns=prefer or None,
         )
     except StrategyError as exc:
         raise HTTPException(400, str(exc)) from exc

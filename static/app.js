@@ -16,7 +16,7 @@ const avState = {
   table: "available-table",
 };
 
-const FIT_TABS = ["book", "available"];
+const FIT_TABS = ["book", "available", "pattern"];
 const API_MAX_LIMIT = 100;
 const MIN_FIT_ROWS = 5;
 const t = (key, vars) => I18n.t(key, vars);
@@ -122,7 +122,7 @@ function trendPill(tr) {
     return `<span class="trend-pill is-unclear">${t("dash")}</span>`;
   }
   const extra = pct ? ` ${pct}%` : "";
-  return `<span class="trend-pill is-${d}"><i></i>${t("forecast_" + d)}${extra}</span>`;
+  return `<span class="trend-pill is-${d}"><i></i><strong>${t("forecast_" + d)}</strong>${extra}</span>`;
 }
 
 function trendCounts(tr) {
@@ -263,28 +263,22 @@ function syncDigitClass() {
 }
 
 function fillCategories(cats) {
-  const sel = $("category");
-  const keep = sel.value;
-  sel.innerHTML = cats
+  const html = cats
     .map((c) => `<option value="${c.category_id}">${I18n.categoryTitle(c.category_id, c.category_title)}</option>`)
     .join("");
+  const sel = $("category");
+  const keep = sel.value;
+  sel.innerHTML = html;
   const preferred = cats.find((c) => String(c.category_id) === String(keep))
     || cats.find((c) => c.category_id === 17)
     || cats[0];
   if (preferred) sel.value = preferred.category_id;
-  if ($("plate-type").value === "private") $("plate-cat-chip").textContent = sel.value;
-  const jump = $("dash-jump-cat");
-  if (jump) {
-    jump.innerHTML = sel.innerHTML;
-    jump.value = sel.value;
-  }
+  if ($("plate-type").value === "private") $("plate-cat-chip").textContent = $("category").value;
 }
 
 function syncFit(tab) {
   const name = tab || document.querySelector(".tab.is-on")?.dataset.tab || "";
-  const strategyBuilt =
-    name === "strategy" && $("panel-strategy") && $("panel-strategy").classList.contains("is-built");
-  document.body.classList.toggle("fit", FIT_TABS.includes(name) || Boolean(strategyBuilt));
+  document.body.classList.toggle("fit", FIT_TABS.includes(name));
 }
 
 function bindTabs() {
@@ -294,15 +288,14 @@ function bindTabs() {
       $("panel-value").classList.toggle("is-on", btn.dataset.tab === "value");
       $("panel-available").classList.toggle("is-on", btn.dataset.tab === "available");
       $("panel-book").classList.toggle("is-on", btn.dataset.tab === "book");
-      $("panel-strategy").classList.toggle("is-on", btn.dataset.tab === "strategy");
+      if ($("panel-pattern")) $("panel-pattern").classList.toggle("is-on", btn.dataset.tab === "pattern");
       $("panel-market").classList.toggle("is-on", btn.dataset.tab === "market");
-      $("panel-studio").classList.toggle("is-on", btn.dataset.tab === "studio");
       syncFit(btn.dataset.tab);
+      applyTheme();
       if (btn.dataset.tab === "book") loadLedger();
       if (btn.dataset.tab === "available") loadAvailable();
       if (btn.dataset.tab === "market") loadMarket();
-      if (btn.dataset.tab === "studio") Studio.load();
-      if (btn.dataset.tab === "strategy" && typeof Strategy !== "undefined") Strategy.load();
+      if (btn.dataset.tab === "pattern" && typeof PatternPlan !== "undefined") PatternPlan.load();
     });
   });
 }
@@ -718,38 +711,21 @@ function openBook(opts) {
   document.querySelector('[data-tab="book"]').click();
 }
 
-function kpiTrend(pct) {
-  if (pct == null || !Number.isFinite(Number(pct))) return "";
-  const n = Number(pct);
-  const up = n >= 0;
-  const sign = up ? "+" : "";
-  return `<span class="kpi-trend ${up ? "is-up" : "is-down"}">${sign}${n}%</span>`;
-}
-
-function kpiCell(label, value, sub, trend) {
+function kpiCell(label, value, sub) {
   return `<div class="kpi">
     <p class="kpi-label">${label}</p>
-    <p class="kpi-value">${value}${trend || ""}</p>
+    <p class="kpi-value">${value}</p>
     ${sub ? `<p class="kpi-sub">${sub}</p>` : ""}
   </div>`;
 }
 
 function renderKpis(ov) {
-  const yoy = ov.yoy || {};
-  const rec = ov.record;
-  const yoySub = yoy.year
-    ? t("dash_yoy", { year: yoy.year, vs: yoy.vs_year, month: I18n.monthName(yoy.through_month) })
-    : I18n.kind(marketKind());
+  const kind = I18n.kind(marketKind());
   $("market-kpis").innerHTML = [
-    kpiCell(t("kpi_total"), Charts.moneyWords(ov.total || 0), yoySub, kpiTrend(yoy.total_pct)),
-    kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), I18n.kind(marketKind()), kpiTrend(yoy.n_pct)),
-    kpiCell(t("kpi_typical"), aed(ov.median), t("kpi_typical_sub"), kpiTrend(yoy.median_pct)),
-    kpiCell(
-      t("kpi_record"),
-      rec ? aed(rec.sale_value) : t("dash"),
-      rec ? t("dash_record_sub", { plate: rec.plate_number }) : ""
-    ),
-    kpiCell(t("kpi_auctions"), (ov.n_auctions || 0).toLocaleString("en-AE"), t("kpi_auctions_sub")),
+    kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), kind),
+    kpiCell(t("kpi_typical"), aed(ov.median), t("kpi_typical_sub")),
+    kpiCell(t("kpi_last"), prettyDate(ov.last_sale) || t("none"), ov.p10 && ov.p90 ? t("range_to", { low: aed(ov.p10), high: aed(ov.p90) }) : ""),
+    kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub")),
   ].join("");
 }
 
@@ -859,92 +835,20 @@ function setMarketKind(kind) {
 }
 
 function renderKinds(ov) {
-  const pal = Charts.palette();
-  const rows = (ov.by_digits || []).map((d, i) => ({
-    id: String(d.n_digits),
-    label: I18n.digitsLabel(d.n_digits),
-    n: d.n,
-    total: d.total || 0,
-    median: d.median,
-    color: pal[i % pal.length],
+  const rows = (ov.kinds || []).map((k, i) => ({
+    id: k.id,
+    label: I18n.kind(k.id) || I18n.locLabel(k.label),
+    n: k.n,
+    total: k.total,
+    median: k.median,
+    color: Charts.PALETTE[i % Charts.PALETTE.length],
   }));
   Charts.pie($("chart-kinds"), rows, {
     slice: "total",
-    active: marketDigits() || "all",
-    onClick: (row) => {
-      const sel = $("market-digits");
-      const next = sel.value === String(row.id) ? "" : String(row.id);
-      sel.value = next;
-      sel.dispatchEvent(new Event("change"));
-    },
-    onCenter: () => {
-      $("market-digits").value = "";
-      $("market-digits").dispatchEvent(new Event("change"));
-    },
+    active: marketKind() === "all" ? "all" : marketKind(),
+    onClick: (row) => setMarketKind(marketKind() === row.id ? "all" : row.id),
+    onCenter: () => setMarketKind("all"),
   });
-}
-
-function renderTop(ov) {
-  const box = $("dash-top");
-  if (!box) return;
-  const rows = ov.top || [];
-  if (!rows.length) {
-    box.innerHTML = `<p class="chart-empty">${t("empty_chart")}</p>`;
-    return;
-  }
-  box.innerHTML = `<table class="dash-table">
-    <thead><tr>
-      <th>${t("col_plate")}</th>
-      <th>${t("col_category")}</th>
-      <th>${t("col_mid")}</th>
-      <th>${t("field_date")}</th>
-    </tr></thead>
-    <tbody>${rows
-      .map(
-        (r, i) => `<tr data-n="${r.plate_number}" data-t="${r.plate_type}" data-c="${r.category_id}">
-        <td><span class="dash-rank">${i + 1}</span>${r.plate_number}</td>
-        <td>${I18n.categoryTitle(r.category_id, r.category_title)}</td>
-        <td class="paid">${aed(r.sale_value)}</td>
-        <td>${prettyDate(r.sale_date)}</td>
-      </tr>`
-      )
-      .join("")}</tbody>
-  </table>`;
-  box.querySelectorAll("tr[data-n]").forEach((tr) => {
-    tr.addEventListener("click", () => {
-      document.querySelector('[data-tab="value"]').click();
-      valuePlate(tr.dataset.n, tr.dataset.t, tr.dataset.c);
-    });
-  });
-}
-
-function renderYearBars(ov) {
-  const mount = $("chart-years");
-  if (!mount) return;
-  const rows = (ov.by_year || []).map((y) => ({
-    label: String(y.year),
-    value: y.total,
-    n: y.n,
-    year: y.year,
-    on: marketUi.year === y.year,
-  }));
-  Charts.barList(mount, rows, {
-    onClick: (row) => selectYear(marketUi.year === row.year ? ALL_YEARS : row.year),
-  });
-}
-
-function renderDashFoot(ov) {
-  const el = $("dash-foot");
-  if (!el) return;
-  const ch = ov.channel || {};
-  const live = (ch.live && ch.live.n) || 0;
-  const elec = (ch.electronic && ch.electronic.n) || 0;
-  el.innerHTML = [
-    `<span>${t("kpi_unsold")}: ${(ov.n_unsold || 0).toLocaleString("en-AE")}</span>`,
-    `<span>${prettyDate(ov.date_min)} – ${prettyDate(ov.date_max)}</span>`,
-    `<span>${t("channel_live")}: ${live.toLocaleString("en-AE")}</span>`,
-    `<span>${t("channel_electronic")}: ${elec.toLocaleString("en-AE")}</span>`,
-  ].join("");
 }
 
 function syncGroupOptions() {
@@ -1093,7 +997,8 @@ function selectYear(year) {
   marketUi.month = null;
   marketUi.eventKey = null;
   marketUi.hidden = new Set();
-  loadMarket({ force: true, timeline: false });
+  renderTimeline();
+  loadSeries();
 }
 
 
@@ -1241,7 +1146,6 @@ async function loadMarket(opts = {}) {
   try {
     const q = new URLSearchParams({ plate_type: marketKind() });
     if (marketDigits()) q.set("digits", marketDigits());
-    if (marketUi.year && marketUi.year !== ALL_YEARS) q.set("year", String(marketUi.year));
     const jobs = [jget("/api/market/overview?" + q.toString())];
     if (refreshTl) {
       jobs.push(jget("/api/market/timeline?plate_type=" + encodeURIComponent(marketKind())));
@@ -1293,6 +1197,47 @@ function bindLang() {
   });
 }
 
+const THEME_KEY = "plate-market-theme";
+
+function marketNightOn() {
+  try {
+    return localStorage.getItem(THEME_KEY) === "night";
+  } catch (e) {
+    return false;
+  }
+}
+
+function applyTheme() {
+  const night = marketNightOn();
+  const panel = $("panel-market");
+  if (panel) panel.classList.toggle("is-night", night);
+  document.documentElement.classList.toggle("market-night", night);
+  document.body.classList.toggle("market-night", night);
+  document.querySelectorAll(".theme-seg").forEach((btn) => {
+    btn.classList.toggle("is-on", btn.getAttribute("data-theme") === (night ? "night" : "paper"));
+  });
+}
+
+function bindTheme() {
+  document.querySelectorAll(".theme-seg").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      try {
+        localStorage.setItem(THEME_KEY, btn.getAttribute("data-theme") === "night" ? "night" : "paper");
+      } catch (e) {
+        /* ignore */
+      }
+      applyTheme();
+      if ($("panel-market") && $("panel-market").classList.contains("is-on") && marketUi.ov) {
+        renderOverview(marketUi.ov);
+        renderUsage();
+        renderTimeline();
+      }
+      if (typeof PatternPlan !== "undefined" && PatternPlan.refresh) PatternPlan.refresh();
+    });
+  });
+  applyTheme();
+}
+
 function refreshLang() {
   if (lastMeta) {
     fillCategories(lastMeta.categories);
@@ -1311,21 +1256,22 @@ function refreshLang() {
       fillEventDrawer(Number(parts[0]), Number(parts[1]));
     }
   }
-  if (typeof Studio !== "undefined" && Studio.refresh) Studio.refresh();
-  if (typeof Strategy !== "undefined" && Strategy.refresh) Strategy.refresh();
   if (typeof PatternPlan !== "undefined" && PatternPlan.refresh) PatternPlan.refresh();
+  applyTheme();
 }
 
 async function boot() {
   I18n.init();
   bindLang();
   bindTabs();
+  bindTheme();
   bindSaleModal();
   const meta = await jget("/api/meta");
   lastMeta = meta;
   fillCategories(meta.categories);
   renderBookHeader(meta);
   renderFooter(meta);
+  loadMarket();
 
   $("plate-type").addEventListener("change", () => setSkin($("plate-type").value));
   $("category").addEventListener("change", () => {
@@ -1370,28 +1316,6 @@ async function boot() {
     loadMarket({ force: true, timeline: false });
   });
   $("market-filters").addEventListener("submit", (e) => e.preventDefault());
-  const jumpType = $("dash-jump-type");
-  if (jumpType) {
-    jumpType.addEventListener("change", () => {
-      const wrap = $("dash-jump-cat-wrap");
-      if (wrap) wrap.hidden = jumpType.value !== "private";
-    });
-  }
-  const jump = $("dash-jump");
-  if (jump) {
-    jump.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const n = String(($("dash-q") && $("dash-q").value) || "").replace(/\D/g, "");
-      if (!n) return;
-      const type = $("dash-jump-type").value;
-      const cat = type === "classic" ? 0 : type === "motorcycle" ? 1 : $("dash-jump-cat").value;
-      document.querySelector('[data-tab="value"]').click();
-      valuePlate(n, type, cat);
-    });
-  }
-  $("dash-q") && $("dash-q").addEventListener("input", (e) => {
-    e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
-  });
   $("usage-group").addEventListener("change", () => {
     marketUi.hidden = new Set();
     loadSeries();

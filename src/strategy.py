@@ -26,6 +26,7 @@ MAX_TARGET = 500_000_000
 MIN_LOTS = 8
 MAX_LOTS = 80
 MAX_SEED = 2_147_483_646
+VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired")
 
 _TYPICAL: dict[tuple, int] | None = None
 _TYPICAL_DIGITS: dict[tuple, int] | None = None
@@ -148,7 +149,96 @@ def _pool(inv: pd.DataFrame, plate_type: str) -> pd.DataFrame:
     return view.copy()
 
 
-def _cheap_score(pool: pd.DataFrame, seed: int) -> pd.DataFrame:
+def _parse_prefer(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        items = raw.split(",")
+    else:
+        items = list(raw)
+    out: list[str] = []
+    for item in items:
+        pat = str(item or "").strip().lower()
+        if pat in VALID_PATTERNS and pat not in out:
+            out.append(pat)
+    return out
+
+
+def _parse_kind_mix(raw: Any, n_lots: int) -> dict[str, int] | None:
+    if not raw or not isinstance(raw, dict):
+        return None
+    mix: dict[str, int] = {}
+    total = 0
+    any_set = False
+    for kind in KINDS:
+        val = raw.get(kind)
+        if val in (None, ""):
+            mix[kind] = 0
+            continue
+        any_set = True
+        try:
+            n = int(val)
+        except (TypeError, ValueError) as exc:
+            raise StrategyError("Kind split must be whole numbers") from exc
+        if n < 0:
+            raise StrategyError("Kind split cannot be negative")
+        mix[kind] = n
+        total += n
+    if not any_set:
+        return None
+    if total != int(n_lots):
+        raise StrategyError(f"Kind split must add up to {n_lots} plates")
+    return mix
+
+
+def _pattern_hits(plate_s: str) -> set[str]:
+    s = str(plate_s)
+    hits: set[str] = set()
+    if s and len(set(s)) == 1:
+        hits.add("repdigit")
+    if len(s) >= 3 and s == s[::-1]:
+        hits.add("palindrome")
+    stripped = s.rstrip("0")
+    if len(s) - len(stripped or "") >= 3:
+        hits.add("round")
+    if len(s) >= 3 and s.isdigit():
+        digits = [int(c) for c in s]
+        diffs = [digits[i + 1] - digits[i] for i in range(len(digits) - 1)]
+        if diffs and (all(d == 1 for d in diffs) or all(d == -1 for d in diffs)):
+            hits.add("sequence")
+    if len(s) == 4:
+        a, b, c, d = s[0], s[1], s[2], s[3]
+        if (a == b and c == d and a != c) or (a == c and b == d and a != b) or (a == d and b == c and a != b):
+            hits.add("paired")
+    return hits
+
+
+def _apply_kind_mix(
+    quotas: dict[tuple[str, int], int],
+    kind_mix: dict[str, int] | None,
+    candidates: pd.DataFrame,
+) -> dict[tuple[str, int], int]:
+    if not kind_mix:
+        return quotas
+    out: dict[tuple[str, int], int] = {}
+    for kind, n in kind_mix.items():
+        if n <= 0:
+            continue
+        kind_q = {k: v for k, v in quotas.items() if k[0] == kind}
+        if not kind_q and not candidates.empty:
+            lens = candidates.loc[candidates["plate_type"] == kind, "n_digits"]
+            if not lens.empty:
+                kind_q = {(kind, int(d)): 1 for d in sorted(set(lens.astype(int)))}
+        if not kind_q:
+            out[(kind, 5)] = n
+            continue
+        total = float(sum(kind_q.values())) or 1.0
+        shares = {k: float(v) / total for k, v in kind_q.items()}
+        out.update(_largest_remainder(shares, n))
+    return out or quotas
+
+
+def _cheap_score(pool: pd.DataFrame, seed: int, prefer: list[str] | None = None) -> pd.DataFrame:
     num = pool["plate_number"].astype("int64")
     s = num.astype(str)
     n_digits = pool["n_digits"].astype(int)
@@ -174,6 +264,10 @@ def _cheap_score(pool: pd.DataFrame, seed: int) -> pd.DataFrame:
         + 15 * ((ptype == "motorcycle") & (n_digits <= 3)).astype(int)
         - 100 * ((n_digits == 5) & (~cheap_premium)).astype(int)
     )
+    if prefer:
+        want = set(prefer)
+        boost = s.map(lambda x: 250 if (_pattern_hits(x) & want) else 0)
+        score = score + boost
     out = pool.copy()
     out["plate_s"] = s
     out["cheap_score"] = score.astype(int)
@@ -239,7 +333,7 @@ def _price_shortlist(short: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _optimize(packed: pd.DataFrame, priced: pd.DataFrame, target: int) -> pd.DataFrame:
+def _optimize(packed: pd.DataFrame, priced: pd.DataFrame, target: int, lock_kind: bool = False) -> pd.DataFrame:
     """Swap lots so the mid total sits nearer the sales target, keeping mix when we can."""
     if packed.empty or priced.empty:
         return packed
@@ -257,15 +351,18 @@ def _optimize(packed: pd.DataFrame, priced: pd.DataFrame, target: int) -> pd.Dat
         gap = abs(target_i - cur)
         if not unused or gap <= close:
             break
-        best: tuple[tuple[int, int], int, int] | None = None
+        best: tuple[tuple[int, int, int], int, int] | None = None
         for i, a in enumerate(chosen):
             for j, b in enumerate(unused):
+                if lock_kind and a["plate_type"] != b["plate_type"]:
+                    continue
                 new = cur - int(a["mid"]) + int(b["mid"])
                 new_gap = abs(target_i - new)
                 if new_gap >= gap:
                     continue
-                same = int(a["plate_type"] == b["plate_type"] and int(a["n_digits"]) == int(b["n_digits"]))
-                score = (same, -new_gap)
+                same_kind = int(a["plate_type"] == b["plate_type"])
+                same_len = int(int(a["n_digits"]) == int(b["n_digits"]))
+                score = (same_kind, same_len, -new_gap)
                 if best is None or score > best[0]:
                     best = (score, i, j)
         if best is None:
@@ -460,6 +557,8 @@ def plan_lots(
     seed: int | None = None,
     lang: str = "en",
     auction_date: str | None = None,
+    kind_mix: dict[str, int] | None = None,
+    prefer_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     params = parse_params(
         plate_type,
@@ -471,17 +570,20 @@ def plan_lots(
         need_pack=True,
         auction_date=auction_date,
     )
+    prefer = _parse_prefer(prefer_patterns)
+    kind_split = _parse_kind_mix(kind_mix, params["n_lots"])
     _, sold, inv = load_artifacts()
     historic = historic_hint(params["month"], params["plate_type"], params["auction_date"])
     pool = _pool(inv, params["plate_type"])
     if pool.empty:
         return _empty_plan(params, historic, True)
-    scored = _cheap_score(pool, params["seed"])
+    scored = _cheap_score(pool, params["seed"], prefer)
     short = _shortlist(scored)
     quotas, used_all_year = _quotas_for(sold, params["plate_type"], params["month"], params["n_lots"], short)
+    quotas = _apply_kind_mix(quotas, kind_split, short)
     priced = _price_shortlist(_trim_for_pricing(short, quotas, params["n_lots"]))
     packed = _pack(priced, quotas, params["n_lots"])
-    packed = _optimize(packed, priced, params["target_aed"])
+    packed = _optimize(packed, priced, params["target_aed"], lock_kind=bool(kind_split))
     if packed.empty:
         return _empty_plan(params, historic, used_all_year)
     packed = packed.sort_values("mid", ascending=False)
@@ -529,8 +631,11 @@ def plan_lots(
         "n_lots": params["n_lots"],
         "seed": params["seed"],
         "lang": params["lang"],
+        "kind_mix": kind_split,
+        "prefer_patterns": prefer,
         "mid_total": mid_total,
         "shortfall": mid_total < params["target_aed"],
+        "overshoot": mid_total > int(params["target_aed"] * 1.12),
         "historic": {
             "n_sales": historic["n_sales"],
             "median": historic["median"],

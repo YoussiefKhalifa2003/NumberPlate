@@ -202,6 +202,21 @@ def _max_run(s: str) -> int:
     return best if s else 0
 
 
+def _row_plate_s(row: dict[str, Any] | pd.Series) -> str:
+    raw = row.get("plate_number")
+    try:
+        s = str(int(raw))
+    except (TypeError, ValueError):
+        s = str(raw or "")
+    try:
+        n = int(row.get("n_digits") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n > len(s) and s.isdigit():
+        return s.zfill(n)
+    return s
+
+
 def _pattern_hits(plate_s: str) -> set[str]:
     s = str(plate_s)
     hits: set[str] = set()
@@ -226,6 +241,11 @@ def _pattern_hits(plate_s: str) -> set[str]:
     if _max_run(s) >= 3:
         hits.add("run")
     return hits
+
+
+def _pattern_flags(plate_s: str) -> dict[str, bool]:
+    hits = _pattern_hits(plate_s)
+    return {pat: pat in hits for pat in VALID_PATTERNS}
 
 
 def _apply_kind_mix(
@@ -625,6 +645,7 @@ def plan_lots(
                 "mid": int(row["mid"]),
                 "why": _why(row, params["lang"]),
                 "premium": bool(row["premium"]),
+                "patterns": _pattern_flags(_row_plate_s(row)),
                 "trend": price_trend(
                     str(row["plate_type"]),
                     int(row["n_digits"]),
@@ -708,27 +729,109 @@ def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: boo
     return counts
 
 
+_KIND_RANK = {"private": 0, "classic": 1, "motorcycle": 2}
+_PAT_LABEL_EN = {
+    "palindrome": "Palindrome",
+    "repdigit": "All same digits",
+    "round": "Round (3+ zeros)",
+    "sequence": "Sequence",
+    "paired": "Paired 4-digit",
+    "year": "Looks like a year",
+    "run": "Run of identical digits",
+}
+_PAT_LABEL_AR = {
+    "palindrome": "يُقرأ من الجهتين",
+    "repdigit": "كل الأرقام واحدة",
+    "round": "رقم مستدير (ثلاثة أصفار فأكثر)",
+    "sequence": "تسلسل",
+    "paired": "أزواج رباعية",
+    "year": "يشبه سنة",
+    "run": "تكرار متتالٍ",
+}
+
+
+def _catalog_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(
+        rows,
+        key=lambda r: (
+            _KIND_RANK.get(str(r.get("plate_type")), 3),
+            int(r.get("category_id") or 0),
+            int(r.get("plate_number") or 0),
+        ),
+    )
+
+
 def export_csv(payload: dict[str, Any]) -> tuple[str, str]:
     ar = payload.get("lang") == "ar"
-    if ar:
-        header = ["اللوحة", "النوع", "الفئة", "الخانات", "البيع الوسط", "الاتجاه", "التغير", "أساس الاتجاه", "السبب"]
-    else:
-        header = ["Plate", "Kind", "Category", "Digits", "Mid", "Trend", "Change %", "Trend basis", "Why"]
-    lines = [",".join(header)]
+    yes = "نعم" if ar else "YES"
+    no = "لا" if ar else "NO"
+    labels = _PAT_LABEL_AR if ar else _PAT_LABEL_EN
 
     def cell(value: Any) -> str:
         text = "" if value is None else str(value)
-        if any(ch in text for ch in ",\"\n"):
+        if any(ch in text for ch in ",\"\n\r"):
             return '"' + text.replace('"', '""') + '"'
         return text
 
-    for r in payload.get("rows") or []:
-        ptype = str(r["plate_type"])
+    def yn(flag: bool) -> str:
+        return yes if flag else no
+
+    rows = _catalog_rows(list(payload.get("rows") or []))
+    mid_total = int(payload.get("mid_total") or sum(int(r.get("mid") or 0) for r in rows))
+    target = int(payload.get("target_aed") or 0)
+    if payload.get("shortfall"):
+        vs = "أقل من المستهدف" if ar else "Below target"
+    elif payload.get("overshoot"):
+        vs = "أعلى من المستهدف" if ar else "Above target"
+    else:
+        vs = "على المستهدف" if ar else "On target"
+    prefer = [p for p in (payload.get("prefer_patterns") or []) if p in VALID_PATTERNS]
+    requested = "; ".join(labels[p] for p in prefer) if prefer else ("أي مميّز" if ar else "Any distinctive")
+    ptype = str(payload.get("plate_type") or "all")
+    kind_head = {"all": "الكل" if ar else "All", "private": _kind_label("private", ar), "classic": _kind_label("classic", ar), "motorcycle": _kind_label("motorcycle", ar)}.get(ptype, ptype)
+
+    summary = [
+        ["استراتيجية المزاد" if ar else "Auction strategy", ""],
+        ["تاريخ المزاد" if ar else "Auction date", payload.get("auction_date") or ""],
+        ["النوع" if ar else "Kind", kind_head],
+        ["عدد اللوحات" if ar else "Lots", len(rows)],
+        ["المستهدف (درهم)" if ar else "Target (AED)", target],
+        ["القيمة التقديرية للقائمة (درهم)" if ar else "List estimated value (AED)", mid_total],
+        ["مقابل المستهدف" if ar else "Versus target", vs],
+        ["الأنماط المطلوبة" if ar else "Patterns requested", requested],
+        [],
+    ]
+    header = [
+        "رقم" if ar else "Lot",
+        "اللوحة" if ar else "Plate",
+        "النوع" if ar else "Kind",
+        "الفئة" if ar else "Category",
+        "الخانات" if ar else "Digits",
+        "القيمة التقديرية" if ar else "Estimated value",
+        "نصيب القائمة %" if ar else "Share of list %",
+        "مميز" if ar else "Premium",
+        *[labels[p] for p in VALID_PATTERNS],
+        "الأنماط المنطبقة" if ar else "Patterns matched",
+        "عدد الأنماط" if ar else "Pattern count",
+        "الاتجاه" if ar else "Trend",
+        "التغير %" if ar else "Change %",
+        "أساس الاتجاه" if ar else "Trend basis",
+        "السبب" if ar else "Why",
+    ]
+    lines = [",".join(cell(v) for v in row) for row in summary]
+    lines.append(",".join(cell(h) for h in header))
+
+    for i, r in enumerate(rows, start=1):
+        ptype_r = str(r["plate_type"])
         cat = ""
-        if ptype == "private":
+        if ptype_r == "private":
             cat = CATEGORY_TITLES.get(int(r["category_id"]), f"Category {int(r['category_id'])}")
             if ar:
                 cat = f"الفئة {int(r['category_id'])}"
+        flags = r.get("patterns") if isinstance(r.get("patterns"), dict) else _pattern_flags(_row_plate_s(r))
+        matched = [labels[p] for p in VALID_PATTERNS if flags.get(p)]
+        mid = int(r.get("mid") or 0)
+        share = "" if not mid_total else f"{(100.0 * mid / mid_total):.1f}"
         tr = r.get("trend") or {}
         direction = str(tr.get("direction") or "unclear")
         if ar:
@@ -740,20 +843,25 @@ def export_csv(payload: dict[str, Any]) -> tuple[str, str]:
         lines.append(
             ",".join(
                 [
+                    cell(i),
                     cell(r["plate_number"]),
-                    cell(_kind_label(ptype, ar)),
+                    cell(_kind_label(ptype_r, ar)),
                     cell(cat),
                     cell(r["n_digits"]),
-                    cell(r["mid"]),
+                    cell(mid),
+                    cell(share),
+                    cell(yn(bool(r.get("premium")))),
+                    *[cell(yn(bool(flags.get(p)))) for p in VALID_PATTERNS],
+                    cell("; ".join(matched) if matched else ("لا شيء" if ar else "None")),
+                    cell(len(matched)),
                     cell(trend_word),
                     cell(pct_s),
-                    cell(_trend_basis_csv(tr, int(r["n_digits"]), ptype, ar)),
+                    cell(_trend_basis_csv(tr, int(r["n_digits"]), ptype_r, ar)),
                     cell(r.get("why") or ""),
                 ]
             )
         )
     month = int(payload.get("month") or 1)
-    ptype = str(payload.get("plate_type") or "all")
     day = str(payload.get("auction_date") or f"m{month:02d}")
     filename = f"auction-strategy-{day}-{ptype}.csv"
-    return "\ufeff" + "\n".join(lines) + "\n", filename
+    return "\ufeff" + "\r\n".join(lines) + "\r\n", filename

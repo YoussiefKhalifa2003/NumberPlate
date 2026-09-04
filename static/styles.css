@@ -3352,6 +3352,18 @@ html[dir="rtl"] #strategy-table td.sk-fig {
   gap: 8px;
   margin: 0;
 }
+#pattern-export-note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--red, #9f1d16);
+}
+.sk-csv-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
 .sk-card-when-target.is-building .sk-when-target {
   opacity: 0.42;
   pointer-events: none;

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=buildplay" />
+  <link rel="stylesheet" href="/static/styles.css?v=csvpat" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -512,7 +512,7 @@
                     <th data-i18n="col_kind">Kind</th>
                     <th data-i18n="col_category">Category</th>
                     <th data-i18n="col_plate">Plate</th>
-                    <th data-i18n="col_mid">Est. value</th>
+                    <th data-i18n="col_mid">Estimated value</th>
                     <th data-i18n="col_trend">Trend</th>
                     <th data-i18n="col_why">Why</th>
                   </tr>
@@ -521,11 +521,13 @@
               </table>
             </div>
             <div class="sk-preview-foot" id="pattern-foot">
-              <p class="table-hint" data-i18n="strategy_honest">Est. value is the Estimate price. Ordinary 5-digit lots use the general-auction figure, usually a few thousand. It is not a sale price, and it is not a bid.</p>
+              <p class="table-hint" data-i18n="strategy_honest">Estimated value is the Estimate price. Ordinary 5-digit lots use the general-auction figure, usually a few thousand. It is not a sale price, and it is not a bid.</p>
               <div class="strategy-actions">
                 <button type="button" class="paper-btn" id="pattern-again" data-i18n="strategy_again">Another set</button>
                 <button type="button" class="paper-btn" id="pattern-export" data-i18n="strategy_export">Export</button>
+                <a id="pattern-csv" class="sk-csv-link" download></a>
               </div>
+              <p class="table-hint" id="pattern-export-note" hidden></p>
             </div>
           </aside>
         </div>
@@ -660,9 +662,9 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=buildplay"></script>
-  <script src="/static/charts.js?v=buildplay"></script>
-  <script src="/static/app.js?v=buildplay"></script>
-  <script src="/static/strategy.js?v=buildplay"></script>
+  <script src="/static/i18n.js?v=csvpat"></script>
+  <script src="/static/charts.js?v=csvpat"></script>
+  <script src="/static/app.js?v=csvpat"></script>
+  <script src="/static/strategy.js?v=csvpat"></script>
 </body>
 </html>

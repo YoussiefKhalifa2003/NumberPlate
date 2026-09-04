@@ -813,6 +813,9 @@ function createPlanner(cfg) {
   }
 
   const BUILD_STAGES = ["stock", "score", "shortlist", "mix", "price", "pack", "trend"];
+  const STAGE_DWELL_MS = 240;
+  let lastBuildStage = "";
+  let lastBuildAt = 0;
 
   function stageCopy(ev) {
     const stage = ev && ev.stage;
@@ -894,12 +897,25 @@ function createPlanner(cfg) {
     const now = el("buildNow");
     const steps = el("buildSteps");
     const log = el("buildLog");
+    const mark = el("buildMark");
+    const pips = el("buildPips");
     if (!desk || !steps) return;
+    lastBuildStage = "";
+    lastBuildAt = 0;
     desk.hidden = false;
+    const total = pad2(BUILD_STAGES.length);
     steps.innerHTML = BUILD_STAGES.map(
       (id, i) =>
-        `<li data-stage="${id}"><span>${pad2(i + 1)}</span><strong>${stageCopy({ stage: id })}</strong></li>`
+        `<li data-stage="${id}"><span>${pad2(i + 1)}</span><strong>${stageCopy({ stage: id })}</strong><em class="sk-build-nowtag">${t("strategy_build_nowtag")}</em></li>`
     ).join("");
+    if (pips) {
+      pips.innerHTML = BUILD_STAGES.map((id) => `<li data-stage="${id}"></li>`).join("");
+    }
+    if (mark) mark.textContent = t("strategy_build_step", { n: pad2(1), of: total });
+    const firstStep = steps.querySelector('[data-stage="stock"]');
+    if (firstStep) firstStep.classList.add("is-on");
+    const firstPip = pips && pips.querySelector('[data-stage="stock"]');
+    if (firstPip) firstPip.classList.add("is-on");
     if (now) now.textContent = t("strategy_go_wait");
     if (log) log.innerHTML = "";
     paintFigure(null);
@@ -908,6 +924,8 @@ function createPlanner(cfg) {
   function paintBuild(ev) {
     const now = el("buildNow");
     const steps = el("buildSteps");
+    const mark = el("buildMark");
+    const pips = el("buildPips");
     if (!steps || !ev || !ev.stage) return;
     const idx = BUILD_STAGES.indexOf(ev.stage);
     steps.querySelectorAll("li").forEach((li) => {
@@ -919,9 +937,36 @@ function createPlanner(cfg) {
         if (label) label.textContent = stageCopy(ev);
       }
     });
+    if (pips) {
+      pips.querySelectorAll("li").forEach((li) => {
+        const i = BUILD_STAGES.indexOf(li.dataset.stage);
+        li.classList.toggle("is-done", idx >= 0 && i < idx);
+        li.classList.toggle("is-on", li.dataset.stage === ev.stage);
+      });
+    }
+    if (mark && idx >= 0) {
+      mark.textContent = t("strategy_build_step", {
+        n: pad2(idx + 1),
+        of: pad2(BUILD_STAGES.length),
+      });
+    }
     if (now) now.textContent = stageCopy(ev);
     paintFigure(ev);
     pushLog(ev);
+  }
+
+  async function showBuild(ev) {
+    if (!ev || !ev.stage) return;
+    if (ev.stage === lastBuildStage) {
+      paintBuild(ev);
+      return;
+    }
+    const dwell = reduceMotion() ? 0 : STAGE_DWELL_MS;
+    const wait = lastBuildStage ? Math.max(0, dwell - (Date.now() - lastBuildAt)) : 0;
+    if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
+    lastBuildStage = ev.stage;
+    lastBuildAt = Date.now();
+    paintBuild(ev);
   }
 
   async function streamPlan(body) {
@@ -961,14 +1006,14 @@ function createPlanner(cfg) {
         const ev = JSON.parse(line);
         if (ev.stage === "error") throw new Error(ev.detail || t("strategy_bad_input"));
         if (ev.stage === "done") plan = ev.plan;
-        else paintBuild(ev);
+        else await showBuild(ev);
       }
     }
     if (buf.trim()) {
       const ev = JSON.parse(buf);
       if (ev.stage === "error") throw new Error(ev.detail || t("strategy_bad_input"));
       if (ev.stage === "done") plan = ev.plan;
-      else paintBuild(ev);
+      else await showBuild(ev);
     }
     if (!plan) throw new Error(t("strategy_bad_input"));
     return plan;
@@ -1229,4 +1274,6 @@ const PatternPlan = createPlanner({
   buildFigure: "pattern-build-figure",
   buildKind: "pattern-build-kind",
   buildLog: "pattern-build-log",
+  buildMark: "pattern-build-mark",
+  buildPips: "pattern-build-pips",
 });

@@ -3,6 +3,7 @@ const MAX_TARGET = 500000000;
 const MIN_LOTS = 8;
 const MAX_LOTS = 80;
 const MAX_SEED = 2147483646;
+const CSV_PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run"];
 const KINDS = ["all", "private", "classic", "motorcycle"];
 const KIND_RANK = { private: 0, classic: 1, motorcycle: 2 };
 
@@ -1062,27 +1063,188 @@ function createPlanner(cfg) {
     }
   }
 
-  function exportList() {
-    if (!lastPayload) return;
-    const q = new URLSearchParams({
-      plate_type: lastPayload.plate_type,
-      auction_date: lastPayload.auction_date,
-      target_aed: String(lastPayload.target_aed),
-      n_lots: String(lastPayload.n_lots),
-      seed: String(lastPayload.seed),
-      lang: I18n.get(),
-    });
-    const mix = lastPayload.kind_mix;
-    if (mix) {
-      q.set("n_private", String(mix.private || 0));
-      q.set("n_classic", String(mix.classic || 0));
-      q.set("n_motorcycle", String(mix.motorcycle || 0));
+  function csvCell(value) {
+    const text = value == null ? "" : String(value);
+    if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    return text;
+  }
+
+  function csvLine(cells) {
+    return cells.map(csvCell).join(",");
+  }
+
+  function exportFilename(payload) {
+    const day = String((payload && payload.auction_date) || `m${(payload && payload.month) || 1}`);
+    const ptype = String((payload && payload.plate_type) || "all");
+    return `auction-strategy-${day}-${ptype}.csv`;
+  }
+
+  function plateKey(r) {
+    const raw = String(r && r.plate_number != null ? r.plate_number : "");
+    const n = Number(r && r.n_digits) || 0;
+    if (n > raw.length && /^\d+$/.test(raw)) return raw.padStart(n, "0");
+    return raw;
+  }
+
+  function patternHits(r) {
+    if (r && r.patterns && typeof r.patterns === "object") {
+      const out = new Set();
+      CSV_PATTERNS.forEach((p) => {
+        if (r.patterns[p]) out.add(p);
+      });
+      return out;
     }
-    const prefer = (lastPayload.prefer_patterns || []).filter((p) => p !== "786");
-    if (prefer.length) q.set("prefer_patterns", prefer.join(","));
+    const s = plateKey(r);
+    const hits = new Set();
+    if (s && new Set(s).size === 1) hits.add("repdigit");
+    if (s.length >= 3 && s === [...s].reverse().join("")) hits.add("palindrome");
+    const stripped = s.replace(/0+$/, "");
+    if (s.length - stripped.length >= 3) hits.add("round");
+    if (s.length >= 3 && /^\d+$/.test(s)) {
+      const digits = [...s].map(Number);
+      const diffs = digits.slice(1).map((d, i) => d - digits[i]);
+      if (diffs.length && (diffs.every((d) => d === 1) || diffs.every((d) => d === -1))) hits.add("sequence");
+    }
+    if (s.length === 4) {
+      const [a, b, c, d] = s;
+      if ((a === b && c === d && a !== c) || (a === c && b === d && a !== b) || (a === d && b === c && a !== b)) {
+        hits.add("paired");
+      }
+      const year = Number(s);
+      if (Number.isInteger(year) && year >= 1950 && year <= 2030) hits.add("year");
+    }
+    let best = 1;
+    let run = 1;
+    for (let i = 1; i < s.length; i += 1) {
+      if (s[i] === s[i - 1]) {
+        run += 1;
+        if (run > best) best = run;
+      } else {
+        run = 1;
+      }
+    }
+    if (s && best >= 3) hits.add("run");
+    return hits;
+  }
+
+  function payloadCsv(payload) {
+    const ar = I18n.get() === "ar";
+    const yes = t("csv_yes");
+    const no = t("csv_no");
+    const yn = (ok) => (ok ? yes : no);
+    const rows = catalogOrder(payload.rows);
+    const midTotal = Number(payload.mid_total) || rows.reduce((sum, r) => sum + (Number(r.mid) || 0), 0);
+    const target = Number(payload.target_aed) || 0;
+    let vs = t("csv_on");
+    if (payload.shortfall) vs = t("csv_below");
+    else if (payload.overshoot) vs = t("csv_above");
+    const prefer = (payload.prefer_patterns || []).filter((p) => CSV_PATTERNS.includes(p));
+    const requested = prefer.length ? prefer.map((p) => I18n.pattern(p)).join("; ") : t("pat_any");
+    const kindHead = I18n.kind(payload.plate_type || "all");
+    const trendWord = (d) => {
+      if (d === "up") return t("forecast_up");
+      if (d === "down") return t("forecast_down");
+      if (d === "steady") return t("forecast_steady");
+      return ar ? "غير واضح" : "Not enough";
+    };
+    const lines = [
+      csvLine([t("csv_report"), ""]),
+      csvLine([t("strategy_date"), payload.auction_date || ""]),
+      csvLine([t("strategy_kind"), kindHead]),
+      csvLine([t("csv_lots_n"), rows.length]),
+      csvLine([t("csv_target_aed"), target]),
+      csvLine([t("csv_list_est"), midTotal]),
+      csvLine([t("csv_vs"), vs]),
+      csvLine([t("csv_requested"), requested]),
+      "",
+      csvLine([
+        t("csv_lot"),
+        t("col_plate") || "Plate",
+        t("col_kind"),
+        t("col_category"),
+        t("csv_digits"),
+        t("col_mid"),
+        t("csv_share"),
+        t("csv_premium"),
+        ...CSV_PATTERNS.map((p) => I18n.pattern(p)),
+        t("csv_matched"),
+        t("csv_pat_n"),
+        t("col_trend"),
+        t("csv_change"),
+        t("csv_basis"),
+        t("col_why"),
+      ]),
+    ];
+    rows.forEach((r, i) => {
+      const ptype = String(r.plate_type || "");
+      let cat = "";
+      if (ptype === "private" && r.category_id != null && r.category_id !== "") {
+        cat = I18n.categoryTitle(r.category_id, "");
+      }
+      const hits = patternHits(r);
+      const matched = CSV_PATTERNS.filter((p) => hits.has(p)).map((p) => I18n.pattern(p));
+      const mid = Number(r.mid) || 0;
+      const share = midTotal ? (Math.round((1000 * mid) / midTotal) / 10).toFixed(1) : "";
+      const tr = r.trend || {};
+      const pct = tr.pct == null || tr.pct === "" ? "" : String(tr.pct);
+      lines.push(
+        csvLine([
+          i + 1,
+          r.plate_number,
+          I18n.kind(ptype),
+          cat,
+          r.n_digits,
+          mid,
+          share,
+          yn(Boolean(r.premium)),
+          ...CSV_PATTERNS.map((p) => yn(hits.has(p))),
+          matched.length ? matched.join("; ") : t("csv_none"),
+          matched.length,
+          trendWord(tr.direction || "unclear"),
+          pct,
+          trendBasisLine(tr, ptype, r.n_digits),
+          r.why || "",
+        ])
+      );
+    });
+    return `\ufeff${lines.join("\r\n")}\r\n`;
+  }
+
+  function setExportNote(msg) {
+    const node = $("pattern-export-note");
+    if (!node) return;
+    node.textContent = msg || "";
+    node.hidden = !msg;
+  }
+
+  function triggerBlobDownload(csv, name) {
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = "/api/strategy/export?" + q.toString();
+    a.href = url;
+    a.setAttribute("download", name);
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
     a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function exportList() {
+    setExportNote("");
+    if (!lastPayload || !(lastPayload.rows || []).length) {
+      setExportNote(t("strategy_export_empty"));
+      return;
+    }
+    let csv;
+    try {
+      csv = payloadCsv(lastPayload);
+    } catch (err) {
+      setExportNote(String((err && err.message) || "").trim() || t("strategy_export_fail"));
+      return;
+    }
+    triggerBlobDownload(csv, exportFilename(lastPayload));
   }
 
   function bindDatePicker() {
@@ -1280,6 +1442,7 @@ const PatternPlan = createPlanner({
   foot: "pattern-foot",
   again: "pattern-again",
   export: "pattern-export",
+  csv: "pattern-csv",
   tally: "pattern-tally",
   rail: "pattern-rail",
   back: "pattern-back",

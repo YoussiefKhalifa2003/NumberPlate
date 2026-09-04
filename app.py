@@ -295,6 +295,16 @@ def strategy_progress(body: StrategyIn):
     )
 
 
+@app.post("/api/strategy/export")
+def strategy_export_saved(body: dict):
+    csv_body, filename = export_csv(body)
+    return Response(
+        content=csv_body.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @app.get("/api/strategy/export")
 def strategy_export(
     auction_date: str,
@@ -315,6 +325,8 @@ def strategy_export(
             "classic": int(n_classic or 0),
             "motorcycle": int(n_motorcycle or 0),
         }
+        if sum(mix.values()) != int(n_lots):
+            mix = None
     prefer = [p.strip() for p in prefer_patterns.split(",") if p.strip()]
     try:
         payload = plan_lots(
@@ -330,9 +342,9 @@ def strategy_export(
         )
     except StrategyError as exc:
         raise HTTPException(400, str(exc)) from exc
-    body, filename = export_csv(payload)
+    csv_body, filename = export_csv(payload)
     return Response(
-        content=body.encode("utf-8"),
+        content=csv_body.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

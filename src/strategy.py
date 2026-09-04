@@ -504,9 +504,10 @@ def _digits_phrase(n: int, ar: bool) -> str:
 
 
 def _pattern_tag(feats: dict, ar: bool) -> str | None:
-    if feats.get("is_repdigit"):
+    n = int(feats.get("n_digits") or 0)
+    if feats.get("is_repdigit") and n >= 2:
         return "كل الخانات واحدة" if ar else "Every digit the same"
-    if feats.get("is_palindrome") and int(feats.get("n_digits") or 0) >= 3:
+    if feats.get("is_palindrome") and n >= 3:
         return "يُقرأ طرداً وعكساً" if ar else "Reads the same both ways"
     if int(feats.get("trailing_zeros") or 0) >= 3:
         return "رقم دائري" if ar else "Round number"
@@ -519,28 +520,21 @@ def _pattern_tag(feats: dict, ar: bool) -> str | None:
     return None
 
 
-def _kind_tag(plate_type: str, category_id: int, ar: bool) -> str:
-    if plate_type == "classic":
-        return "كلاسيك" if ar else "Classic"
-    if plate_type == "motorcycle":
-        return "دراجة نارية" if ar else "Motorcycle"
-    cid = int(category_id)
-    if ar:
-        return f"الفئة {cid}" if cid > 0 else "خصوصي"
-    return CATEGORY_TITLES.get(cid, f"Category {cid}")
-
-
 def _why(row: pd.Series, lang: str) -> str:
     ar = lang == "ar"
     feats = row["feats"]
-    tags = [_digits_phrase(int(row["n_digits"]), ar)]
+    n = int(row["n_digits"])
+    tags: list[str] = []
+    if n <= 3:
+        tags.append(_digits_phrase(n, ar))
     pat = _pattern_tag(feats, ar)
     if pat:
         tags.append(pat)
-    tags.append(_kind_tag(str(row["plate_type"]), int(row["category_id"]), ar))
     if not bool(row["premium"]):
         tags.append("لوحة عامة، سعر المزاد العادي" if ar else "General lot, ordinary auction price")
-    return " · ".join(tags[:4])
+    if not tags:
+        tags.append("بلا نمط خاص" if ar else "No special pattern")
+    return " · ".join(tags)
 
 
 def _kind_label(plate_type: str, ar: bool) -> str:
@@ -691,46 +685,12 @@ def plan_lots(
     }
 
 
-_PATTERN_EN = {
-    "repdigit": "All same digits",
-    "round": "Round (3+ zeros)",
-    "ascending": "Rising sequence",
-    "descending": "Falling sequence",
-    "aabb": "Paired like 1122",
-    "abab": "Alternating like 1212",
-    "abba": "Mirror pair like 1221",
-    "palindrome": "Palindrome",
-    "year": "Looks like a year",
-    "run": "Run of identical digits",
-    "none": "No special pattern",
-}
-_PATTERN_AR = {
-    "repdigit": "كل الأرقام واحدة",
-    "round": "رقم مستدير",
-    "ascending": "تسلسل صاعد",
-    "descending": "تسلسل هابط",
-    "aabb": "أزواج مثل 1122",
-    "abab": "تبادل مثل 1212",
-    "abba": "مرآة مثل 1221",
-    "palindrome": "يُقرأ من الجهتين",
-    "year": "يشبه سنة",
-    "run": "تكرار متتالٍ",
-    "none": "بلا نمط خاص",
-}
-
-
 def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: bool) -> str:
+    del n_digits, plate_type
     if not tr:
         return ""
     if tr.get("reason") == "general":
-        return "لوحة عامة، لا اتجاه في الملف المميز" if ar else "Ordinary lot, no premium trend"
-    names = _PATTERN_AR if ar else _PATTERN_EN
-    raw_pat = str(tr.get("pattern") or "none")
-    if raw_pat == "786":
-        raw_pat = "none"
-    pat = names.get(raw_pat, raw_pat)
-    digits = _digits_phrase(int(n_digits), ar)
-    kind = _kind_label(str(plate_type), ar)
+        return "لا مسار في ملف المزاد المميز" if ar else "No path in the premium file"
     n_r = int(tr.get("n_recent") or 0)
     n_p = int(tr.get("n_prior") or 0)
     if str(tr.get("direction") or "unclear") == "unclear":
@@ -739,16 +699,13 @@ def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: boo
         counts = f"{n_r} مقابل {n_p} بيوعاً" if ar else f"{n_r} vs {n_p} sales"
     scope = str(tr.get("scope") or "pattern")
     if scope == "family":
-        head = "عائلة أنماط أوسع" if ar else "Wider pattern family"
-        return f"{head} · {digits} · {kind} · {counts}"
+        head = "مجموعة أنماط أوسع" if ar else "Wider patterned set"
+        return f"{head} · {counts}"
     if scope == "signature":
         sig = str(tr.get("signature") or "")
         head = f"قالب {sig}" if ar else f"Template {sig}"
-        return f"{head} · {digits} · {kind} · {counts}"
-    if scope == "length":
-        head = "بلا نمط خاص" if ar else "No special pattern"
-        return f"{head} · {digits} · {kind} · {counts}"
-    return f"{pat} · {digits} · {kind} · {counts}"
+        return f"{head} · {counts}"
+    return counts
 
 
 def export_csv(payload: dict[str, Any]) -> tuple[str, str]:

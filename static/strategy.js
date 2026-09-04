@@ -925,16 +925,23 @@ function createPlanner(cfg) {
   }
 
   async function streamPlan(body) {
-    const r = await fetch("/api/strategy/progress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    let r;
+    try {
+      r = await fetch("/api/strategy/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      return jpost("/api/strategy", body);
+    }
     const ctype = r.headers.get("content-type") || "";
+    if (r.status === 404 || r.status === 405 || r.status === 501) {
+      return jpost("/api/strategy", body);
+    }
     if (!r.ok) {
       const data = await r.json().catch(() => ({}));
-      const detail = data.detail;
-      throw new Error(typeof detail === "string" ? detail : t("strategy_bad_input"));
+      throw new Error(apiDetail(data.detail) || t("strategy_bad_input"));
     }
     if (!r.body || !ctype.includes("ndjson")) {
       return jpost("/api/strategy", body);
@@ -983,7 +990,12 @@ function createPlanner(cfg) {
       const data = await streamPlan(body);
       render(data);
     } catch (err) {
-      setErr(`${t("strategy_bad_input")} ${err.message || ""}`.trim());
+      const msg = String((err && err.message) || "").trim();
+      if (!msg || /^not found$/i.test(msg) || msg === t("err_value") || /\[object Object\]/i.test(msg)) {
+        setErr(t("strategy_build_unreachable"));
+      } else {
+        setErr(msg);
+      }
     } finally {
       setBusy(false);
     }

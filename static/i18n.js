@@ -460,6 +460,7 @@ const I18n = (() => {
     strategy_honest:
       "Est. value is the Estimate price. Ordinary 5-digit lots use the general-auction figure, usually a few thousand. It is not a sale price, and it is not a bid.",
     strategy_bad_input: "Check the day, target, and plate count.",
+    strategy_build_unreachable: "The list builder did not respond. Use the app at http://127.0.0.1:8766/ and try Build list again.",
     pattern_title: "Auction strategy",
     pattern_lede: "One page at a time. Next continues. Back returns.",
     pattern_step1: "Which numbers",
@@ -923,6 +924,7 @@ const I18n = (() => {
     strategy_honest:
       "القيمة التقديرية هي سعر التقدير. اللوحات الخماسية العادية تستخدم سعر المزاد العام، عادة بضعة آلاف. ليست سعر بيع وليست مزايدة.",
     strategy_bad_input: "راجع اليوم والمبلغ وعدد اللوحات.",
+    strategy_build_unreachable: "منشئ القائمة لم يستجب. افتح التطبيق على http://127.0.0.1:8766/ ثم أعد تكوين القائمة.",
     pattern_title: "استراتيجية المزاد",
     pattern_lede: "صفحة واحدة في كل مرة. التالي للمتابعة. رجوع للعودة.",
     pattern_step1: "أي أرقام",

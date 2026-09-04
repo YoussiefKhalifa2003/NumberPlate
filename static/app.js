@@ -223,6 +223,14 @@ async function jget(url) {
   return r.json();
 }
 
+function apiDetail(detail) {
+  if (typeof detail === "string") return detail.trim();
+  if (Array.isArray(detail)) {
+    return detail.map((item) => (item && (item.msg || item.message)) || "").filter(Boolean).join(" ");
+  }
+  return "";
+}
+
 async function jpost(url, body) {
   const r = await fetch(url, {
     method: "POST",
@@ -230,7 +238,7 @@ async function jpost(url, body) {
     body: JSON.stringify(body),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || t("err_value"));
+  if (!r.ok) throw new Error(apiDetail(data.detail) || t("err_value"));
   return data;
 }
 

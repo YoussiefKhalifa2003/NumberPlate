@@ -1,0 +1,12 @@
+$I05OTLR ver=2 size=0 ts=2026-09-03 06:57:15.374000+00:00 path=C:\Users\y.khalifa\Desktop\TeamsAI_Integration
+  -> $R05OTLR DIR entries~0
+$I3PKCLJ ver=2 size=198075064 ts=2026-08-31 05:35:12.102000+00:00 path=C:\Users\y.khalifa\Desktop\TIS
+$I4GJ6DC ver=2 size=0 ts=2026-09-02 06:23:23.096000+00:00 path=C:\Users\y.khalifa\Desktop\New folder
+  -> $R4GJ6DC DIR entries~0
+$IBNUVOE.zip ver=2 size=16611689 ts=2026-09-02 14:04:43.267000+00:00 path=C:\Users\y.khalifa\Desktop\NumberPlate.zip
+  -> $RBNUVOE.zip file 16611689
+$ILEV5L2.xlsx ver=2 size=66682 ts=2026-08-26 12:04:05.897000+00:00 path=C:\Users\y.khalifa\Desktop\TIS\tatweer_data\Tatweer Reports_TTS Review.xlsx
+$ISEQBEY.zip ver=2 size=69889220 ts=2026-09-04 05:02:50.150000+00:00 path=C:\Users\y.khalifa\Desktop\HTML_Demo.zip
+  -> $RSEQBEY.zip file 69889220
+$IWOR2ZG.zip ver=2 size=5236779 ts=2026-09-01 05:40:52.372000+00:00 path=C:\Users\y.khalifa\Desktop\translated_files.zip
+  -> $RWOR2ZG.zip file 5236779

@@ -1,0 +1,264 @@
+{
+  "n_sales": 10799,
+  "n_private": 9772,
+  "n_motorcycle": 317,
+  "n_classic": 710,
+  "date_min": "2023-02-14",
+  "date_max": "2026-07-21",
+  "private_median": 95500,
+  "private_total": 1761146803,
+  "by_digits": [
+    {
+      "n_digits": 1,
+      "n": 1,
+      "median": 18700000.0,
+      "p10": 18700000.0,
+      "p90": 18700000.0
+    },
+    {
+      "n_digits": 2,
+      "n": 50,
+      "median": 4850500.0,
+      "p10": 3484400.0,
+      "p90": 8120600.0
+    },
+    {
+      "n_digits": 3,
+      "n": 443,
+      "median": 805000.0,
+      "p10": 617400.0,
+      "p90": 1337600.0000000002
+    },
+    {
+      "n_digits": 4,
+      "n": 4420,
+      "median": 111500.0,
+      "p10": 73500.0,
+      "p90": 197649.99999999985
+    },
+    {
+      "n_digits": 5,
+      "n": 4858,
+      "median": 71500.0,
+      "p10": 37000.0,
+      "p90": 155000.0
+    }
+  ],
+  "by_pattern": [
+    {
+      "label": "All same digits",
+      "n": 108,
+      "median": 1450000
+    },
+    {
+      "label": "Palindrome",
+      "n": 932,
+      "median": 127750
+    },
+    {
+      "label": "Rising sequence",
+      "n": 79,
+      "median": 151000
+    },
+    {
+      "label": "Falling sequence",
+      "n": 55,
+      "median": 107500
+    },
+    {
+      "label": "Round (3+ zeros)",
+      "n": 224,
+      "median": 188000
+    },
+    {
+      "label": "Paired 4-digit",
+      "n": 606,
+      "median": 170000
+    }
+  ],
+  "by_category": [
+    {
+      "category_id": 22,
+      "title": "Category 22",
+      "n": 400,
+      "median": 158250
+    },
+    {
+      "category_id": 21,
+      "title": "Category 21",
+      "n": 331,
+      "median": 138000
+    },
+    {
+      "category_id": 23,
+      "title": "Category 23",
+      "n": 62,
+      "median": 131250
+    },
+    {
+      "category_id": 20,
+      "title": "Category 20",
+      "n": 733,
+      "median": 124000
+    },
+    {
+      "category_id": 2,
+      "title": "Category 2",
+      "n": 1552,
+      "median": 115000
+    },
+    {
+      "category_id": 50,
+      "title": "Category 50",
+      "n": 853,
+      "median": 96500
+    },
+    {
+      "category_id": 19,
+      "title": "Category 19",
+      "n": 578,
+      "median": 93250
+    },
+    {
+      "category_id": 14,
+      "title": "Category 14",
+      "n": 357,
+      "median": 91500
+    },
+    {
+      "category_id": 18,
+      "title": "Category 18",
+      "n": 526,
+      "median": 91500
+    },
+    {
+      "category_id": 15,
+      "title": "Category 15",
+      "n": 481,
+      "median": 90500
+    },
+    {
+      "category_id": 16,
+      "title": "Category 16",
+      "n": 614,
+      "median": 89750
+    },
+    {
+      "category_id": 1,
+      "title": "Category 1",
+      "n": 963,
+      "median": 89500
+    },
+    {
+      "category_id": 5,
+      "title": "Category 5",
+      "n": 188,
+      "median": 84000
+    },
+    {
+      "category_id": 17,
+      "title": "Category 17",
+      "n": 400,
+      "median": 80500
+    },
+    {
+      "category_id": 13,
+      "title": "Category 13",
+      "n": 299,
+      "median": 79000
+    },
+    {
+      "category_id": 12,
+      "title": "Category 12",
+      "n": 290,
+      "median": 76500
+    },
+    {
+      "category_id": 6,
+      "title": "Category 6",
+      "n": 380,
+      "median": 74500
+    },
+    {
+      "category_id": 11,
+      "title": "Category 11",
+      "n": 441,
+      "median": 72000
+    },
+    {
+      "category_id": 10,
+      "title": "Category 10",
+      "n": 324,
+      "median": 68750
+    }
+  ],
+  "year_trend": [
+    {
+      "year": 2023,
+      "n": 2482,
+      "median": 81500
+    },
+    {
+      "year": 2024,
+      "n": 3017,
+      "median": 84000
+    },
+    {
+      "year": 2025,
+      "n": 2474,
+      "median": 126750
+    },
+    {
+      "year": 2026,
+      "n": 1799,
+      "median": 111500
+    }
+  ],
+  "n_unsold": 363448,
+  "holdout": {
+    "val_2025": {
+      "n": 2696,
+      "medae": 31292.072326375455,
+      "mae": 68021.6777818602,
+      "mape": 0.3048487195092967,
+      "rmsle": 0.38646316071998643
+    },
+    "test_2026": {
+      "n": 1994,
+      "medae": 19019.834797858544,
+      "mae": 46720.285562093704,
+      "mape": 0.22628923289346706,
+      "rmsle": 0.3150089308700536
+    },
+    "test_2026_by_digits": {
+      "2": {
+        "n": 19,
+        "medae": 296296.25823136413,
+        "mae": 729375.9254287764,
+        "mape": 0.20790346361808063,
+        "rmsle": 0.2978635709916647
+      },
+      "3": {
+        "n": 142,
+        "medae": 90652.61369570391,
+        "mae": 158932.83554021074,
+        "mape": 0.17673840161470536,
+        "rmsle": 0.2699921207075493
+      },
+      "4": {
+        "n": 844,
+        "medae": 23130.0857242525,
+        "mae": 35953.671935885424,
+        "mape": 0.2204142209322547,
+        "rmsle": 0.3064674828296339
+      },
+      "5": {
+        "n": 989,
+        "medae": 12099.19081483916,
+        "mae": 26682.249815036284,
+        "mape": 0.23877058552549907,
+        "rmsle": 0.32824333377740966
+      }
+    }
+  }
+}

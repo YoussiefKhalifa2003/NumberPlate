@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import mimetypes
 from pathlib import Path
+from queue import Queue
+from threading import Thread
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import pandas as pd
@@ -246,6 +248,51 @@ def strategy_plan(body: StrategyIn):
         )
     except StrategyError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/strategy/progress")
+def strategy_progress(body: StrategyIn):
+    q: Queue = Queue()
+
+    def worker() -> None:
+        try:
+            def on_stage(ev: dict) -> None:
+                q.put(ev)
+
+            plan = plan_lots(
+                body.plate_type,
+                None,
+                body.target_aed,
+                body.n_lots,
+                body.seed,
+                body.lang,
+                auction_date=body.auction_date,
+                kind_mix=body.kind_mix,
+                prefer_patterns=body.prefer_patterns,
+                on_stage=on_stage,
+            )
+            q.put({"stage": "done", "plan": plan})
+        except StrategyError as exc:
+            q.put({"stage": "error", "detail": str(exc)})
+        except Exception as exc:
+            q.put({"stage": "error", "detail": str(exc)})
+        finally:
+            q.put(None)
+
+    Thread(target=worker, daemon=True).start()
+
+    def lines():
+        while True:
+            ev = q.get()
+            if ev is None:
+                break
+            yield json.dumps(ev, ensure_ascii=False, default=str) + "\n"
+
+    return StreamingResponse(
+        lines(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/strategy/export")

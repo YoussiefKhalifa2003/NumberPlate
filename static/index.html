@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=tabord" />
+  <link rel="stylesheet" href="/static/styles.css?v=lotsctx" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -356,14 +356,20 @@
                   <span data-i18n="kind_motorcycle">Motorcycle</span>
                   <input id="pattern-n-motorcycle" class="sk-split-input" type="text" inputmode="numeric" value="" maxlength="2" autocomplete="off" dir="ltr" />
                 </label>
-                <p class="sk-card-note" data-i18n="strategy_split_hint">Blank = automatic mix. Filled counts set Plates.</p>
+                <p class="sk-card-note" data-i18n="strategy_split_hint">Blank = automatic mix. Filled counts set the list size.</p>
               </div>
               <div class="sk-go-row">
                 <div class="sk-lots-block">
-                  <span class="sk-kicker" data-i18n="strategy_lots">Plates</span>
-                  <input id="pattern-lots" class="sk-lots-num" type="text" inputmode="numeric" value="8" autocomplete="off" dir="ltr" data-i18n-aria="strategy_lots" />
-                  <input id="pattern-lots-range" class="sk-lots-range" type="range" min="8" max="80" value="8" data-i18n-aria="strategy_lots" />
-                  <em data-i18n="strategy_lots_range">8 to 80</em>
+                  <div class="sk-lots-copy">
+                    <span class="sk-kicker" data-i18n="strategy_lots">List size</span>
+                    <p class="sk-lots-title" data-i18n="strategy_lots_title">How many plates on the list</p>
+                    <p class="sk-lots-lead" data-i18n="strategy_lots_lead">The builder fills the auction sheet with this many lots. Eight is a short list; eighty is a full one.</p>
+                  </div>
+                  <div class="sk-lots-ctrl">
+                    <input id="pattern-lots" class="sk-lots-num" type="text" inputmode="numeric" value="8" autocomplete="off" dir="ltr" data-i18n-aria="strategy_lots_title" />
+                    <input id="pattern-lots-range" class="sk-lots-range" type="range" min="8" max="80" value="8" data-i18n-aria="strategy_lots_title" />
+                    <em data-i18n="strategy_lots_range">8 to 80 lots</em>
+                  </div>
                 </div>
                 <button class="stamp sk-build" id="pattern-go" type="submit" hidden data-i18n="strategy_go">Build list</button>
               </div>
@@ -374,7 +380,7 @@
                 <span class="sk-idx">02</span>
                 <div>
                   <h2 class="sk-card-title" data-i18n="pattern_step1">Which numbers</h2>
-                  <p class="sk-lead" data-i18n="pattern_step1_lead">Pick the styles the list should lean toward.</p>
+                  <p class="sk-lead" data-i18n="pattern_step1_lead">Palindrome, all same digits, round (3+ zeros), sequence (rising or falling), paired 4-digit (1122, 1212, 1221), a year, a run of the same digit, or any distinctive.</p>
                 </div>
               </header>
               <div class="sk-pats" id="pattern-prefer" role="group" data-i18n-aria="strategy_prefer">
@@ -401,7 +407,17 @@
                 <button type="button" class="sk-pat" data-pat="paired" aria-pressed="false">
                   <span class="sk-pat-num">1 1 2 2</span>
                   <strong data-i18n="pat_paired">Paired 4-digit</strong>
-                  <em data-i18n="pat_pair_lead">Twins in a row</em>
+                  <em data-i18n="pat_pair_lead">1122, 1212, or 1221</em>
+                </button>
+                <button type="button" class="sk-pat" data-pat="year" aria-pressed="false">
+                  <span class="sk-pat-num">2 0 0 3</span>
+                  <strong data-i18n="pat_year">Looks like a year</strong>
+                  <em data-i18n="pat_year_lead">Four digits in a year range</em>
+                </button>
+                <button type="button" class="sk-pat" data-pat="run" aria-pressed="false">
+                  <span class="sk-pat-num">1 1 1 2</span>
+                  <strong data-i18n="pat_run">Run of identical digits</strong>
+                  <em data-i18n="pat_run_lead">Three or more in a row</em>
                 </button>
                 <button type="button" class="sk-pat sk-pat-any" data-pat="any" aria-pressed="false">
                   <span class="sk-pat-num">—</span>
@@ -454,6 +470,19 @@
               </div>
               <p class="file-cite" id="pattern-hint"></p>
               <p class="table-hint" id="pattern-err"></p>
+              <div class="sk-build-desk" id="pattern-build" hidden>
+                <div class="sk-build-board">
+                  <div class="sk-build-live">
+                    <p class="sk-kicker" data-i18n="strategy_build_kicker">Building the list</p>
+                    <p class="sk-build-now" id="pattern-build-now"></p>
+                    <p class="sk-build-figure" id="pattern-build-figure" hidden></p>
+                    <p class="sk-build-kind" id="pattern-build-kind" hidden></p>
+                    <ol class="sk-build-log" id="pattern-build-log"></ol>
+                  </div>
+                  <ol class="sk-build-steps" id="pattern-build-steps"></ol>
+                </div>
+                <p class="file-cite" data-i18n="strategy_build_wait">This can take a minute or two. The list opens when it is ready.</p>
+              </div>
             </section>
           </form>
 
@@ -629,9 +658,9 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=tabord"></script>
-  <script src="/static/charts.js?v=tabord"></script>
-  <script src="/static/app.js?v=tabord"></script>
-  <script src="/static/strategy.js?v=tabord"></script>
+  <script src="/static/i18n.js?v=lotsctx"></script>
+  <script src="/static/charts.js?v=lotsctx"></script>
+  <script src="/static/app.js?v=lotsctx"></script>
+  <script src="/static/strategy.js?v=lotsctx"></script>
 </body>
 </html>

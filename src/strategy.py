@@ -26,7 +26,7 @@ MAX_TARGET = 500_000_000
 MIN_LOTS = 8
 MAX_LOTS = 80
 MAX_SEED = 2_147_483_646
-VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired")
+VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run")
 
 _TYPICAL: dict[tuple, int] | None = None
 _TYPICAL_DIGITS: dict[tuple, int] | None = None
@@ -191,6 +191,17 @@ def _parse_kind_mix(raw: Any, n_lots: int) -> dict[str, int] | None:
     return mix
 
 
+def _max_run(s: str) -> int:
+    best = run = 1
+    for i in range(1, len(s)):
+        if s[i] == s[i - 1]:
+            run += 1
+            best = max(best, run)
+        else:
+            run = 1
+    return best if s else 0
+
+
 def _pattern_hits(plate_s: str) -> set[str]:
     s = str(plate_s)
     hits: set[str] = set()
@@ -210,6 +221,10 @@ def _pattern_hits(plate_s: str) -> set[str]:
         a, b, c, d = s[0], s[1], s[2], s[3]
         if (a == b and c == d and a != c) or (a == c and b == d and a != b) or (a == d and b == c and a != b):
             hits.add("paired")
+        if s.isdigit() and 1950 <= int(s) <= 2030:
+            hits.add("year")
+    if _max_run(s) >= 3:
+        hits.add("run")
     return hits
 
 
@@ -302,32 +317,34 @@ def _trim_for_pricing(short: pd.DataFrame, quotas: dict[tuple[str, int], int], n
     return pd.concat(parts, ignore_index=True)
 
 
-def _price_shortlist(short: pd.DataFrame) -> pd.DataFrame:
+def _price_shortlist(short: pd.DataFrame, on_stage: Any | None = None) -> pd.DataFrame:
     art, sold, inv = load_artifacts()
     rows: list[dict[str, Any]] = []
-    for r in short.itertuples(index=False):
+    total = int(len(short))
+    for i, r in enumerate(short.itertuples(index=False), start=1):
         ptype = str(r.plate_type)
         digits = int(r.n_digits)
         cat = int(r.category_id)
         n = int(r.plate_number)
         priced = estimate_price(n, ptype, cat, art=art, sold=sold, inv=inv)
         mid = int(priced["mid"])
-        if mid < MIN_MID:
-            continue
-        rows.append(
-            {
-                "uid": f"{ptype}:{n}:{cat}",
-                "plate_number": n,
-                "plate_type": ptype,
-                "category_id": cat,
-                "n_digits": digits,
-                "mid": mid,
-                "premium": bool(priced["premium"]),
-                "cheap_score": int(r.cheap_score),
-                "tie_break": float(r.tie_break),
-                "feats": priced["feats"],
-            }
-        )
+        if mid >= MIN_MID:
+            rows.append(
+                {
+                    "uid": f"{ptype}:{n}:{cat}",
+                    "plate_number": n,
+                    "plate_type": ptype,
+                    "category_id": cat,
+                    "n_digits": digits,
+                    "mid": mid,
+                    "premium": bool(priced["premium"]),
+                    "cheap_score": int(r.cheap_score),
+                    "tie_break": float(r.tie_break),
+                    "feats": priced["feats"],
+                }
+            )
+        if on_stage and (i == 1 or i == total or i % 4 == 0):
+            on_stage({"stage": "price", "done": i, "of": total, "plate": n, "kind": ptype})
     if not rows:
         return pd.DataFrame()
     return pd.DataFrame(rows)
@@ -495,8 +512,10 @@ def _pattern_tag(feats: dict, ar: bool) -> str | None:
         return "رقم دائري" if ar else "Round number"
     if feats.get("is_ascending") or feats.get("is_descending"):
         return "تسلسل" if ar else "Sequence"
-    if feats.get("is_786"):
-        return "786"
+    if feats.get("is_year"):
+        return "يشبه سنة" if ar else "Looks like a year"
+    if int(feats.get("max_run") or 0) >= 3:
+        return "تكرار متتالٍ" if ar else "Run of identical digits"
     return None
 
 
@@ -559,7 +578,12 @@ def plan_lots(
     auction_date: str | None = None,
     kind_mix: dict[str, int] | None = None,
     prefer_patterns: list[str] | None = None,
+    on_stage: Any | None = None,
 ) -> dict[str, Any]:
+    def note(stage: str, **extra: Any) -> None:
+        if on_stage:
+            on_stage({"stage": stage, **extra})
+
     params = parse_params(
         plate_type,
         month,
@@ -572,23 +596,32 @@ def plan_lots(
     )
     prefer = _parse_prefer(prefer_patterns)
     kind_split = _parse_kind_mix(kind_mix, params["n_lots"])
+    note("stock")
     _, sold, inv = load_artifacts()
     historic = historic_hint(params["month"], params["plate_type"], params["auction_date"])
     pool = _pool(inv, params["plate_type"])
+    note("stock", n=int(len(pool)))
     if pool.empty:
         return _empty_plan(params, historic, True)
     scored = _cheap_score(pool, params["seed"], prefer)
+    note("score", n=int(len(scored)))
     short = _shortlist(scored)
+    note("shortlist", n=int(len(short)))
     quotas, used_all_year = _quotas_for(sold, params["plate_type"], params["month"], params["n_lots"], short)
     quotas = _apply_kind_mix(quotas, kind_split, short)
-    priced = _price_shortlist(_trim_for_pricing(short, quotas, params["n_lots"]))
+    note("mix")
+    to_price = _trim_for_pricing(short, quotas, params["n_lots"])
+    priced = _price_shortlist(to_price, on_stage=on_stage)
+    note("price", done=int(len(to_price)), of=int(len(to_price)))
     packed = _pack(priced, quotas, params["n_lots"])
     packed = _optimize(packed, priced, params["target_aed"], lock_kind=bool(kind_split))
     if packed.empty:
         return _empty_plan(params, historic, used_all_year)
     packed = packed.sort_values("mid", ascending=False)
+    note("pack", n=int(len(packed)))
     rows = []
-    for _, row in packed.iterrows():
+    total = int(len(packed))
+    for i, (_, row) in enumerate(packed.iterrows(), start=1):
         rows.append(
             {
                 "plate_number": str(int(row["plate_number"])),
@@ -607,6 +640,16 @@ def plan_lots(
                 ),
             }
         )
+        if on_stage and (i == 1 or i == total or i % 2 == 0):
+            on_stage(
+                {
+                    "stage": "trend",
+                    "done": i,
+                    "of": total,
+                    "plate": int(row["plate_number"]),
+                    "kind": str(row["plate_type"]),
+                }
+            )
     mix_map: dict[tuple[str, int], dict[str, int]] = {}
     for r in rows:
         key = (r["plate_type"], r["n_digits"])
@@ -649,7 +692,6 @@ def plan_lots(
 
 
 _PATTERN_EN = {
-    "786": "786",
     "repdigit": "All same digits",
     "round": "Round (3+ zeros)",
     "ascending": "Rising sequence",
@@ -663,7 +705,6 @@ _PATTERN_EN = {
     "none": "No special pattern",
 }
 _PATTERN_AR = {
-    "786": "786",
     "repdigit": "كل الأرقام واحدة",
     "round": "رقم مستدير",
     "ascending": "تسلسل صاعد",
@@ -684,7 +725,10 @@ def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: boo
     if tr.get("reason") == "general":
         return "لوحة عامة، لا اتجاه في الملف المميز" if ar else "Ordinary lot, no premium trend"
     names = _PATTERN_AR if ar else _PATTERN_EN
-    pat = names.get(str(tr.get("pattern") or "none"), str(tr.get("pattern") or ""))
+    raw_pat = str(tr.get("pattern") or "none")
+    if raw_pat == "786":
+        raw_pat = "none"
+    pat = names.get(raw_pat, raw_pat)
     digits = _digits_phrase(int(n_digits), ar)
     kind = _kind_label(str(plate_type), ar)
     n_r = int(tr.get("n_recent") or 0)

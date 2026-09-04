@@ -2656,6 +2656,13 @@ html[dir="rtl"] #strategy-table td.sk-fig {
 .sk-pager .sk-pats {
   grid-template-columns: 1fr 1fr 1fr;
 }
+.sk-pager .sk-pat {
+  padding: 8px 10px 8px;
+  gap: 2px;
+}
+.sk-pager .sk-pat-num { font-size: 15px; }
+.sk-pager .sk-pat strong { font-size: 14px; }
+.sk-pager .sk-pat em { font-size: 12px; }
 @media (max-width: 860px) {
   .sk-pager .sk-wiz {
     grid-template-columns: 1fr;
@@ -2670,7 +2677,7 @@ html[dir="rtl"] #strategy-table td.sk-fig {
     border-inline-end: 1px solid var(--rule);
   }
   .sk-pager .sk-pats {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
   }
 }
 .sk-head {
@@ -2844,25 +2851,31 @@ html[dir="rtl"] #strategy-table td.sk-fig {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 88px;
+  min-height: 72px;
   margin-bottom: 6px;
-  padding: 10px 6px 6px;
-  overflow: visible;
+  padding: 8px 8px 4px;
+  overflow: hidden;
 }
 .sk-fan {
   display: flex;
   justify-content: center;
   align-items: flex-end;
-  height: 78px;
+  height: 64px;
+  width: 100%;
+  max-width: 168px;
 }
 .sk-fan .plate.nano {
-  margin: 0 -26px;
+  margin: 0 -38px;
   flex-shrink: 0;
   transform-origin: 50% 80%;
 }
-.sk-fan .plate.nano:nth-child(1) { transform: rotate(-8deg) scale(0.78); z-index: 1; }
-.sk-fan .plate.nano:nth-child(2) { transform: rotate(2deg) scale(0.78); z-index: 3; }
-.sk-fan .plate.nano:nth-child(3) { transform: rotate(8deg) scale(0.78); z-index: 2; }
+.sk-fan .plate.nano:nth-child(1) { transform: rotate(-9deg) scale(0.58); z-index: 1; }
+.sk-fan .plate.nano:nth-child(2) { transform: rotate(2deg) scale(0.58); z-index: 3; }
+.sk-fan .plate.nano:nth-child(3) { transform: rotate(9deg) scale(0.58); z-index: 2; }
+.sk-pick > .sk-kind-face > .plate.nano {
+  transform: scale(0.86);
+  transform-origin: center center;
+}
 .sk-pick strong {
   display: block;
   font-size: 20px;
@@ -3160,13 +3173,37 @@ html[dir="rtl"] #strategy-table td.sk-fig {
   gap: 16px 24px;
 }
 .sk-lots-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(180px, 0.75fr);
+  gap: 10px 28px;
+  align-items: end;
+  min-width: 0;
+  flex: 1 1 100%;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px dashed rgba(42, 33, 24, 0.35);
+}
+.sk-lots-block.is-locked { opacity: 0.55; }
+.sk-lots-copy { min-width: 0; }
+.sk-lots-title {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.sk-lots-lead {
+  margin: 0;
+  max-width: 38em;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.sk-lots-ctrl {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 220px;
-  flex: 1 1 240px;
+  min-width: 0;
 }
-.sk-lots-block.is-locked { opacity: 0.55; }
 .sk-lots-num {
   width: 5ch;
   margin: 0;
@@ -3315,6 +3352,112 @@ html[dir="rtl"] #strategy-table td.sk-fig {
   gap: 8px;
   margin: 0;
 }
+.sk-card-when-target.is-building .sk-when-target {
+  opacity: 0.42;
+  pointer-events: none;
+}
+html.market-night .sk-card-when-target.is-building .sk-when-target {
+  opacity: 0.38;
+}
+.sk-build-desk {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px dashed rgba(42, 33, 24, 0.35);
+  min-height: 280px;
+}
+.sk-build-desk[hidden] { display: none !important; }
+.sk-build-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(220px, 0.85fr);
+  gap: 28px 36px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+.sk-build-now {
+  margin: 4px 0 10px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.sk-build-figure {
+  margin: 0 0 4px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 56px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--ink);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.sk-build-figure[hidden],
+.sk-build-kind[hidden] { display: none !important; }
+.sk-build-kind {
+  margin: 0 0 14px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sk-build-log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 88px;
+}
+.sk-build-log li {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.sk-build-log li:first-child {
+  color: var(--ink);
+}
+.sk-build-steps {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sk-build-steps li {
+  display: grid;
+  grid-template-columns: 2.2ch minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 16px;
+}
+.sk-build-steps li span {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--red);
+}
+.sk-build-steps li strong {
+  font-weight: 500;
+}
+.sk-build-steps li.is-done {
+  opacity: 0.5;
+}
+.sk-build-steps li.is-on {
+  color: var(--ink);
+}
+.sk-build-steps li.is-on strong { font-weight: 600; }
+.sk-build-steps li.is-on span {
+  color: var(--ink);
+  animation: sk-build-tick 1.2s ease-in-out infinite;
+}
+@keyframes sk-build-tick {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.28; }
+}
+
 .paper-btn {
   appearance: none;
   background: var(--paper);
@@ -3509,9 +3652,14 @@ html.market-night .sk-pat.is-on:hover,
 html.market-night .sk-rail-dot.is-on:not(:disabled):hover {
   background: #1e3a5f;
 }
-html.market-night .sk-pager .sk-card,
-html.market-night .sk-pager .sk-preview {
-  background: transparent;
+html.market-night .sk-lots-block {
+  border-top-color: rgba(139, 156, 184, 0.28);
+}
+html.market-night .sk-build-desk {
+  border-top-color: rgba(139, 156, 184, 0.28);
+}
+html.market-night .sk-build-figure {
+  color: #e8eef6;
 }
 html.market-night .status.available { background: #163224; }
 html.market-night .status.already_sold,
@@ -3582,11 +3730,16 @@ html[dir="rtl"] .theme-seg {
   letter-spacing: 0;
   text-transform: none;
 }
+html[dir="rtl"] .sk-build-kind {
+  letter-spacing: 0;
+  text-transform: none;
+}
 html[dir="rtl"] .sk-pat-num,
 html[dir="rtl"] .sk-amount,
 html[dir="rtl"] .sk-lots-num,
 html[dir="rtl"] .sk-date-day,
-html[dir="rtl"] .sk-presets {
+html[dir="rtl"] .sk-presets,
+html[dir="rtl"] .sk-build-figure {
   direction: ltr;
   unicode-bidi: isolate;
 }
@@ -3618,6 +3771,16 @@ html[dir="rtl"] .sk-presets {
     border-top: 1px solid var(--rule);
   }
   .sk-amount { font-size: 32px; }
+  .sk-build-board {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .sk-build-figure { font-size: 40px; }
+  .sk-build-steps { margin-top: 0; }
+  .sk-lots-block {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
   .market-head { flex-direction: column; }
 }
 @media (max-width: 560px) {
@@ -3629,5 +3792,6 @@ html[dir="rtl"] .sk-presets {
   .sk-reveal.is-in,
   .sk-preview.is-in,
   .sk-just-in,
-  .sk-build.is-fresh { animation: none; }
+  .sk-build.is-fresh,
+  .sk-build-steps li.is-on span { animation: none; }
 }

@@ -1,0 +1,50 @@
+[
+  {
+    "plate_number": "111",
+    "plate_type": "private",
+    "category_id": 13,
+    "label": "111"
+  },
+  {
+    "plate_number": "1111",
+    "plate_type": "private",
+    "category_id": 13,
+    "label": "1111"
+  },
+  {
+    "plate_number": "10",
+    "plate_type": "private",
+    "category_id": 18,
+    "label": "10"
+  },
+  {
+    "plate_number": "11111",
+    "plate_type": "private",
+    "category_id": 17,
+    "label": "11111"
+  },
+  {
+    "plate_number": "2345",
+    "plate_type": "private",
+    "category_id": 17,
+    "label": "2345"
+  },
+  {
+    "plate_number": "30000",
+    "plate_type": "private",
+    "category_id": 11,
+    "label": "30000"
+  },
+  {
+    "plate_number": "111",
+    "plate_type": "classic",
+    "category_id": 0,
+    "label": "111"
+  },
+  {
+    "plate_number": "82",
+    "plate_type": "motorcycle",
+    "category_id": 1,
+    "label": "82"
+  }
+]

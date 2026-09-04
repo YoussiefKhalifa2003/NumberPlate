@@ -1,0 +1,653 @@
+"""Auction lot sheet: unsold stock, historic mix, price model, target pack."""
+
+from __future__ import annotations
+
+import math
+from datetime import date
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from .clean import CATEGORY_TITLES
+from .predict import (
+    estimate_price,
+    load_artifacts,
+    price_trend,
+)
+
+KINDS = ("private", "classic", "motorcycle")
+KIND_SET = {"all", *KINDS}
+SHORTLIST_CAP = 250
+THIN_SALES = 20
+MIN_MID = 2000
+MIN_TARGET = 50_000
+MAX_TARGET = 500_000_000
+MIN_LOTS = 8
+MAX_LOTS = 80
+MAX_SEED = 2_147_483_646
+
+_TYPICAL: dict[tuple, int] | None = None
+_TYPICAL_DIGITS: dict[tuple, int] | None = None
+
+
+class StrategyError(ValueError):
+    pass
+
+
+def typical_sold_map() -> dict[tuple, int]:
+    """Median sold price by kind, length, and category. One pass, reused."""
+    global _TYPICAL
+    if _TYPICAL is None:
+        _, sold, _ = load_artifacts()
+        g = sold.groupby(["plate_type", "n_digits", "category_id"], dropna=False)["sale_value"].median()
+        out: dict[tuple, int] = {}
+        for k, v in g.items():
+            if pd.isna(v) or pd.isna(k[1]) or pd.isna(k[2]):
+                continue
+            out[(str(k[0]), int(k[1]), int(k[2]))] = int(round(float(v)))
+        _TYPICAL = out
+    return _TYPICAL
+
+
+def typical_digits_map() -> dict[tuple, int]:
+    global _TYPICAL_DIGITS
+    if _TYPICAL_DIGITS is None:
+        _, sold, _ = load_artifacts()
+        g = sold.groupby(["plate_type", "n_digits"], dropna=False)["sale_value"].median()
+        out: dict[tuple, int] = {}
+        for k, v in g.items():
+            if pd.isna(v) or pd.isna(k[1]):
+                continue
+            out[(str(k[0]), int(k[1]))] = int(round(float(v)))
+        _TYPICAL_DIGITS = out
+    return _TYPICAL_DIGITS
+
+
+def default_seed(month: int, n_lots: int, target_aed: int, day: int = 1) -> int:
+    return int(
+        (int(month) * 1_000_003 + int(day) * 10_007 + int(n_lots) * 97 + int(target_aed)) % 2_147_483_647
+    )
+
+
+def _parse_auction_date(auction_date: str | None, month: int | None) -> tuple[str, int, int]:
+    if auction_date not in (None, ""):
+        raw = str(auction_date).strip()[:10]
+        try:
+            d = date.fromisoformat(raw)
+        except ValueError as exc:
+            raise StrategyError("Auction date must be a real calendar date") from exc
+        return d.isoformat(), d.month, d.day
+    try:
+        month_i = int(month)
+    except (TypeError, ValueError) as exc:
+        raise StrategyError("Auction date must be a real calendar date") from exc
+    if month_i < 1 or month_i > 12:
+        raise StrategyError("Auction date must be a real calendar date")
+    today = date.today()
+    day = min(today.day, 28)
+    try:
+        d = date(today.year, month_i, day)
+    except ValueError:
+        d = date(today.year, month_i, 1)
+    return d.isoformat(), month_i, d.day
+
+
+def parse_params(
+    plate_type: str,
+    month: int | None = None,
+    target_aed: int | None = None,
+    n_lots: int | None = None,
+    seed: int | None = None,
+    lang: str = "en",
+    *,
+    need_pack: bool = True,
+    auction_date: str | None = None,
+) -> dict[str, Any]:
+    kind = str(plate_type or "all").strip().lower()
+    if kind not in KIND_SET:
+        raise StrategyError("Kind must be all, private, classic, or motorcycle")
+    date_s, month_i, day_i = _parse_auction_date(auction_date, month)
+    lang_s = "ar" if str(lang or "en").lower().startswith("ar") else "en"
+    out: dict[str, Any] = {
+        "plate_type": kind,
+        "month": month_i,
+        "day": day_i,
+        "auction_date": date_s,
+        "lang": lang_s,
+    }
+    if not need_pack:
+        return out
+    try:
+        target_i = int(target_aed)
+        lots_i = int(n_lots)
+    except (TypeError, ValueError) as exc:
+        raise StrategyError("Target and plate count must be whole numbers") from exc
+    if target_i < MIN_TARGET or target_i > MAX_TARGET:
+        raise StrategyError(f"Target must be {MIN_TARGET:,} to {MAX_TARGET:,} dirhams")
+    if lots_i < MIN_LOTS or lots_i > MAX_LOTS:
+        raise StrategyError(f"Plate count must be {MIN_LOTS} to {MAX_LOTS}")
+    seed_i: int | None
+    if seed is None or seed == "":
+        seed_i = default_seed(month_i, lots_i, target_i, day_i)
+    else:
+        try:
+            seed_i = int(seed)
+        except (TypeError, ValueError) as exc:
+            raise StrategyError("Seed must be a whole number") from exc
+        if seed_i < 0 or seed_i > MAX_SEED:
+            raise StrategyError("Seed is out of range")
+    out.update({"target_aed": target_i, "n_lots": lots_i, "seed": seed_i})
+    return out
+
+
+def _pool(inv: pd.DataFrame, plate_type: str) -> pd.DataFrame:
+    view = inv[(inv["available_for_sale"] == 1) & (inv["transferable"] == 1)]
+    if plate_type != "all":
+        view = view[view["plate_type"] == plate_type]
+    return view.copy()
+
+
+def _cheap_score(pool: pd.DataFrame, seed: int) -> pd.DataFrame:
+    num = pool["plate_number"].astype("int64")
+    s = num.astype(str)
+    n_digits = pool["n_digits"].astype(int)
+    rep = pool["is_repdigit"].fillna(0).astype(int)
+    pal = (s == s.str[::-1]).astype(int)
+    stripped = s.str.rstrip("0")
+    trailing = (s.str.len() - stripped.str.len()).fillna(0).astype(int)
+    trailing = trailing.clip(lower=0)
+    ptype = pool["plate_type"].astype(str)
+    cheap_premium = (
+        (n_digits <= 4)
+        | (ptype == "classic")
+        | (rep == 1)
+        | (trailing >= 3)
+        | ((pal == 1) & (n_digits == 5))
+    )
+    score = (
+        (6 - n_digits) * 100
+        + 80 * rep
+        + 40 * ((pal == 1) & (rep != 1)).astype(int)
+        + 12 * trailing.clip(upper=4)
+        + 20 * (ptype == "classic").astype(int)
+        + 15 * ((ptype == "motorcycle") & (n_digits <= 3)).astype(int)
+        - 100 * ((n_digits == 5) & (~cheap_premium)).astype(int)
+    )
+    out = pool.copy()
+    out["plate_s"] = s
+    out["cheap_score"] = score.astype(int)
+    rng = np.random.default_rng(int(seed))
+    out["tie_break"] = rng.random(len(out))
+    return out
+
+
+def _shortlist(scored: pd.DataFrame) -> pd.DataFrame:
+    if scored.empty:
+        return scored
+    parts = []
+    for _, g in scored.groupby(["plate_type", "n_digits"], sort=False):
+        g = g.sort_values(["cheap_score", "tie_break"], ascending=[False, True])
+        parts.append(g.head(SHORTLIST_CAP))
+    return pd.concat(parts, ignore_index=True)
+
+
+def _trim_for_pricing(short: pd.DataFrame, quotas: dict[tuple[str, int], int], n_lots: int) -> pd.DataFrame:
+    """Keep enough plates per mix bucket to fill seats and swap. Do not Estimate the whole shortlist."""
+    if short.empty:
+        return short
+    reserve = max(8, (int(n_lots) + 3) // 4)
+    parts = []
+    for (ptype, digits), g in short.groupby(["plate_type", "n_digits"], sort=False):
+        quota = int(quotas.get((str(ptype), int(digits)), 0))
+        keep = min(len(g), max(quota + reserve, quota * 2, reserve))
+        g = g.sort_values(["cheap_score", "tie_break"], ascending=[False, True])
+        parts.append(g.head(keep))
+    if not parts:
+        return short.iloc[0:0]
+    return pd.concat(parts, ignore_index=True)
+
+
+def _price_shortlist(short: pd.DataFrame) -> pd.DataFrame:
+    art, sold, inv = load_artifacts()
+    rows: list[dict[str, Any]] = []
+    for r in short.itertuples(index=False):
+        ptype = str(r.plate_type)
+        digits = int(r.n_digits)
+        cat = int(r.category_id)
+        n = int(r.plate_number)
+        priced = estimate_price(n, ptype, cat, art=art, sold=sold, inv=inv)
+        mid = int(priced["mid"])
+        if mid < MIN_MID:
+            continue
+        rows.append(
+            {
+                "uid": f"{ptype}:{n}:{cat}",
+                "plate_number": n,
+                "plate_type": ptype,
+                "category_id": cat,
+                "n_digits": digits,
+                "mid": mid,
+                "premium": bool(priced["premium"]),
+                "cheap_score": int(r.cheap_score),
+                "tie_break": float(r.tie_break),
+                "feats": priced["feats"],
+            }
+        )
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows)
+
+
+def _optimize(packed: pd.DataFrame, priced: pd.DataFrame, target: int) -> pd.DataFrame:
+    """Swap lots so the mid total sits nearer the sales target, keeping mix when we can."""
+    if packed.empty or priced.empty:
+        return packed
+    chosen = packed.to_dict("records")
+    used = {r["uid"] for r in chosen}
+    unused = [r for r in priced.to_dict("records") if r["uid"] not in used]
+    target_i = int(target)
+    close = max(25_000, int(target_i * 0.015))
+
+    def tot() -> int:
+        return int(sum(int(r["mid"]) for r in chosen))
+
+    for _ in range(160):
+        cur = tot()
+        gap = abs(target_i - cur)
+        if not unused or gap <= close:
+            break
+        best: tuple[tuple[int, int], int, int] | None = None
+        for i, a in enumerate(chosen):
+            for j, b in enumerate(unused):
+                new = cur - int(a["mid"]) + int(b["mid"])
+                new_gap = abs(target_i - new)
+                if new_gap >= gap:
+                    continue
+                same = int(a["plate_type"] == b["plate_type"] and int(a["n_digits"]) == int(b["n_digits"]))
+                score = (same, -new_gap)
+                if best is None or score > best[0]:
+                    best = (score, i, j)
+        if best is None:
+            break
+        _, i, j = best
+        chosen[i], unused[j] = unused[j], chosen[i]
+    return pd.DataFrame(chosen)
+
+
+def _filter_sold(sold: pd.DataFrame, plate_type: str, month: int | None) -> pd.DataFrame:
+    view = sold
+    if month is not None:
+        view = view[view["sale_date"].dt.month == int(month)]
+    if plate_type != "all":
+        view = view[view["plate_type"] == plate_type]
+    return view
+
+
+def historic_hint(month: int | None = None, plate_type: str = "all", auction_date: str | None = None) -> dict[str, Any]:
+    params = parse_params(plate_type, month, auction_date=auction_date, need_pack=False)
+    _, sold, _ = load_artifacts()
+    slice_ = _filter_sold(sold, params["plate_type"], params["month"])
+    n = int(len(slice_))
+    median = 0
+    n_auctions = 0
+    if n:
+        med = slice_["sale_value"].median()
+        median = int(round(float(med))) if pd.notna(med) else 0
+        if "auction_number" in slice_.columns:
+            n_auctions = int(slice_["auction_number"].nunique())
+    return {
+        "month": params["month"],
+        "auction_date": params["auction_date"],
+        "plate_type": params["plate_type"],
+        "n_sales": n,
+        "median": median,
+        "n_auctions": n_auctions,
+        "thin": n < THIN_SALES,
+    }
+
+
+def _bucket_shares(sold_view: pd.DataFrame) -> dict[tuple[str, int], float]:
+    if sold_view.empty:
+        return {}
+    counts = sold_view.groupby(["plate_type", "n_digits"]).size()
+    total = float(counts.sum()) or 1.0
+    return {(str(a), int(b)): float(c) / total for (a, b), c in counts.items()}
+
+
+def _largest_remainder(shares: dict[tuple[str, int], float], n_lots: int) -> dict[tuple[str, int], int]:
+    if not shares or n_lots <= 0:
+        return {}
+    keys = list(shares.keys())
+    raw = {k: shares[k] * n_lots for k in keys}
+    q = {k: int(math.floor(raw[k])) for k in keys}
+    leftover = n_lots - sum(q.values())
+    order = sorted(keys, key=lambda k: (raw[k] - q[k], k[0], k[1]), reverse=True)
+    for k in order[: max(leftover, 0)]:
+        q[k] += 1
+    return q
+
+
+def _quotas_for(sold: pd.DataFrame, plate_type: str, month: int, n_lots: int, candidates: pd.DataFrame) -> tuple[dict[tuple[str, int], int], bool]:
+    month_view = _filter_sold(sold, plate_type, month)
+    used_all_year = len(month_view) < THIN_SALES
+    mix_src = _filter_sold(sold, plate_type, None) if used_all_year else month_view
+    shares = _bucket_shares(mix_src)
+    if not shares and not candidates.empty:
+        buckets = list(candidates.groupby(["plate_type", "n_digits"]).groups.keys())
+        n = max(len(buckets), 1)
+        shares = {(str(a), int(b)): 1.0 / n for a, b in buckets}
+        used_all_year = True
+    return _largest_remainder(shares, n_lots), used_all_year
+
+
+def _pack(priced: pd.DataFrame, quotas: dict[tuple[str, int], int], n_lots: int) -> pd.DataFrame:
+    if priced.empty or n_lots <= 0:
+        return priced.iloc[0:0]
+    ranked = priced.sort_values(["mid", "cheap_score", "tie_break"], ascending=[False, False, True])
+    picked_idx: list[int] = []
+    used: set[int] = set()
+
+    for (ptype, digits), quota in quotas.items():
+        if quota <= 0 or len(picked_idx) >= n_lots:
+            continue
+        bucket = ranked[(ranked["plate_type"] == ptype) & (ranked["n_digits"] == digits)]
+        got = 0
+        for idx in bucket.index:
+            if got >= quota or len(picked_idx) >= n_lots:
+                break
+            i = int(idx)
+            if i in used:
+                continue
+            picked_idx.append(i)
+            used.add(i)
+            got += 1
+
+    if len(picked_idx) < n_lots:
+        rest = ranked.loc[~ranked.index.isin(used)]
+        for idx in rest.index:
+            if len(picked_idx) >= n_lots:
+                break
+            picked_idx.append(int(idx))
+
+    if not picked_idx:
+        return priced.iloc[0:0]
+    return priced.loc[picked_idx].copy()
+
+
+def _digits_phrase(n: int, ar: bool) -> str:
+    if ar:
+        if n == 1:
+            return "خانة واحدة"
+        if n == 2:
+            return "خانتان"
+        if 3 <= n <= 10:
+            return f"{n} خانات"
+        return f"{n} خانة"
+    if n == 1:
+        return "1 digit"
+    return f"{n} digits"
+
+
+def _pattern_tag(feats: dict, ar: bool) -> str | None:
+    if feats.get("is_repdigit"):
+        return "كل الخانات واحدة" if ar else "Every digit the same"
+    if feats.get("is_palindrome") and int(feats.get("n_digits") or 0) >= 3:
+        return "يُقرأ طرداً وعكساً" if ar else "Reads the same both ways"
+    if int(feats.get("trailing_zeros") or 0) >= 3:
+        return "رقم دائري" if ar else "Round number"
+    if feats.get("is_ascending") or feats.get("is_descending"):
+        return "تسلسل" if ar else "Sequence"
+    if feats.get("is_786"):
+        return "786"
+    return None
+
+
+def _kind_tag(plate_type: str, category_id: int, ar: bool) -> str:
+    if plate_type == "classic":
+        return "كلاسيك" if ar else "Classic"
+    if plate_type == "motorcycle":
+        return "دراجة نارية" if ar else "Motorcycle"
+    cid = int(category_id)
+    if ar:
+        return f"الفئة {cid}" if cid > 0 else "خصوصي"
+    return CATEGORY_TITLES.get(cid, f"Category {cid}")
+
+
+def _why(row: pd.Series, lang: str) -> str:
+    ar = lang == "ar"
+    feats = row["feats"]
+    tags = [_digits_phrase(int(row["n_digits"]), ar)]
+    pat = _pattern_tag(feats, ar)
+    if pat:
+        tags.append(pat)
+    tags.append(_kind_tag(str(row["plate_type"]), int(row["category_id"]), ar))
+    if not bool(row["premium"]):
+        tags.append("لوحة عامة، سعر المزاد العادي" if ar else "General lot, ordinary auction price")
+    return " · ".join(tags[:4])
+
+
+def _kind_label(plate_type: str, ar: bool) -> str:
+    if plate_type == "classic":
+        return "كلاسيك" if ar else "Classic"
+    if plate_type == "motorcycle":
+        return "دراجة نارية" if ar else "Motorcycle"
+    return "خصوصي" if ar else "Private"
+
+
+def _empty_plan(params: dict[str, Any], historic: dict[str, Any], used_all_year: bool) -> dict[str, Any]:
+    return {
+        "plate_type": params["plate_type"],
+        "month": params["month"],
+        "auction_date": params.get("auction_date"),
+        "target_aed": params["target_aed"],
+        "n_lots": params["n_lots"],
+        "seed": params["seed"],
+        "lang": params["lang"],
+        "mid_total": 0,
+        "shortfall": True,
+        "historic": {**historic, "used_all_year_mix": used_all_year},
+        "mix": [],
+        "rows": [],
+    }
+
+
+def plan_lots(
+    plate_type: str,
+    month: int | None,
+    target_aed: int,
+    n_lots: int,
+    seed: int | None = None,
+    lang: str = "en",
+    auction_date: str | None = None,
+) -> dict[str, Any]:
+    params = parse_params(
+        plate_type,
+        month,
+        target_aed,
+        n_lots,
+        seed,
+        lang,
+        need_pack=True,
+        auction_date=auction_date,
+    )
+    _, sold, inv = load_artifacts()
+    historic = historic_hint(params["month"], params["plate_type"], params["auction_date"])
+    pool = _pool(inv, params["plate_type"])
+    if pool.empty:
+        return _empty_plan(params, historic, True)
+    scored = _cheap_score(pool, params["seed"])
+    short = _shortlist(scored)
+    quotas, used_all_year = _quotas_for(sold, params["plate_type"], params["month"], params["n_lots"], short)
+    priced = _price_shortlist(_trim_for_pricing(short, quotas, params["n_lots"]))
+    packed = _pack(priced, quotas, params["n_lots"])
+    packed = _optimize(packed, priced, params["target_aed"])
+    if packed.empty:
+        return _empty_plan(params, historic, used_all_year)
+    packed = packed.sort_values("mid", ascending=False)
+    rows = []
+    for _, row in packed.iterrows():
+        rows.append(
+            {
+                "plate_number": str(int(row["plate_number"])),
+                "plate_type": str(row["plate_type"]),
+                "category_id": int(row["category_id"]),
+                "n_digits": int(row["n_digits"]),
+                "mid": int(row["mid"]),
+                "why": _why(row, params["lang"]),
+                "premium": bool(row["premium"]),
+                "trend": price_trend(
+                    str(row["plate_type"]),
+                    int(row["n_digits"]),
+                    int(row["category_id"]),
+                    premium=bool(row["premium"]),
+                    feats=row.get("feats") if isinstance(row.get("feats"), dict) else None,
+                ),
+            }
+        )
+    mix_map: dict[tuple[str, int], dict[str, int]] = {}
+    for r in rows:
+        key = (r["plate_type"], r["n_digits"])
+        slot = mix_map.setdefault(key, {"n": 0, "mid": 0})
+        slot["n"] += 1
+        slot["mid"] += r["mid"]
+    mix = [
+        {
+            "plate_type": a,
+            "n_digits": b,
+            "n": v["n"],
+            "mid": v["mid"],
+        }
+        for (a, b), v in sorted(mix_map.items(), key=lambda kv: (kv[0][0], kv[0][1]))
+    ]
+    mid_total = int(sum(r["mid"] for r in rows))
+    return {
+        "plate_type": params["plate_type"],
+        "month": params["month"],
+        "auction_date": params["auction_date"],
+        "target_aed": params["target_aed"],
+        "n_lots": params["n_lots"],
+        "seed": params["seed"],
+        "lang": params["lang"],
+        "mid_total": mid_total,
+        "shortfall": mid_total < params["target_aed"],
+        "historic": {
+            "n_sales": historic["n_sales"],
+            "median": historic["median"],
+            "n_auctions": historic["n_auctions"],
+            "thin": historic["thin"],
+            "used_all_year_mix": used_all_year,
+        },
+        "mix": mix,
+        "rows": rows,
+    }
+
+
+_PATTERN_EN = {
+    "786": "786",
+    "repdigit": "All same digits",
+    "round": "Round (3+ zeros)",
+    "ascending": "Rising sequence",
+    "descending": "Falling sequence",
+    "aabb": "Paired like 1122",
+    "abab": "Alternating like 1212",
+    "abba": "Mirror pair like 1221",
+    "palindrome": "Palindrome",
+    "year": "Looks like a year",
+    "run": "Run of identical digits",
+    "none": "No special pattern",
+}
+_PATTERN_AR = {
+    "786": "786",
+    "repdigit": "كل الأرقام واحدة",
+    "round": "رقم مستدير",
+    "ascending": "تسلسل صاعد",
+    "descending": "تسلسل هابط",
+    "aabb": "أزواج مثل 1122",
+    "abab": "تبادل مثل 1212",
+    "abba": "مرآة مثل 1221",
+    "palindrome": "يُقرأ من الجهتين",
+    "year": "يشبه سنة",
+    "run": "تكرار متتالٍ",
+    "none": "بلا نمط خاص",
+}
+
+
+def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: bool) -> str:
+    if not tr:
+        return ""
+    if tr.get("reason") == "general":
+        return "لوحة عامة، لا اتجاه في الملف المميز" if ar else "Ordinary lot, no premium trend"
+    names = _PATTERN_AR if ar else _PATTERN_EN
+    pat = names.get(str(tr.get("pattern") or "none"), str(tr.get("pattern") or ""))
+    digits = _digits_phrase(int(n_digits), ar)
+    kind = _kind_label(str(plate_type), ar)
+    n_r = int(tr.get("n_recent") or 0)
+    n_p = int(tr.get("n_prior") or 0)
+    if str(tr.get("direction") or "unclear") == "unclear":
+        counts = f"غير كافٍ ({n_r} مقابل {n_p})" if ar else f"not enough ({n_r} vs {n_p})"
+    else:
+        counts = f"{n_r} مقابل {n_p} بيوعاً" if ar else f"{n_r} vs {n_p} sales"
+    scope = str(tr.get("scope") or "pattern")
+    if scope == "family":
+        head = "عائلة أنماط أوسع" if ar else "Wider pattern family"
+        return f"{head} · {digits} · {kind} · {counts}"
+    if scope == "signature":
+        sig = str(tr.get("signature") or "")
+        head = f"قالب {sig}" if ar else f"Template {sig}"
+        return f"{head} · {digits} · {kind} · {counts}"
+    if scope == "length":
+        head = "بلا نمط خاص" if ar else "No special pattern"
+        return f"{head} · {digits} · {kind} · {counts}"
+    return f"{pat} · {digits} · {kind} · {counts}"
+
+
+def export_csv(payload: dict[str, Any]) -> tuple[str, str]:
+    ar = payload.get("lang") == "ar"
+    if ar:
+        header = ["اللوحة", "النوع", "الفئة", "الخانات", "البيع الوسط", "الاتجاه", "التغير", "أساس الاتجاه", "السبب"]
+    else:
+        header = ["Plate", "Kind", "Category", "Digits", "Mid", "Trend", "Change %", "Trend basis", "Why"]
+    lines = [",".join(header)]
+
+    def cell(value: Any) -> str:
+        text = "" if value is None else str(value)
+        if any(ch in text for ch in ",\"\n"):
+            return '"' + text.replace('"', '""') + '"'
+        return text
+
+    for r in payload.get("rows") or []:
+        ptype = str(r["plate_type"])
+        cat = ""
+        if ptype == "private":
+            cat = CATEGORY_TITLES.get(int(r["category_id"]), f"Category {int(r['category_id'])}")
+            if ar:
+                cat = f"الفئة {int(r['category_id'])}"
+        tr = r.get("trend") or {}
+        direction = str(tr.get("direction") or "unclear")
+        if ar:
+            trend_word = {"up": "صاعدة", "down": "هابطة", "steady": "ثابتة"}.get(direction, "غير واضح")
+        else:
+            trend_word = {"up": "Rising", "down": "Falling", "steady": "Steady"}.get(direction, "Not enough")
+        pct = tr.get("pct")
+        pct_s = "" if pct is None else f"{pct}"
+        lines.append(
+            ",".join(
+                [
+                    cell(r["plate_number"]),
+                    cell(_kind_label(ptype, ar)),
+                    cell(cat),
+                    cell(r["n_digits"]),
+                    cell(r["mid"]),
+                    cell(trend_word),
+                    cell(pct_s),
+                    cell(_trend_basis_csv(tr, int(r["n_digits"]), ptype, ar)),
+                    cell(r.get("why") or ""),
+                ]
+            )
+        )
+    month = int(payload.get("month") or 1)
+    ptype = str(payload.get("plate_type") or "all")
+    day = str(payload.get("auction_date") or f"m{month:02d}")
+    filename = f"auction-strategy-{day}-{ptype}.csv"
+    return "\ufeff" + "\n".join(lines) + "\n", filename

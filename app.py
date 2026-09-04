@@ -1,0 +1,324 @@
+"""Estimate a plate price and list sold plates."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+import pandas as pd
+
+from src.clean import CATEGORY_TITLES, DATA_DIR
+from src.inventory import EXAMPLES_PATH
+from src.dashboard import (
+    auction_event,
+    filter_sales,
+    overview as market_overview,
+    series as market_series,
+    timeline as market_timeline,
+)
+from src.studio import studio as studio_payload
+from src.predict import load_artifacts, predict_plate, _auction_label, _safe_auction_no, _safe_str
+from src.strategy import StrategyError, export_csv, historic_hint, plan_lots, typical_sold_map
+
+mimetypes.add_type("font/ttf", ".ttf")
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+
+app = FastAPI(title="Plate price")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+class PredictIn(BaseModel):
+    number: str = Field(min_length=1, max_length=6)
+    plate_type: str = "private"
+    category_id: int = 17
+
+
+class StrategyIn(BaseModel):
+    plate_type: str = "all"
+    auction_date: str
+    target_aed: int
+    n_lots: int
+    seed: int | None = None
+    lang: str = "en"
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/meta")
+def meta():
+    art, _, inv = load_artifacts()
+    market = json.loads((DATA_DIR / "market.json").read_text(encoding="utf-8"))
+    inv_cats = (
+        inv[inv["plate_type"] == "private"][["category_id"]]
+        .drop_duplicates()
+        .sort_values("category_id")
+    )
+    cat_map = {int(c["category_id"]): c["category_title"] for c in art["categories"]}
+    for cid in inv_cats["category_id"].tolist():
+        cat_map.setdefault(int(cid), CATEGORY_TITLES.get(int(cid), f"Category {int(cid)}"))
+    categories = [{"category_id": k, "category_title": v} for k, v in sorted(cat_map.items())]
+    examples = []
+    if EXAMPLES_PATH.exists():
+        examples = json.loads(EXAMPLES_PATH.read_text(encoding="utf-8"))
+    return {
+        "categories": categories,
+        "types": [
+            {"id": "private", "label": "Private"},
+            {"id": "classic", "label": "Classic"},
+            {"id": "motorcycle", "label": "Motorcycle"},
+        ],
+        "holdout": market.get("holdout", {}),
+        "date_min": market["date_min"],
+        "date_max": market["date_max"],
+        "n_sales": market["n_sales"],
+        "n_unsold": int(len(inv)),
+        "examples": examples,
+    }
+
+
+@app.get("/api/market")
+def market():
+    return json.loads((DATA_DIR / "market.json").read_text(encoding="utf-8"))
+
+
+@app.get("/api/market/overview")
+def market_overview_route(
+    plate_type: str = "private",
+    digits: int | None = None,
+    year: str | None = None,
+):
+    if plate_type not in ("private", "classic", "motorcycle", "all"):
+        raise HTTPException(400, "Unknown plate kind")
+    if year not in (None, "", "all"):
+        if not str(year).isdigit():
+            raise HTTPException(400, "Year must be a number or 'all'")
+        year = int(year)
+    return market_overview(plate_type, digits, year)
+
+
+@app.get("/api/market/timeline")
+def market_timeline_route(plate_type: str = "private"):
+    if plate_type not in ("private", "classic", "motorcycle", "all"):
+        raise HTTPException(400, "Unknown plate kind")
+    return market_timeline(plate_type)
+
+
+@app.get("/api/market/series")
+def market_series_route(
+    plate_type: str = "private",
+    digits: int | None = None,
+    year: str | None = None,
+    month: int | None = None,
+    group_by: str = "digits",
+):
+    if plate_type not in ("private", "classic", "motorcycle", "all"):
+        raise HTTPException(400, "Unknown plate kind")
+    if group_by not in ("digits", "category", "channel", "pattern", "kind"):
+        raise HTTPException(400, "Unknown group")
+    if month is not None and not (1 <= month <= 12):
+        raise HTTPException(400, "Month must be 1 to 12")
+    if year not in (None, "", "all"):
+        if not str(year).isdigit():
+            raise HTTPException(400, "Year must be a number or 'all'")
+        year = int(year)
+    return market_series(plate_type, digits, year, month, group_by)
+
+
+@app.get("/api/studio")
+def studio_route():
+    return studio_payload()
+
+
+@app.get("/api/market/auction")
+def market_auction_route(
+    year: int,
+    auction: int,
+    plate_type: str = "private",
+):
+    if plate_type not in ("private", "classic", "motorcycle", "all"):
+        raise HTTPException(400, "Unknown plate kind")
+    data = auction_event(year, auction, plate_type)
+    if not data.get("n"):
+        raise HTTPException(404, "No sales for that auction")
+    return data
+
+
+@app.post("/api/predict")
+def predict(body: PredictIn):
+    raw = body.number.strip().replace(" ", "")
+    if not raw.isdigit():
+        raise HTTPException(400, "Enter digits only")
+    n = int(raw)
+    if n < 1 or n > 99999:
+        raise HTTPException(400, "Plates here are 1 to 5 digits")
+    try:
+        return predict_plate(n, body.plate_type, body.category_id)
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/sold")
+def sold(
+    plate_type: str = "private",
+    digits: int | None = None,
+    category_id: int | None = None,
+    channel: str = "",
+    pattern: str = "",
+    q: str = "",
+    auction: str = "",
+    year: str = "",
+    sort: str = "date",
+    offset: int = 0,
+    limit: int = Query(default=40, le=100),
+):
+    if channel and channel not in ("live", "electronic"):
+        raise HTTPException(400, "Channel must be live or electronic")
+    if pattern and pattern not in ("repdigit", "palindrome", "round", "paired"):
+        raise HTTPException(400, "Unknown pattern")
+    _, df, _ = load_artifacts()
+    view = df[df["plate_type"] == plate_type]
+    if digits:
+        view = view[view["n_digits"] == digits]
+    if category_id is not None and plate_type == "private":
+        view = view[view["category_id"] == category_id]
+    if channel or pattern:
+        view = filter_sales(view, channel=channel or None, pattern=pattern or None)
+    if q.strip().isdigit():
+        view = view[view["plate_number"] == int(q.strip())]
+    if auction.strip().isdigit() and "auction_number" in view.columns:
+        view = view[view["auction_number"] == int(auction.strip())]
+    year_s = year.strip()
+    if len(year_s) == 4 and year_s.isdigit():
+        view = view[view["sale_date"].dt.year == int(year_s)]
+    if sort == "price":
+        view = view.sort_values("sale_value", ascending=False)
+    else:
+        view = view.sort_values("sale_date", ascending=False)
+    total = int(len(view))
+    page = view.iloc[offset : offset + limit]
+    rows = []
+    for r in page.itertuples():
+        rows.append(
+            {
+                "plate_number": str(int(r.plate_number)),
+                "category_title": r.category_title,
+                "category_id": int(r.category_id),
+                "sale_value": int(r.sale_value),
+                "sale_date": str(r.sale_date.date()),
+                "n_digits": int(r.n_digits),
+                "auction_number": _safe_auction_no(getattr(r, "auction_number", 0)),
+                "auction_type": _auction_label(getattr(r, "auction_type", "")),
+                "plate_source": _safe_str(getattr(r, "plate_source", ""), "Abu Dhabi"),
+                "color_in_file": _safe_str(getattr(r, "color_raw", "")),
+                "source": "Premium numbers sold at auction.xlsx",
+            }
+        )
+    return {"total": total, "rows": rows}
+
+
+@app.get("/api/strategy/hint")
+def strategy_hint(auction_date: str | None = None, month: int | None = None, plate_type: str = "all"):
+    try:
+        return historic_hint(month, plate_type, auction_date)
+    except StrategyError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/strategy")
+def strategy_plan(body: StrategyIn):
+    try:
+        return plan_lots(
+            body.plate_type,
+            None,
+            body.target_aed,
+            body.n_lots,
+            body.seed,
+            body.lang,
+            auction_date=body.auction_date,
+        )
+    except StrategyError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/strategy/export")
+def strategy_export(
+    auction_date: str,
+    target_aed: int,
+    n_lots: int,
+    plate_type: str = "all",
+    seed: int | None = None,
+    lang: str = "en",
+):
+    try:
+        payload = plan_lots(
+            plate_type,
+            None,
+            target_aed,
+            n_lots,
+            seed,
+            lang,
+            auction_date=auction_date,
+        )
+    except StrategyError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    body, filename = export_csv(payload)
+    return Response(
+        content=body.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/available")
+def available(
+    plate_type: str = "private",
+    digits: int | None = None,
+    category_id: int | None = None,
+    q: str = "",
+    offset: int = 0,
+    limit: int = Query(default=40, le=100),
+):
+    _, _, inv = load_artifacts()
+    view = inv[inv["plate_type"] == plate_type].copy()
+    if digits:
+        view = view[view["n_digits"] == digits]
+    if category_id is not None and plate_type == "private":
+        view = view[view["category_id"] == category_id]
+    if q.strip().isdigit():
+        view = view[view["plate_number"] == int(q.strip())]
+    view = view[view["available_for_sale"] == 1]
+    view = view.sort_values(["n_digits", "plate_number"])
+    total = int(len(view))
+    page = view.iloc[offset : offset + limit]
+    typical = typical_sold_map()
+    rows = []
+    for r in page.itertuples():
+        key = (str(r.plate_type), int(r.n_digits), int(r.category_id))
+        rows.append(
+            {
+                "plate_number": str(int(r.plate_number)),
+                "category_title": r.category_title,
+                "category_id": int(r.category_id),
+                "n_digits": int(r.n_digits),
+                "distinction_grade": str(r.distinction_grade),
+                "transferable": bool(int(r.transferable)),
+                "typical_sold": typical.get(key),
+            }
+        )
+    return {"total": total, "rows": rows}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("app:app", host="127.0.0.1", port=8765, reload=False)

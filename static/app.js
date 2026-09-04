@@ -149,17 +149,13 @@ function trendBasisLine(tr, plateType, nDigits) {
   if (!tr) return "";
   if (tr.reason === "general") return t("trend_basis_general");
   const vars = {
-    pattern: I18n.pattern(tr.pattern || "none"),
-    digits: I18n.digitsLabel(nDigits),
-    kind: I18n.kind(plateType),
     signature: tr.signature || "",
     counts: trendCounts(tr),
   };
   const scope = tr.scope || "pattern";
   if (scope === "family") return t("trend_basis_family", vars);
   if (scope === "signature") return t("trend_basis_sig", vars);
-  if (scope === "length") return t("trend_basis_length", vars);
-  return t("trend_basis", vars);
+  return vars.counts;
 }
 
 function trendSentence(tr, plateType, nDigits) {

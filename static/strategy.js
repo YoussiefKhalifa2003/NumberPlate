@@ -813,9 +813,17 @@ function createPlanner(cfg) {
   }
 
   const BUILD_STAGES = ["stock", "score", "shortlist", "mix", "price", "pack", "trend"];
-  const STAGE_DWELL_MS = 240;
-  let lastBuildStage = "";
-  let lastBuildAt = 0;
+  const STAGE_HOLD_MS = 420;
+  let buildLatest = Object.create(null);
+  let reelStage = "";
+
+  function sleep(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+  }
+
+  function nextFrame() {
+    return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+  }
 
   function stageCopy(ev) {
     const stage = ev && ev.stage;
@@ -900,8 +908,8 @@ function createPlanner(cfg) {
     const mark = el("buildMark");
     const pips = el("buildPips");
     if (!desk || !steps) return;
-    lastBuildStage = "";
-    lastBuildAt = 0;
+    buildLatest = Object.create(null);
+    reelStage = BUILD_STAGES[0];
     desk.hidden = false;
     const total = pad2(BUILD_STAGES.length);
     steps.innerHTML = BUILD_STAGES.map(
@@ -955,21 +963,26 @@ function createPlanner(cfg) {
     pushLog(ev);
   }
 
-  async function showBuild(ev) {
-    if (!ev || !ev.stage) return;
-    if (ev.stage === lastBuildStage) {
-      paintBuild(ev);
-      return;
-    }
-    const dwell = reduceMotion() ? 0 : STAGE_DWELL_MS;
-    const wait = lastBuildStage ? Math.max(0, dwell - (Date.now() - lastBuildAt)) : 0;
-    if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
-    lastBuildStage = ev.stage;
-    lastBuildAt = Date.now();
-    paintBuild(ev);
+  function noteBuild(ev) {
+    if (!ev || !ev.stage || BUILD_STAGES.indexOf(ev.stage) < 0) return;
+    buildLatest[ev.stage] = ev;
+    if (ev.stage === reelStage) paintBuild(ev);
   }
 
-  async function streamPlan(body) {
+  async function runBuildReel() {
+    const hold = reduceMotion() ? 90 : STAGE_HOLD_MS;
+    for (const id of BUILD_STAGES) {
+      reelStage = id;
+      paintBuild(buildLatest[id] || { stage: id });
+      await nextFrame();
+      await sleep(hold);
+    }
+  }
+
+  async function streamPlan(body, onStage) {
+    const take = (ev) => {
+      if (onStage) onStage(ev);
+    };
     let r;
     try {
       r = await fetch("/api/strategy/progress", {
@@ -1006,14 +1019,14 @@ function createPlanner(cfg) {
         const ev = JSON.parse(line);
         if (ev.stage === "error") throw new Error(ev.detail || t("strategy_bad_input"));
         if (ev.stage === "done") plan = ev.plan;
-        else await showBuild(ev);
+        else take(ev);
       }
     }
     if (buf.trim()) {
       const ev = JSON.parse(buf);
       if (ev.stage === "error") throw new Error(ev.detail || t("strategy_bad_input"));
       if (ev.stage === "done") plan = ev.plan;
-      else await showBuild(ev);
+      else take(ev);
     }
     if (!plan) throw new Error(t("strategy_bad_input"));
     return plan;
@@ -1032,7 +1045,10 @@ function createPlanner(cfg) {
     if (seed != null) body.seed = seed;
     setBusy(true);
     try {
-      const data = await streamPlan(body);
+      const dataP = streamPlan(body, noteBuild);
+      const reelP = runBuildReel();
+      const data = await dataP;
+      await reelP;
       render(data);
     } catch (err) {
       const msg = String((err && err.message) || "").trim();

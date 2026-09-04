@@ -4,8 +4,26 @@ const MIN_LOTS = 8;
 const MAX_LOTS = 80;
 const MAX_SEED = 2147483646;
 const CSV_PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run"];
+const CSV_PAT_I18N = {
+  palindrome: "csv_pat_palindrome",
+  repdigit: "csv_pat_repdigit",
+  round: "csv_pat_round",
+  sequence: "csv_pat_sequence",
+  paired: "csv_pat_paired",
+  year: "csv_pat_year",
+  run: "csv_pat_run",
+};
 const KINDS = ["all", "private", "classic", "motorcycle"];
 const KIND_RANK = { private: 0, classic: 1, motorcycle: 2 };
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
 
 function createPlanner(cfg) {
   const t = (k, v) => I18n.t(k, v);
@@ -1063,20 +1081,10 @@ function createPlanner(cfg) {
     }
   }
 
-  function csvCell(value) {
-    const text = value == null ? "" : String(value);
-    if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-    return text;
-  }
-
-  function csvLine(cells) {
-    return cells.map(csvCell).join(",");
-  }
-
   function exportFilename(payload) {
     const day = String((payload && payload.auction_date) || `m${(payload && payload.month) || 1}`);
     const ptype = String((payload && payload.plate_type) || "all");
-    return `auction-strategy-${day}-${ptype}.csv`;
+    return `auction-strategy-${day}-${ptype}.xlsx`;
   }
 
   function plateKey(r) {
@@ -1127,87 +1135,350 @@ function createPlanner(cfg) {
     return hits;
   }
 
-  function payloadCsv(payload) {
-    const ar = I18n.get() === "ar";
+  function xmlText(value) {
+    return String(value ?? "")
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function colLetter(n) {
+    let s = "";
+    let x = n + 1;
+    while (x) {
+      x -= 1;
+      s = String.fromCharCode(65 + (x % 26)) + s;
+      x = Math.floor(x / 26);
+    }
+    return s;
+  }
+
+  function crc32(buf) {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i += 1) {
+      c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function u16(n) {
+    const b = new Uint8Array(2);
+    new DataView(b.buffer).setUint16(0, n, true);
+    return b;
+  }
+
+  function u32(n) {
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setUint32(0, n, true);
+    return b;
+  }
+
+  function concatBytes(parts) {
+    const n = parts.reduce((sum, p) => sum + p.length, 0);
+    const out = new Uint8Array(n);
+    let o = 0;
+    parts.forEach((p) => {
+      out.set(p, o);
+      o += p.length;
+    });
+    return out;
+  }
+
+  function zipStore(files) {
+    const enc = new TextEncoder();
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    files.forEach((f) => {
+      const name = enc.encode(f.name);
+      const data = typeof f.data === "string" ? enc.encode(f.data) : f.data;
+      const crc = crc32(data);
+      const local = concatBytes([
+        u32(0x04034b50),
+        u16(20),
+        u16(0),
+        u16(0),
+        u16(0),
+        u16(0),
+        u32(crc),
+        u32(data.length),
+        u32(data.length),
+        u16(name.length),
+        u16(0),
+        name,
+        data,
+      ]);
+      const central = concatBytes([
+        u32(0x02014b50),
+        u16(20),
+        u16(20),
+        u16(0),
+        u16(0),
+        u16(0),
+        u16(0),
+        u32(crc),
+        u32(data.length),
+        u32(data.length),
+        u16(name.length),
+        u16(0),
+        u16(0),
+        u16(0),
+        u16(0),
+        u32(0),
+        u32(offset),
+        name,
+      ]);
+      locals.push(local);
+      centrals.push(central);
+      offset += local.length;
+    });
+    const center = concatBytes(centrals);
+    const end = concatBytes([
+      u32(0x06054b50),
+      u16(0),
+      u16(0),
+      u16(files.length),
+      u16(files.length),
+      u32(center.length),
+      u32(offset),
+      u16(0),
+    ]);
+    return concatBytes([...locals, center, end]);
+  }
+
+  function xCell(ref, value, style, kind) {
+    const s = style != null ? ` s="${style}"` : "";
+    if (value == null || value === "") return `<c r="${ref}"${s}/>`;
+    if (kind === "n") return `<c r="${ref}"${s}><v>${value}</v></c>`;
+    return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xmlText(value)}</t></is></c>`;
+  }
+
+  function xRow(r, cells, height) {
+    const ht = height ? ` ht="${height}" customHeight="1"` : "";
+    return `<row r="${r}"${ht}>${cells.join("")}</row>`;
+  }
+
+  function listHeaders() {
+    return [
+      t("csv_lot"),
+      t("col_plate") || "Plate",
+      t("col_kind"),
+      t("col_category"),
+      t("csv_digits"),
+      t("col_mid"),
+      t("csv_share"),
+      t("csv_premium"),
+      ...CSV_PATTERNS.map((p) => t(CSV_PAT_I18N[p])),
+      t("col_trend"),
+      t("csv_change"),
+      t("col_why"),
+    ];
+  }
+
+  function exportRows(payload) {
     const yes = t("csv_yes");
     const no = t("csv_no");
     const yn = (ok) => (ok ? yes : no);
     const rows = catalogOrder(payload.rows);
     const midTotal = Number(payload.mid_total) || rows.reduce((sum, r) => sum + (Number(r.mid) || 0), 0);
-    const target = Number(payload.target_aed) || 0;
-    let vs = t("csv_on");
-    if (payload.shortfall) vs = t("csv_below");
-    else if (payload.overshoot) vs = t("csv_above");
-    const prefer = (payload.prefer_patterns || []).filter((p) => CSV_PATTERNS.includes(p));
-    const requested = prefer.length ? prefer.map((p) => I18n.pattern(p)).join("; ") : t("pat_any");
-    const kindHead = I18n.kind(payload.plate_type || "all");
     const trendWord = (d) => {
       if (d === "up") return t("forecast_up");
       if (d === "down") return t("forecast_down");
       if (d === "steady") return t("forecast_steady");
-      return ar ? "غير واضح" : "Not enough";
+      return I18n.get() === "ar" ? "غير واضح" : "Not enough";
     };
-    const lines = [
-      csvLine([t("csv_report"), ""]),
-      csvLine([t("strategy_date"), payload.auction_date || ""]),
-      csvLine([t("strategy_kind"), kindHead]),
-      csvLine([t("csv_lots_n"), rows.length]),
-      csvLine([t("csv_target_aed"), target]),
-      csvLine([t("csv_list_est"), midTotal]),
-      csvLine([t("csv_vs"), vs]),
-      csvLine([t("csv_requested"), requested]),
-      "",
-      csvLine([
-        t("csv_lot"),
-        t("col_plate") || "Plate",
-        t("col_kind"),
-        t("col_category"),
-        t("csv_digits"),
-        t("col_mid"),
-        t("csv_share"),
-        t("csv_premium"),
-        ...CSV_PATTERNS.map((p) => I18n.pattern(p)),
-        t("csv_matched"),
-        t("csv_pat_n"),
-        t("col_trend"),
-        t("csv_change"),
-        t("csv_basis"),
-        t("col_why"),
-      ]),
-    ];
-    rows.forEach((r, i) => {
+    return rows.map((r, i) => {
       const ptype = String(r.plate_type || "");
       let cat = "";
       if (ptype === "private" && r.category_id != null && r.category_id !== "") {
-        cat = I18n.categoryTitle(r.category_id, "");
+        cat = String(r.category_id);
       }
       const hits = patternHits(r);
-      const matched = CSV_PATTERNS.filter((p) => hits.has(p)).map((p) => I18n.pattern(p));
       const mid = Number(r.mid) || 0;
-      const share = midTotal ? (Math.round((1000 * mid) / midTotal) / 10).toFixed(1) : "";
+      const share = midTotal ? Math.round((1000 * mid) / midTotal) / 10 : "";
       const tr = r.trend || {};
-      const pct = tr.pct == null || tr.pct === "" ? "" : String(tr.pct);
-      lines.push(
-        csvLine([
-          i + 1,
-          r.plate_number,
-          I18n.kind(ptype),
-          cat,
-          r.n_digits,
-          mid,
-          share,
-          yn(Boolean(r.premium)),
-          ...CSV_PATTERNS.map((p) => yn(hits.has(p))),
-          matched.length ? matched.join("; ") : t("csv_none"),
-          matched.length,
-          trendWord(tr.direction || "unclear"),
-          pct,
-          trendBasisLine(tr, ptype, r.n_digits),
-          r.why || "",
-        ])
-      );
+      const pct = tr.pct == null || tr.pct === "" ? "" : Number(tr.pct);
+      return {
+        lot: i + 1,
+        plate: r.plate_number,
+        kind: I18n.kind(ptype),
+        cat,
+        digits: Number(r.n_digits) || "",
+        mid,
+        share,
+        premium: yn(Boolean(r.premium)),
+        premiumYes: Boolean(r.premium),
+        flags: CSV_PATTERNS.map((p) => hits.has(p)),
+        flagWords: CSV_PATTERNS.map((p) => yn(hits.has(p))),
+        trend: trendWord(tr.direction || "unclear"),
+        pct: Number.isFinite(pct) ? pct : "",
+        why: r.why || "",
+      };
     });
-    return `\ufeff${lines.join("\r\n")}\r\n`;
+  }
+
+  function briefPairs(payload, nLots) {
+    const prefer = (payload.prefer_patterns || []).filter((p) => CSV_PATTERNS.includes(p));
+    const requested = prefer.length ? prefer.map((p) => t(CSV_PAT_I18N[p])).join(", ") : t("pat_any");
+    let vs = t("csv_on");
+    if (payload.shortfall) vs = t("csv_below");
+    else if (payload.overshoot) vs = t("csv_above");
+    const midTotal = Number(payload.mid_total) || 0;
+    return [
+      [t("csv_report"), ""],
+      [t("strategy_date"), payload.auction_date || ""],
+      [t("strategy_kind"), I18n.kind(payload.plate_type || "all")],
+      [t("csv_lots_n"), nLots],
+      [t("csv_target_aed"), Number(payload.target_aed) || 0],
+      [t("csv_list_est"), midTotal],
+      [t("csv_vs"), vs],
+      [t("csv_requested"), requested],
+    ];
+  }
+
+  function lotsSheetXml(headers, rows) {
+    const lastCol = colLetter(headers.length - 1);
+    const lastRow = rows.length + 1;
+    const widths = [6, 12, 13, 10, 8, 18, 10, 10, 13, 13, 10, 12, 10, 8, 8, 12, 11, 44];
+    const cols = widths
+      .slice(0, headers.length)
+      .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)
+      .join("");
+    const head = headers.map((h, i) => xCell(`${colLetter(i)}1`, h, 1));
+    const body = rows.map((r, idx) => {
+      const n = idx + 2;
+      const cells = [
+        xCell(`A${n}`, r.lot, 0, "n"),
+        xCell(`B${n}`, r.plate, 0),
+        xCell(`C${n}`, r.kind, 0),
+        xCell(`D${n}`, r.cat, 0),
+        xCell(`E${n}`, r.digits, 0, "n"),
+        xCell(`F${n}`, r.mid, 2, "n"),
+        xCell(`G${n}`, r.share === "" ? "" : r.share, 3, r.share === "" ? "" : "n"),
+        xCell(`H${n}`, r.premium, r.premiumYes ? 4 : 5),
+        ...r.flagWords.map((word, p) => xCell(`${colLetter(8 + p)}${n}`, word, r.flags[p] ? 4 : 5)),
+        xCell(`${colLetter(8 + CSV_PATTERNS.length)}${n}`, r.trend, 0),
+        xCell(`${colLetter(9 + CSV_PATTERNS.length)}${n}`, r.pct === "" ? "" : r.pct, 3, r.pct === "" ? "" : "n"),
+        xCell(`${colLetter(10 + CSV_PATTERNS.length)}${n}`, r.why, 6),
+      ];
+      return xRow(n, cells, 18);
+    });
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+  <sheetFormatPr defaultRowHeight="16"/>
+  <cols>${cols}</cols>
+  <sheetData>${xRow(1, head, 22)}${body.join("")}</sheetData>
+  <autoFilter ref="A1:${lastCol}${lastRow}"/>
+</worksheet>`;
+  }
+
+  function briefSheetXml(pairs) {
+    const rows = pairs.map((pair, i) => {
+      const n = i + 1;
+      const money = n === 5 || n === 6;
+      return xRow(n, [
+        xCell(`A${n}`, pair[0], 7),
+        money && pair[1] !== "" ? xCell(`B${n}`, pair[1], 2, "n") : n === 4 ? xCell(`B${n}`, pair[1], 0, "n") : xCell(`B${n}`, pair[1], 8),
+      ]);
+    });
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetFormatPr defaultRowHeight="18"/>
+  <cols><col min="1" max="1" width="28" customWidth="1"/><col min="2" max="2" width="28" customWidth="1"/></cols>
+  <sheetData>${rows.join("")}</sheetData>
+</worksheet>`;
+  }
+
+  function payloadXlsx(payload) {
+    const headers = listHeaders();
+    const rows = exportRows(payload);
+    const brief = briefPairs(payload, rows.length);
+    const lotsName = t("csv_sheet_lots") || "Lots";
+    const briefName = t("csv_sheet_brief") || "Brief";
+    const files = [
+      {
+        name: "[Content_Types].xml",
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`,
+      },
+      {
+        name: "_rels/.rels",
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`,
+      },
+      {
+        name: "xl/_rels/workbook.xml.rels",
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`,
+      },
+      {
+        name: "xl/workbook.xml",
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="${xmlText(lotsName)}" sheetId="1" r:id="rId1"/>
+    <sheet name="${xmlText(briefName)}" sheetId="2" r:id="rId2"/>
+  </sheets>
+</workbook>`,
+      },
+      {
+        name: "xl/styles.xml",
+        data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="2">
+    <numFmt numFmtId="164" formatCode="#,##0"/>
+    <numFmt numFmtId="165" formatCode="0.0"/>
+  </numFmts>
+  <fonts count="4">
+    <font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>
+    <font><b/><sz val="11"/><color rgb="FF1C140C"/><name val="Calibri"/><family val="2"/></font>
+    <font><b/><sz val="11"/><color rgb="FF1B6B3A"/><name val="Calibri"/><family val="2"/></font>
+    <font><sz val="11"/><color rgb="FF9A8F84"/><name val="Calibri"/><family val="2"/></font>
+  </fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF6EDD8"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE7F3EA"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left/><right/><top/><bottom style="thin"><color rgb="FFD4C4A8"/></bottom><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="9">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+  </cellXfs>
+</styleSheet>`,
+      },
+      { name: "xl/worksheets/sheet1.xml", data: lotsSheetXml(headers, rows) },
+      { name: "xl/worksheets/sheet2.xml", data: briefSheetXml(brief) },
+    ];
+    return zipStore(files);
   }
 
   function setExportNote(msg) {
@@ -1217,8 +1488,8 @@ function createPlanner(cfg) {
     node.hidden = !msg;
   }
 
-  function triggerBlobDownload(csv, name) {
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  function triggerBlobDownload(data, name, mime) {
+    const blob = new Blob([data], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1237,14 +1508,16 @@ function createPlanner(cfg) {
       setExportNote(t("strategy_export_empty"));
       return;
     }
-    let csv;
     try {
-      csv = payloadCsv(lastPayload);
+      const bytes = payloadXlsx(lastPayload);
+      triggerBlobDownload(
+        bytes,
+        exportFilename(lastPayload),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      );
     } catch (err) {
       setExportNote(String((err && err.message) || "").trim() || t("strategy_export_fail"));
-      return;
     }
-    triggerBlobDownload(csv, exportFilename(lastPayload));
   }
 
   function bindDatePicker() {

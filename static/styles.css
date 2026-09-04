@@ -3379,6 +3379,34 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
   font-weight: 600;
   line-height: 1.25;
 }
+.sk-build-mark {
+  margin: 0 0 10px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--red);
+}
+.sk-build-pips {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0 0 14px;
+  padding: 0;
+  max-width: 280px;
+}
+.sk-build-pips li {
+  height: 5px;
+  background: rgba(42, 33, 24, 0.16);
+}
+.sk-build-pips li.is-done {
+  background: var(--ink);
+  opacity: 0.35;
+}
+.sk-build-pips li.is-on {
+  background: var(--red);
+}
 .sk-build-figure {
   margin: 0 0 4px;
   font-family: "IBM Plex Mono", monospace;
@@ -3427,7 +3455,7 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
 }
 .sk-build-steps li {
   display: grid;
-  grid-template-columns: 2.2ch minmax(0, 1fr);
+  grid-template-columns: 2.2ch minmax(0, 1fr) auto;
   gap: 10px;
   align-items: baseline;
   color: var(--muted);
@@ -3442,17 +3470,32 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
 .sk-build-steps li strong {
   font-weight: 500;
 }
+.sk-build-nowtag {
+  display: none;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--red);
+}
 .sk-build-steps li.is-done {
   opacity: 0.5;
 }
 .sk-build-steps li.is-on {
   color: var(--ink);
+  background: rgba(159, 29, 22, 0.07);
+  border-inline-start: 3px solid var(--red);
+  padding: 6px 10px 6px 8px;
+  margin-inline-start: -8px;
 }
 .sk-build-steps li.is-on strong { font-weight: 600; }
 .sk-build-steps li.is-on span {
-  color: var(--ink);
+  color: var(--red);
   animation: sk-build-tick 1.2s ease-in-out infinite;
 }
+.sk-build-steps li.is-on .sk-build-nowtag { display: inline; }
 @keyframes sk-build-tick {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.28; }
@@ -3658,6 +3701,12 @@ html.market-night .sk-lots-block {
 html.market-night .sk-build-desk {
   border-top-color: rgba(139, 156, 184, 0.28);
 }
+html.market-night .sk-build-pips li {
+  background: rgba(139, 156, 184, 0.22);
+}
+html.market-night .sk-build-steps li.is-on {
+  background: rgba(59, 130, 246, 0.12);
+}
 html.market-night .sk-build-figure {
   color: #e8eef6;
 }
@@ -3730,7 +3779,9 @@ html[dir="rtl"] .theme-seg {
   letter-spacing: 0;
   text-transform: none;
 }
-html[dir="rtl"] .sk-build-kind {
+html[dir="rtl"] .sk-build-kind,
+html[dir="rtl"] .sk-build-mark,
+html[dir="rtl"] .sk-build-nowtag {
   letter-spacing: 0;
   text-transform: none;
 }

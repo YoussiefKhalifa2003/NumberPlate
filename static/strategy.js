@@ -1739,8 +1739,10 @@ function createPlanner(cfg) {
     } else if (!lotsCommitted || !lotsReady()) {
       return 1;
     }
-    const prefer = readPrefer();
-    if (!prefer.length && !dateReady() && !targetReady()) return 2;
+    const preferOn = el("prefer")
+      ? [...el("prefer").querySelectorAll("[data-pat].is-on")].map((btn) => btn.dataset.pat).filter(Boolean)
+      : [];
+    if (!preferOn.length && !dateReady() && !targetReady()) return 2;
     if (!dateReady() || !targetReady()) return 3;
     if (!built) return 3;
     return 4;
@@ -1861,7 +1863,7 @@ function createPlanner(cfg) {
     if (arr.includes("any") && arr.length > 1) return apiFail(t("pattern_need"));
     setPrefer(arr);
     syncWizard();
-    if (pager) gotoStep(2);
+    if (pager) gotoStep(3);
     return apiOk();
   }
 

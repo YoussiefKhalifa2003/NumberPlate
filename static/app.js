@@ -1374,6 +1374,34 @@ async function filterMarket(opts) {
   const groups = ["digits", "category", "channel", "pattern", "kind"];
   showTab("market");
   await loadMarket();
+  if (o.reset) {
+    if ($("market-type")) $("market-type").value = kinds.includes(o.plate_type) ? o.plate_type : "all";
+    if ($("market-digits")) $("market-digits").value = "";
+    marketUi.year = ALL_YEARS;
+    marketUi.month = null;
+    marketUi.eventKey = null;
+    marketUi.events = {};
+    marketUi.hidden = new Set();
+    clearMarketPicks();
+    syncGroupOptions();
+    if (o.group_by && groups.includes(o.group_by) && $("usage-group")) $("usage-group").value = o.group_by;
+    else if ($("usage-group")) $("usage-group").value = "digits";
+    if (o.metric === "aed" || o.metric === "n") $("usage-metric").value = o.metric;
+    else if ($("usage-metric")) $("usage-metric").value = "aed";
+    await loadMarket({ force: true, timeline: true });
+    await loadSeries();
+    return {
+      ok: true,
+      result: {
+        plate_type: marketKind(),
+        digits: null,
+        year: "all",
+        month: null,
+        group_by: $("usage-group") ? $("usage-group").value : "digits",
+        metric: $("usage-metric") ? $("usage-metric").value : "aed",
+      },
+    };
+  }
   if (o.plate_type && kinds.includes(o.plate_type) && $("market-type").value !== o.plate_type) {
     $("market-type").value = o.plate_type;
     marketUi.year = ALL_YEARS;

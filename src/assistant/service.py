@@ -430,11 +430,25 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if pattern in ("repdigit", "palindrome", "round", "paired"):
             a["pattern"] = pattern
         sort = entities.get("sort") or prev.get("sort")
+        if not keep:
+            sort = entities.get("sort") or "date"
         if sort in ("date", "price"):
             a["sort"] = sort
         return a
 
     if intent == "market_filter":
+        if entities.get("reset"):
+            actions.append(
+                {
+                    "name": "market.filter",
+                    "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all",
+                    "year": "all",
+                    "group_by": "digits",
+                    "metric": "aed",
+                    "reset": True,
+                }
+            )
+            return actions
         a: dict[str, Any] = {"name": "market.filter"}
         if kind in ("private", "classic", "motorcycle", "all"):
             a["plate_type"] = kind

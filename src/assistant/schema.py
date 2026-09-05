@@ -157,6 +157,7 @@ class MarketFilter(Frozen):
     month: int | None = None
     group_by: Literal["digits", "category", "channel", "pattern", "kind"] | None = None
     metric: Literal["aed", "n"] | None = None
+    reset: bool = False
 
     @field_validator("month")
     @classmethod

@@ -112,6 +112,12 @@ ANY_PHRASES = (
     "none of them",
     "nothing special",
     "no special",
+    "بدون تفضيل",
+    "لا تفضيل",
+    "ما ابي انماط",
+    "ما أريد أنماط",
+    "مو فارقه",
+    "مو فارقة",
 )
 
 PROCEED_PHRASES = (
@@ -190,6 +196,13 @@ CHANGE_PHRASES = (
     "اريد تعديل",
     "أريد تعديل شيء",
     "اريد تعديل شيء",
+    "ابي اعدل",
+    "ابي اغير",
+    "أريد أن أغير",
+    "اريد ان اغير",
+    "أريد تغيير شيء",
+    "غير شيء",
+    "عدل شيء",
 )
 
 CONTAIN_PHRASES = (
@@ -615,6 +628,14 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         return "count_sold"
     if estimateish:
         return "estimate"
+    if wants_reset(text):
+        if unsoldish or tab == "available":
+            return "search_unsold"
+        if marketish or tab == "market":
+            return "market_filter"
+        if soldish or tab == "book":
+            return "search_sold"
+        return None
     if marketish and not unsoldish and not soldish:
         return "market_filter"
     if auction_hit and "strateg" not in fold and "استراتيج" not in fold:
@@ -743,25 +764,136 @@ def parse_market_metric(text: str) -> str | None:
     return None
 
 
+def _phrase_in(fold: str, phrase: str) -> bool:
+    """Whole words/phrases only, so 'reset' does not hit 'preset' and 'clear' does not hit 'clearly'."""
+    nf = _fold(phrase)
+    if not nf:
+        return False
+    return bool(re.search(rf"(?<![a-z0-9\u0600-\u06ff]){re.escape(nf)}(?![a-z0-9\u0600-\u06ff])", fold))
+
+
 def wants_reset(text: str) -> bool:
-    """'clear the filters', 'start over' — drop what is on screen instead of adding to it."""
+    """'reset the filters', 'back to default', 'put them back to normal'."""
     fold = _fold(text)
-    return any(
-        p in fold
-        for p in (
-            "clear",
-            "reset",
-            "remove the filter",
-            "remove filters",
-            "no filter",
-            "start over",
-            "from scratch",
-            "امسح",
-            "الغ الفلتر",
-            "بدون فلتر",
-            "من البدايه",
-        )
+    if fold in {
+        "reset",
+        "clear",
+        "default",
+        "defaults",
+        "unfilter",
+        "امسح",
+        "افتراضي",
+        "الافتراضي",
+    }:
+        return True
+    phrases = (
+        "reset",
+        "clear",
+        "reset the filter",
+        "reset filters",
+        "reset filter",
+        "reset it",
+        "reset them",
+        "reset this",
+        "reset all",
+        "clear the filter",
+        "clear filters",
+        "clear filter",
+        "clear all",
+        "clear them",
+        "remove the filter",
+        "remove filters",
+        "remove filter",
+        "no filter",
+        "no more filter",
+        "without filter",
+        "start over",
+        "from scratch",
+        "start fresh",
+        "back to default",
+        "to default",
+        "the default",
+        "defaults",
+        "back to normal",
+        "to normal",
+        "the original",
+        "undo the filter",
+        "undo filter",
+        "take off the filter",
+        "turn off the filter",
+        "filter off",
+        "unfilter",
+        "wipe the filter",
+        "wipe filter",
+        "filters back",
+        "put the filter",
+        "put filters",
+        "make the filter",
+        "امسح",
+        "الغ الفلتر",
+        "الغ الفلاتر",
+        "بدون فلتر",
+        "بدون فلاتر",
+        "من البدايه",
+        "من البداية",
+        "افتراضي",
+        "الافتراضي",
+        "ارجع الفلتر",
+        "ارجع الفلاتر",
+        "رجع الفلتر",
+        "رجع الفلاتر",
+        "صفر الفلتر",
+        "صفر الفلاتر",
+        "صفّر",
+        "الغ التصفية",
+        "الغ التصفيه",
+        "بدون تصفية",
+        "بدون تصفيه",
+        "اعد الضبط",
+        "اعد التعيين",
+        "الوضع العادي",
+        "الوضع الطبيعي",
+        "الوضع الافتراضي",
+        "خل الفلاتر",
+        "خلي الفلاتر",
     )
+    if any(_phrase_in(fold, p) for p in phrases):
+        return True
+    # 'filters' + a reset-ish word, for 'put the filters to default/normal'
+    if (
+        _phrase_in(fold, "filter")
+        or _phrase_in(fold, "filters")
+        or _phrase_in(fold, "فلتر")
+        or _phrase_in(fold, "فلاتر")
+        or _phrase_in(fold, "تصفيه")
+    ):
+        return any(
+            _phrase_in(fold, p)
+            for p in (
+                "reset",
+                "clear",
+                "default",
+                "defaults",
+                "normal",
+                "original",
+                "undo",
+                "remove",
+                "wipe",
+                "عادي",
+                "عاديه",
+                "طبيعي",
+                "طبيعيه",
+                "افتراضي",
+                "افتراضيه",
+                "الوضع",
+                "امسح",
+                "الغ",
+                "ارجع",
+                "رجع",
+                "صفر",
+            )
+        )
+    return False
 
 
 def parse_language(text: str) -> str | None:

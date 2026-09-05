@@ -11,6 +11,7 @@ from src.assistant.normalize import (
     parse_patterns,
     is_no,
     wants_contains,
+    wants_reset,
 )
 
 
@@ -52,6 +53,22 @@ def test_patterns():
     assert is_no("لا")
     assert not is_no("now")
     assert not is_no("know")
+
+
+def test_reset_phrases():
+    assert wants_reset("reset the filters")
+    assert wants_reset("put the filters to default")
+    assert wants_reset("put the filters to normal")
+    assert wants_reset("no i want the filters back to default")
+    assert wants_reset("clear filters")
+    assert wants_reset("امسح الفلاتر")
+    assert wants_reset("ارجع الفلاتر للافتراضي")
+    assert wants_reset("ارجع الفلاتر للوضع العادي")
+    assert wants_reset("خل الفلاتر عادية")
+    assert wants_reset("بدون تصفية")
+    assert not wants_reset("preset palindromes")
+    assert not wants_reset("clearly show me 2025")
+    assert not wants_reset("highest price")
 
 
 def test_lots():

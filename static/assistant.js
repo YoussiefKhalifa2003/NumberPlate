@@ -197,7 +197,7 @@ const Assistant = (() => {
     if (name === "navigate") value = tabName(a.tab);
     else if (name === "strategy.set_kind") value = I18n.kind(String(a.kind || ""));
     else if (name === "strategy.set_lots") value = String(a.n || "");
-    else if (name === "strategy.set_target") value = "AED " + Number(a.amount_aed || 0).toLocaleString("en-AE");
+    else if (name === "strategy.set_target") value = money(a.amount_aed);
     else if (name === "strategy.set_date") value = formatConfirmDate(a.date);
     else if (name === "strategy.go_step") value = String(a.n || "");
     return t(keys[name], { value });
@@ -210,7 +210,7 @@ const Assistant = (() => {
     if (hit && hit.result && hit.result.total != null) {
       const n = Number(hit.result.total);
       if (n === 0) return t("ai_search_zero");
-      return t("ai_search_n", { n: n.toLocaleString(I18n.get() === "ar" ? "ar-AE" : "en-AE") });
+      return t("ai_search_n", { n: n.toLocaleString(loc()) });
     }
     const mk = list.filter((r) => r.ok && r.name === "market.filter").pop();
     if (mk && mk.result) return t("ai_market_now", { view: marketView(mk.result) });
@@ -229,6 +229,14 @@ const Assistant = (() => {
     return parts.filter(Boolean).join(" · ");
   }
 
+  function loc() {
+    return I18n.get() === "ar" ? "ar-AE" : "en-AE";
+  }
+
+  function money(n) {
+    return t("money_aed", { n: Number(n || 0).toLocaleString(loc()) });
+  }
+
   function tabName(tab) {
     const map = { pattern: "strategy", value: "estimate", book: "sales", available: "unsold" };
     return t("tab_" + (map[tab] || tab));
@@ -244,16 +252,12 @@ const Assistant = (() => {
   function formatConfirmDate(iso) {
     const s = String(iso || "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    if (I18n.get() === "ar") return s;
-    const months = [
-      "January", "February", "March", "April", "May", "June",
-      "July", "August", "September", "October", "November", "December",
-    ];
     const y = Number(s.slice(0, 4));
     const m = Number(s.slice(5, 7));
     const d = Number(s.slice(8, 10));
     if (!m || !d) return s;
-    return `${months[m - 1]} ${d}, ${y}`;
+    const month = I18n.monthName(m);
+    return I18n.get() === "ar" ? `${d} ${month} ${y}` : `${month} ${d}, ${y}`;
   }
 
   async function runOne(a) {
@@ -314,6 +318,7 @@ const Assistant = (() => {
           month: a.month,
           group_by: a.group_by,
           metric: a.metric,
+          reset: a.reset,
         });
       case "estimate.value":
         return App.estimate(a.number, a.plate_type, a.category_id);
@@ -405,7 +410,7 @@ const Assistant = (() => {
       pats ? ["ai_confirm_patterns", pats] : null,
       dateLabel ? ["ai_confirm_date", dateLabel] : null,
       strat.target_aed != null
-        ? ["ai_confirm_target", "AED " + Number(strat.target_aed).toLocaleString("en-AE")]
+        ? ["ai_confirm_target", money(strat.target_aed)]
         : null,
     ].filter(Boolean);
     rows.forEach(([key, value]) => {
@@ -427,7 +432,7 @@ const Assistant = (() => {
       confirmPending = false;
       yes.disabled = true;
       no.disabled = true;
-      sendText("Yes");
+      sendText(t("ai_confirm_yes"));
     });
     const no = document.createElement("button");
     no.type = "button";

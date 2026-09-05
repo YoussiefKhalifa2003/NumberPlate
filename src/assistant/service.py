@@ -11,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
 from .normalize import extract_entities
-from .prompt import ask_text, system_prompt
+from .prompt import ack_text, ask_text, system_prompt
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
     MAX_LOTS,
@@ -61,6 +61,8 @@ def rules_cover_turn(
     if not rule_actions:
         return False
     if entities.get("intent") in LOOKUP_INTENTS:
+        return True
+    if entities.get("set_lang") in ("en", "ar"):
         return True
     if entities.get("tab") and not any(entities.get(k) for k in STRATEGY_KEYS):
         return True
@@ -260,6 +262,8 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     actions: list[dict[str, Any]] = []
     intent = entities.get("intent")
     lookup = intent in ("count_unsold", "count_sold", "search_unsold", "search_sold", "estimate")
+    if entities.get("set_lang") in ("en", "ar"):
+        actions.append({"name": "set_language", "lang": entities["set_lang"]})
     kind = entities.get("kind")
     q = entities.get("q")
     tab = entities.get("tab")
@@ -392,6 +396,8 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     ui_state = req.ui_state or {}
     user_text = _user_text(req.messages)
     entities = extract_entities(user_text, ui_state)
+    if entities.get("set_lang") in ("en", "ar"):
+        lang = entities["set_lang"]
     strategy = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
     missing = missing_fields(strategy)
 
@@ -594,8 +600,85 @@ def _finalize(
         key = missing[0] if (strategy_flow and missing) else "offline_ask"
         plan.reply = ask_text(lang, key)
         plan.ask = plan.ask or plan.reply
+    plan.reply = _human(plan.reply)
+    if plan.ask:
+        plan.ask = _human(plan.ask)
+    if not plan.reply:
+        plan.reply = plan.ask or _ack(lang, plan.actions)
     plan.lang = lang  # type: ignore[assignment]
     return plan
+
+
+_FILLER = (
+    "let me know",
+    "feel free",
+    "if you need anything",
+    "if you have any",
+    "happy to help",
+    "happy to assist",
+    "hope this helps",
+    "anything else",
+    "as an ai",
+    "as a language model",
+    "شيء آخر",
+    "لا تتردد",
+    "أتمنى أن",
+    "يمكنك أن تسألني",
+)
+_OPENERS = (
+    "certainly",
+    "sure thing",
+    "sure",
+    "of course",
+    "absolutely",
+    "great",
+    "no problem",
+    "understood",
+    "alright",
+)
+
+
+def _human(text: str) -> str:
+    """Strip assistant filler so replies read like a person, whatever the model returns."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    parts = re.split(r"(?<=[.!?؟])\s+", s)
+    kept = []
+    for p in parts:
+        low = p.strip().lower()
+        if not low:
+            continue
+        if any(f in low for f in _FILLER):
+            continue
+        kept.append(p.strip())
+    out = " ".join(kept) if kept else ""
+    for opener in _OPENERS:
+        out = re.sub(rf"^{opener}[!,.\s]+", "", out, flags=re.IGNORECASE)
+    out = out.replace("!", ".").strip()
+    return out[:1].upper() + out[1:] if out and out[0].isascii() else out
+
+
+def _ack(lang: str, actions: list[Action]) -> str:
+    """Every turn answers. Search turns stay empty: the client reports the real count."""
+    names = [a.name for a in actions]
+    if not names:
+        return ask_text(lang, "offline_ask")
+    if all(n in ("unsold.search", "sold.search") for n in names):
+        return ""
+    if "strategy.build_list" in names:
+        return ack_text(lang, "build")
+    if "strategy.export_list" in names:
+        return ack_text(lang, "export")
+    if "estimate.value" in names:
+        return ack_text(lang, "estimate")
+    if any(str(n).startswith("strategy.") for n in names):
+        return ack_text(lang, "strategy")
+    if "set_language" in names:
+        return ack_text(lang, "language")
+    if names == ["navigate"]:
+        return ack_text(lang, "navigate")
+    return ack_text(lang, "done")
 
 
 _LLM: LLM | None = None

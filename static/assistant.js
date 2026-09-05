@@ -456,6 +456,11 @@ const Assistant = (() => {
     history.push({ role: "user", content: raw });
     if (history.length > 24) history = history.slice(-24);
     const think = startThinking();
+    let spoke = false;
+    const say = (msg) => {
+      if (!msg) return;
+      if (addMsg("assistant", msg)) spoke = true;
+    };
     try {
       const ui = typeof App !== "undefined" ? App.getUiState() : {};
       const r = await fetch("/api/assistant/chat", {
@@ -470,23 +475,23 @@ const Assistant = (() => {
       });
       think.stop();
       if (r.status === 503) {
-        addStatus(t("ai_offline"), "fail");
+        say(t("ai_offline"));
         setOffline(true);
         return;
       }
       if (!r.ok) {
         await r.text();
-        addStatus(t("ai_err_generic"), "fail");
+        say(t("ai_err_generic"));
         return;
       }
       const plan = await r.json();
       showToolFacts(plan.tool_results, plan.reply || plan.ask);
       const results = await execute(plan.actions || []);
       const failed = results.find((x) => !x.ok);
-      if (plan.reply) addMsg("assistant", plan.reply);
-      else if (plan.ask) addMsg("assistant", plan.ask);
-      else if (!failed) addMsg("assistant", searchCopy(results));
-      if (failed) addMsg("assistant", failed.error || t("ai_err_generic"));
+      if (plan.reply) say(plan.reply);
+      else if (plan.ask) say(plan.ask);
+      else if (!failed) say(searchCopy(results));
+      if (failed) say(failed.error || t("ai_err_generic"));
       if (plan.confirm && !failed) {
         confirmPending = true;
         addMsg("assistant", "", confirmCard());
@@ -495,8 +500,11 @@ const Assistant = (() => {
       else if (plan.ask) history.push({ role: "assistant", content: plan.ask });
     } catch (err) {
       think.stop();
-      addStatus(t("ai_err_generic"), "fail");
+      say(t("ai_err_generic"));
     } finally {
+      think.stop();
+      // Every prompt gets an answer, even when the planner returned nothing to say.
+      if (!spoke) say(t("ai_ack_done"));
       sending = false;
       $("ai-send") && ($("ai-send").disabled = false);
       $("ai-input") && $("ai-input").focus();

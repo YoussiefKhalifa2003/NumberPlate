@@ -1868,7 +1868,7 @@ function createPlanner(cfg) {
   function apiGoStep(n) {
     const next = Number(n);
     if (!Number.isInteger(next) || next < 1 || next > 4) return apiFail(t("strategy_bad_input"));
-    gotoStep(next);
+    if (viewStep !== next) gotoStep(next);
     if (viewStep !== next) return apiFail(nextIssue() || t("strategy_bad_input"));
     return apiOk();
   }

@@ -1,4 +1,5 @@
 from src.assistant.llm import FakeLLM
+from src.assistant.prompt import ask_text
 from src.assistant.schema import ChatIn
 from src.assistant.service import chat, grounding_ok, missing_fields, simulate
 
@@ -349,6 +350,84 @@ def test_arabic_no_skips_patterns():
 def test_no_on_past_sales_does_not_set_patterns():
     plan = chat(_req("no", _book_ui()), llm=FakeLLM([{"reply": "Okay.", "actions": [], "lang": "en"}]))
     assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
+
+
+def _ready_ui():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "private",
+        "n_lots": 45,
+        "lots_committed": True,
+        "prefer": ["any"],
+        "auction_date": "2026-10-15",
+        "target_aed": 1_000_000,
+    }
+    return ui
+
+
+def test_change_asks_which_section():
+    plan = chat(_req("I want to change something", _ready_ui()), llm=FakeLLM([]))
+    assert not plan.actions
+    assert plan.confirm is False
+    assert "kind" in plan.reply.lower() and "pattern" in plan.reply.lower() and "target" in plan.reply.lower()
+
+
+def test_change_pattern_opens_that_step():
+    q = ask_text("en", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "Pattern"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.go_step" and a.n == 2 for a in plan.actions)
+    assert plan.confirm is False
+    assert "pattern" in (plan.reply or "").lower()
+
+
+def test_change_then_new_value_asks_confirm_again():
+    ui = _ready_ui()
+    plan = chat(_req("palindromes", ui), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_patterns" and "palindrome" in a.patterns for a in plan.actions)
+    assert plan.confirm is True
+
+
+def test_change_no_returns_to_confirm():
+    q = ask_text("en", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "no"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert plan.confirm is True
+    assert not any(a.name == "strategy.build_list" for a in plan.actions)
+
+
+def test_arabic_change_kind_opens_step_one():
+    q = ask_text("ar", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "النوع"},
+            ],
+            _ready_ui(),
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.go_step" and a.n == 1 for a in plan.actions)
+    assert plan.confirm is False
 
 
 def test_all_kinds_asks_quantity():

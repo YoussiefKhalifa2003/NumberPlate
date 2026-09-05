@@ -26,6 +26,8 @@ ASK = {
         "ambiguous_market": "Do you mean the Market view, or Auction strategy?",
         "ambiguous_book": "Do you want that as a Past sales filter, or in Auction strategy?",
         "ambiguous_available": "Do you want that as an Unsold filter, or in Auction strategy?",
+        "change_what": "What would you like to change — kind, pattern, or target sales?",
+        "change_target": "Tell me the new target in dirhams, or the new auction date.",
     },
     "ar": {
         "kind": "أي نوع نبيع — خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
@@ -45,6 +47,8 @@ ASK = {
         "ambiguous_market": "تقصد عرض السوق أم استراتيجية المزاد؟",
         "ambiguous_book": "تريدها تصفية في البيوع السابقة أم في استراتيجية المزاد؟",
         "ambiguous_available": "تريدها تصفية في غير المباعة أم في استراتيجية المزاد؟",
+        "change_what": "ماذا تريد أن تعدّل — النوع، الأنماط، أم المبيعات المستهدفة؟",
+        "change_target": "قل لي المستهدف الجديد بالدراهم، أو تاريخ المزاد الجديد.",
     },
 }
 
@@ -58,6 +62,7 @@ ACK = {
         "estimate": "Here's the estimate.",
         "language": "Switched.",
         "done": "Done.",
+        "confirm_again": "Here's the list again.",
     },
     "ar": {
         "navigate": "تفضل.",
@@ -67,6 +72,7 @@ ACK = {
         "estimate": "هذا هو التقدير.",
         "language": "تم التغيير.",
         "done": "تم.",
+        "confirm_again": "هذه هي القائمة مجدداً.",
     },
 }
 

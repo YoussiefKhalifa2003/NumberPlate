@@ -382,6 +382,49 @@ def test_sold_auction_and_digits():
     assert not b.q
 
 
+def test_every_turn_answers():
+    searchy = {"unsold.search", "sold.search"}
+    for text in (
+        "open past sales",
+        "private plates",
+        "filter the unsold to 777",
+        "how many unsold plates are there",
+        "hello",
+        "thanks",
+        "20 plates",
+    ):
+        plan = chat(_req(text, _empty_ui()), llm=FakeLLM([]))
+        names = {a.name for a in plan.actions}
+        # A reply, or a search whose real count the client reports.
+        assert plan.reply or (names & searchy), text
+
+
+def test_language_switch_is_rule_based():
+    plan = chat(_req("switch to arabic", _empty_ui()), llm=FakeLLM([]))
+    assert any(a.name == "set_language" and a.lang == "ar" for a in plan.actions)
+    assert plan.lang == "ar"
+    assert plan.reply
+
+
+def test_filler_is_stripped():
+    llm = FakeLLM(
+        [
+            {
+                "reply": "Certainly! I set the kind to private. Let me know if you need anything else!",
+                "actions": [],
+                "ask": None,
+                "confirm": False,
+                "lang": "en",
+            }
+        ]
+    )
+    plan = chat(_req("use private", {"tab": "market"}), llm=llm)
+    assert "Certainly" not in plan.reply
+    assert "Let me know" not in plan.reply
+    assert "!" not in plan.reply
+    assert plan.reply
+
+
 def test_arabic_private_asks_lots():
     plan = chat(_req("خصوصي", _empty_ui(), lang="ar"), llm=FakeLLM([]))
     assert any(a.name == "strategy.set_kind" and a.kind == "private" for a in plan.actions)

@@ -33,9 +33,36 @@ ASK = {
 }
 
 
+ACK = {
+    "en": {
+        "navigate": "Here you go.",
+        "strategy": "Got it.",
+        "build": "The list is built.",
+        "export": "Saved the file.",
+        "estimate": "Here's the estimate.",
+        "language": "Switched.",
+        "done": "Done.",
+    },
+    "ar": {
+        "navigate": "تفضل.",
+        "strategy": "تم.",
+        "build": "تم تكوين القائمة.",
+        "export": "تم حفظ الملف.",
+        "estimate": "هذا هو التقدير.",
+        "language": "تم التغيير.",
+        "done": "تم.",
+    },
+}
+
+
 def ask_text(lang: str, key: str) -> str:
     pack = ASK["ar" if lang == "ar" else "en"]
     return pack.get(key, pack["offline_ask"])
+
+
+def ack_text(lang: str, key: str) -> str:
+    pack = ACK["ar" if lang == "ar" else "en"]
+    return pack.get(key, pack["done"])
 
 
 def catalogue() -> str:

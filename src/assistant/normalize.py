@@ -541,6 +541,22 @@ def parse_intent(text: str) -> str | None:
     return None
 
 
+def parse_language(text: str) -> str | None:
+    """Explicit language switch only. 'in arabic', 'switch to english', 'بالعربي'."""
+    fold = _fold(text)
+    wants = any(
+        p in fold
+        for p in ("switch", "change", "speak", "talk", "use ", " in ", "بالـ", "تحدث", "حول", "غير", "بال")
+    )
+    ar = any(p in fold for p in ("arabic", "عربي", "العربية", "بالعربي"))
+    en = any(p in fold for p in ("english", "انجليزي", "إنجليزي", "الانجليزية", "بالانجليزي"))
+    if ar and not en:
+        return "ar" if wants or fold.strip() in ("arabic", "عربي", "العربية") else None
+    if en and not ar:
+        return "en" if wants or fold.strip() in ("english", "انجليزي", "إنجليزي") else None
+    return None
+
+
 def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[str, Any]:
     limits = None
     if ui_state and isinstance(ui_state.get("strategy"), dict):
@@ -579,6 +595,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "digits": digits,
         "auction": auction,
         "tab": parse_tab(raw),
+        "set_lang": parse_language(raw),
         "intent": intent,
         "contains": contains,
         "yes": is_yes(raw),

@@ -42,6 +42,8 @@ CASES = [
     ("en", "How many unsold private plates?", ["data.count_unsold"], None),
     ("en", "Open past sales.", ["sold.search", "navigate"], None),
     ("en", "Open market.", ["navigate"], "market"),
+    ("en", "show sales", ["market.filter"], "n"),
+    ("en", "in market put the digits as 4", ["market.filter"], 4),
     ("en", "Estimate plate 777.", ["estimate.value"], "777"),
     ("en", "Sequences please.", ["strategy.set_patterns"], "sequence"),
     ("en", "Round numbers.", ["strategy.set_patterns"], "round"),
@@ -134,6 +136,11 @@ def _empty_llm_plan():
 def _seed_ui(expect_names):
     """Pattern/date/target/lots-only utterances need prior wizard fields in state."""
     names = expect_names or []
+    if "market.filter" in names:
+        return {
+            "tab": "market",
+            "market": {"plate_type": "all", "year": "all", "group_by": "digits", "metric": "aed"},
+        }
     if "strategy.set_kind" in names or not any(n.startswith("strategy.set_") for n in names):
         if "strategy.set_lots" in names and "strategy.set_kind" not in names:
             return {

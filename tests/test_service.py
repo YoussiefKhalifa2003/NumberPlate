@@ -1065,9 +1065,17 @@ def test_arabic_kind_change_asks_and_answers():
     assert any(x.name == "strategy.set_kind" and x.kind == "classic" for x in wizard.actions)
 
 
-def test_arabic_empty_turn_hints_in_arabic():
+def test_arabic_hello_does_not_recap_tab():
     ui = _book_ui()
-    plan = chat(_req("مرحبا", ui, lang="ar"), llm=FakeLLM([{"reply": "", "actions": [], "lang": "ar"}]))
+    plan = chat(_req("مرحبا", ui, lang="ar"), llm=FakeLLM([{"reply": "أهلا.", "actions": [], "lang": "ar"}]))
+    assert not plan.actions
+    assert "أهلا" in plan.reply
+    assert "البيوع السابقة" not in plan.reply
+
+
+def test_arabic_empty_model_reply_hints_in_arabic():
+    ui = _book_ui()
+    plan = chat(_req("?", ui, lang="ar"), llm=FakeLLM([{"reply": "", "actions": [], "lang": "ar"}]))
     assert "البيوع السابقة" in plan.reply
 
 
@@ -1145,6 +1153,36 @@ def test_search_stays_on_current_tab():
     ui["tab"] = "available"
     on_unsold = chat(_req("show me plate 500", ui), llm=FakeLLM([]))
     assert any(a.name == "unsold.search" for a in on_unsold.actions)
+
+
+def test_market_show_sales_and_digits_as():
+    sales = chat(_req("show sales", _market_ui()), llm=FakeLLM([]))
+    a = next(x for x in sales.actions if x.name == "market.filter")
+    assert a.metric == "n"
+    digits = chat(_req("in market put the digits as 4", _market_ui()), llm=FakeLLM([]))
+    b = next(x for x in digits.actions if x.name == "market.filter")
+    assert b.digits == 4
+    bare = chat(_req("put the digits as 4", _market_ui()), llm=FakeLLM([]))
+    c = next(x for x in bare.actions if x.name == "market.filter")
+    assert c.digits == 4
+
+
+def test_thanks_stays_human_and_does_not_touch_market():
+    ui = _market_ui()
+    ui["strategy"] = {"kind": "private", "n_lots": 20, "lots_committed": True}
+    plan = chat(
+        _req("thank you", ui),
+        llm=FakeLLM([{"reply": "Anytime.", "actions": [{"name": "market.filter", "digits": 4}], "lang": "en"}]),
+    )
+    assert not plan.actions
+    assert "anytime" in plan.reply.lower()
+    assert "market" not in plan.reply.lower()
+    polite = chat(
+        _req("thanks", _market_ui()),
+        llm=FakeLLM([{"reply": "No problem.", "actions": [], "lang": "en"}]),
+    )
+    assert "problem" in polite.reply.lower()
+    assert "You're on Market" not in polite.reply
 
 
 def test_market_filters():

@@ -1279,12 +1279,12 @@ body.modal-open { overflow: hidden; }
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 22px 28px;
-  margin-top: 8px;
+  margin-top: 4px;
+  margin-bottom: 8px;
 }
 
 .chart-block {
   min-width: 0;
-  margin-top: 22px;
 }
 
 .chart-mount,
@@ -1633,7 +1633,7 @@ body.modal-open { overflow: hidden; }
 }
 
 .usage-card {
-  margin: 18px 0 8px;
+  margin: 28px 0 8px;
   padding: 16px 16px 12px;
   background: #f6edd8;
   border: 1px solid var(--rule);

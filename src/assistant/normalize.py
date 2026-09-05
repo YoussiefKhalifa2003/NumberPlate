@@ -686,6 +686,8 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         or parse_auction_no(text)
         or parse_market_group(text)
         or parse_market_metric(text)
+        # A pattern name is a filter only where there is a pattern filter on screen.
+        or (tab in ("market", "book") and parse_sold_pattern(text))
     )
     if countish and unsoldish:
         return "count_unsold"

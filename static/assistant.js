@@ -234,6 +234,8 @@ const Assistant = (() => {
       v.month ? I18n.monthName(Number(v.month)) : "",
       I18n.kind(v.plate_type || "all"),
       v.digits ? t("digit_" + v.digits) : "",
+      v.channel ? I18n.channel(v.channel) : "",
+      v.pattern ? I18n.pattern(v.pattern) : "",
       t("ai_market_by", { value: t("group_" + (v.group_by || "digits")) }),
       v.metric === "n" ? t("ai_market_count") : t("ai_market_money"),
     ];

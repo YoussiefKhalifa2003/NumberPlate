@@ -4108,6 +4108,12 @@ body.is-ar .ai-panel {
   color: var(--red);
   border-color: var(--red);
 }
+.ai-change-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
 .ai-form {
   display: flex;
   gap: 8px;

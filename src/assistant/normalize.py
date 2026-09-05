@@ -179,6 +179,19 @@ NO_PHRASES = (
     "بدون",
 )
 
+CHANGE_PHRASES = (
+    "change",
+    "i want to change",
+    "i want to change something",
+    "edit",
+    "modify",
+    "تعديل",
+    "تغيير",
+    "اريد تعديل",
+    "أريد تعديل شيء",
+    "اريد تعديل شيء",
+)
+
 CONTAIN_PHRASES = (
     "containing",
     "contains",
@@ -536,6 +549,27 @@ def is_no(text: str) -> bool:
     return fold in {_fold(p) for p in NO_PHRASES}
 
 
+def is_change(text: str) -> bool:
+    fold = _fold(text)
+    return any(_fold(p) in fold for p in CHANGE_PHRASES)
+
+
+def parse_section(text: str) -> str | None:
+    """Which Auction strategy block the user wants to edit: kind, patterns, or target sales."""
+    fold = _fold(text)
+    if any(p in fold for p in ("target", "مستهدف", "المبيعات المستهدفه", "target sales")):
+        return "target_aed"
+    if any(p in fold for p in ("date", "when", "تاريخ", "موعد", "اليوم")):
+        return "auction_date"
+    if any(p in fold for p in ("pattern", "style", "نمط", "انماط")):
+        return "prefer"
+    if any(p in fold for p in ("how many", "lots", "list size", "عدد اللوح", "كم لوح")):
+        return "n_lots"
+    if any(p in fold for p in ("kind", "type", "نوع")):
+        return "kind"
+    return None
+
+
 def is_proceed(text: str) -> bool:
     fold = _fold(text)
     return any(_fold(p) in fold for p in PROCEED_PHRASES)
@@ -803,6 +837,8 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "contains": contains,
         "yes": is_yes(raw),
         "no": is_no(raw),
+        "change": is_change(raw),
+        "section": parse_section(raw),
         "proceed": is_proceed(raw),
         "normalized_text": ascii_digits(raw),
     }

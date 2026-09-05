@@ -44,6 +44,8 @@ def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool
     """True only when this turn is actually filling Auction strategy."""
     if entities.get("intent") in LOOKUP_INTENTS:
         return False
+    if entities.get("change") or entities.get("section") or entities.get("revise"):
+        return True
     tab = entities.get("tab")
     if tab and tab != "pattern" and not any(entities.get(k) for k in STRATEGY_KEYS):
         return False
@@ -58,6 +60,10 @@ def rules_cover_turn(
     strategy_flow: bool,
 ) -> bool:
     """Skip the GPU when extractors already produced the actions."""
+    if entities.get("intent") in LOOKUP_INTENTS and rule_actions:
+        return True
+    if entities.get("change") or entities.get("section") or entities.get("revise"):
+        return True
     if not rule_actions:
         return False
     if entities.get("intent") in LOOKUP_INTENTS:
@@ -508,6 +514,11 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     dt = entities.get("date")
     if dt:
         actions.append({"name": "strategy.set_date", "date": dt})
+    section = entities.get("revise") or entities.get("section")
+    step = {"kind": 1, "n_lots": 1, "prefer": 2, "target_aed": 3, "auction_date": 3}.get(section or "")
+    if step and (entities.get("revise") or entities.get("change")):
+        if not any(a.get("name") == "strategy.go_step" for a in actions):
+            actions.append({"name": "strategy.go_step", "n": step})
     return actions
 
 
@@ -575,6 +586,26 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         if _asked_prefer(last_assistant) or (entities.get("no") and missing[:1] == ["prefer"]):
             entities["patterns"] = ["any"]
             entities["proceed"] = True
+
+    def _new_vals() -> bool:
+        return any(entities.get(k) for k in ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date"))
+
+    change_asks = {ask_text("en", "change_what"), ask_text("ar", "change_what")}
+    section = entities.get("section")
+    if last_assistant in change_asks and entities.get("no") and not _new_vals() and not section:
+        return PlanOut(reply=ack_text(lang, "confirm_again"), confirm=True, lang=lang)
+    if (
+        strategy.get("kind")
+        and (entities.get("change") or last_assistant in change_asks)
+        and not _new_vals()
+        and not section
+        and not entities.get("yes")
+        and not entities.get("no")
+    ):
+        q = ask_text(lang, "change_what")
+        return PlanOut(reply=q, ask=q, confirm=False, lang=lang)
+    if section and not _new_vals() and (last_assistant in change_asks or entities.get("change")):
+        entities["revise"] = section
 
     # Answering "Past sales filter, or Auction strategy?": re-apply the earlier request.
     if last_assistant in _ambiguous_asks(lang):
@@ -779,6 +810,20 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         else:
             reply = ack_text(lang, "strategy")
             ask = None
+
+    wrote_vals = any(str(a.get("name") or "").startswith("strategy.set_") for a in client_actions)
+    revise = entities.get("revise")
+    if revise and not wrote_vals:
+        confirm = False
+        ask_key = {
+            "kind": "kind",
+            "n_lots": "n_lots",
+            "prefer": "prefer",
+            "target_aed": "change_target",
+            "auction_date": "auction_date",
+        }.get(revise, "kind")
+        ask = ask_text(lang, ask_key)
+        reply = ask
 
     plan = PlanOut(
         reply=reply or (ask or ""),

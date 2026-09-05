@@ -355,12 +355,30 @@ const Assistant = (() => {
     const api = typeof PatternPlan !== "undefined" ? PatternPlan.api : null;
     if (api && results.some((r) => r.ok && String(r.name).startsWith("strategy."))) {
       try {
-        api.gotoStep(api.firstIncompleteStep());
+        if (!results.some((r) => r.ok && r.name === "strategy.go_step")) {
+          api.gotoStep(api.firstIncompleteStep());
+        }
       } catch (e) {
         /* keep current step */
       }
     }
     return results;
+  }
+
+  function attachChangePicks(wrap) {
+    const bubble = wrap && wrap.querySelector(".ai-bubble");
+    if (!bubble) return;
+    const row = document.createElement("div");
+    row.className = "ai-change-picks";
+    ["ai_change_pick_kind", "ai_change_pick_pattern", "ai_change_pick_target"].forEach((key) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ai-tip";
+      btn.textContent = t(key);
+      btn.addEventListener("click", () => sendText(t(key)));
+      row.appendChild(btn);
+    });
+    bubble.appendChild(row);
   }
 
   function confirmCard() {
@@ -407,6 +425,8 @@ const Assistant = (() => {
     yes.textContent = t("ai_confirm_yes");
     yes.addEventListener("click", () => {
       confirmPending = false;
+      yes.disabled = true;
+      no.disabled = true;
       sendText("Yes");
     });
     const no = document.createElement("button");
@@ -415,7 +435,9 @@ const Assistant = (() => {
     no.textContent = t("ai_confirm_no");
     no.addEventListener("click", () => {
       confirmPending = false;
-      $("ai-input") && $("ai-input").focus();
+      yes.disabled = true;
+      no.disabled = true;
+      sendText(t("ai_change_cmd"));
     });
     actions.appendChild(yes);
     actions.appendChild(no);
@@ -483,8 +505,10 @@ const Assistant = (() => {
     const think = startThinking();
     let spoke = false;
     const say = (msg) => {
-      if (!msg) return;
-      if (addMsg("assistant", msg)) spoke = true;
+      if (!msg) return null;
+      const wrap = addMsg("assistant", msg);
+      if (wrap) spoke = true;
+      return wrap;
     };
     try {
       const ui = typeof App !== "undefined" ? App.getUiState() : {};
@@ -516,10 +540,11 @@ const Assistant = (() => {
       const lastAsst = [...history].reverse().find((m) => m.role === "assistant");
       const line = String(plan.reply || plan.ask || "").trim();
       const repeat = lastAsst && line && line === String(lastAsst.content || "").trim();
+      let wrap = null;
       if (line && !repeat) {
-        if (plan.reply) say(plan.reply);
-        else say(plan.ask);
+        wrap = plan.reply ? say(plan.reply) : say(plan.ask);
       } else if (!line && !failed) say(searchCopy(results));
+      if (wrap && line === t("ai_change_what")) attachChangePicks(wrap);
       if (failed) say(failed.error || t("ai_err_generic"));
       if (plan.confirm && !failed) {
         confirmPending = true;

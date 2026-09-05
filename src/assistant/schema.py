@@ -149,6 +149,34 @@ class SoldSearch(Frozen):
     category_id: int | None = None
 
 
+class MarketFilter(Frozen):
+    name: Literal["market.filter"] = "market.filter"
+    plate_type: Literal["private", "classic", "motorcycle", "all"] | None = None
+    digits: int | None = None
+    year: str | None = None
+    month: int | None = None
+    group_by: Literal["digits", "category", "channel", "pattern", "kind"] | None = None
+    metric: Literal["aed", "n"] | None = None
+
+    @field_validator("month")
+    @classmethod
+    def _month(cls, v: int | None) -> int | None:
+        if v is None:
+            return None
+        if v < 1 or v > 12:
+            raise ValueError("month must be 1 to 12")
+        return v
+
+    @field_validator("digits")
+    @classmethod
+    def _digits(cls, v: int | None) -> int | None:
+        if v is None:
+            return None
+        if v < 1 or v > 5:
+            raise ValueError("digits must be 1 to 5")
+        return v
+
+
 class EstimateValue(Frozen):
     name: Literal["estimate.value"] = "estimate.value"
     number: str
@@ -196,6 +224,7 @@ Action = Annotated[
         StrategyExportList,
         UnsoldSearch,
         SoldSearch,
+        MarketFilter,
         EstimateValue,
         DataCountUnsold,
         DataCountSold,

@@ -317,7 +317,12 @@ def parse_date(text: str, limits: dict | None = None) -> str | None:
     for name, mo in MONTHS.items():
         if name not in fold:
             continue
-        m = re.search(rf"(?:(\d{{1,2}})\s*(?:st|nd|rd|th)?\s*{re.escape(name)})|(?:{re.escape(name)}\s*(\d{{1,2}})(?:st|nd|rd|th)?)", fold)
+        # The day must be a 1-2 digit token: "july 2025" names a month and a year, not day 20.
+        m = re.search(
+            rf"(?:(?<!\d)(\d{{1,2}})(?!\d)\s*(?:st|nd|rd|th)?\s*{re.escape(name)})"
+            rf"|(?:{re.escape(name)}\s*(?<!\d)(\d{{1,2}})(?!\d)(?:st|nd|rd|th)?)",
+            fold,
+        )
         if not m:
             continue
         d = int(m.group(1) or m.group(2))
@@ -510,7 +515,8 @@ def parse_tab(text: str) -> str | None:
     return None
 
 
-def parse_intent(text: str) -> str | None:
+def parse_intent(text: str, tab: str | None = None) -> str | None:
+    """`tab` is the screen the user is looking at; it settles otherwise ambiguous asks."""
     fold = _fold(text)
     if parse_amount(text) and any(p in fold for p in ("target", "مستهدف", "million", "مليون", "dirham", "درهم")):
         return None
@@ -524,20 +530,148 @@ def parse_intent(text: str) -> str | None:
     auction_hit = bool(re.search(r"\bauction\s*#?\s*\d", fold) or re.search(r"\bمزاد\s*#?\s*\d", fold))
     wantish = any(p in fold for p in ("i want", "want to", "ابي", "أريد", "اريد", "ابغى", "خلينا نعمل", "استراتيج"))
     showish = any(p in fold for p in ("show me", "show ", "find ", "display ", "اعرض", "ابحث", "ورني"))
+    marketish = any(p in fold for p in ("market", "السوق", "chart", "الرسم", "trend line", "overview"))
+    # Only unambiguous browse signals. Pattern words, dates and bare counts
+    # belong to the Auction strategy wizard, not to a search.
+    filterish = bool(
+        parse_year(text)
+        or parse_sort(text)
+        or parse_channel(text)
+        or parse_auction_no(text)
+        or parse_market_group(text)
+        or parse_market_metric(text)
+    )
     if countish and unsoldish:
         return "count_unsold"
     if countish and soldish:
         return "count_sold"
     if estimateish:
         return "estimate"
+    if marketish and not unsoldish and not soldish:
+        return "market_filter"
     if auction_hit and "strateg" not in fold and "استراتيج" not in fold:
         return "search_sold"
     if unsoldish:
         return "search_unsold"
     if soldish:
         return "search_sold"
-    if showish and not wantish:
+    if (showish or filterish) and not wantish:
+        # Strategy values ("20 plates", "60 million", a full date) belong to the wizard.
+        if parse_lots(text) is not None or parse_amount(text) is not None or parse_kind_mix(text):
+            return None
+        if parse_date(text, None):
+            return None
+        # No tab named: keep the user on the screen they are already looking at.
+        if tab == "book":
+            return "search_sold"
+        if tab == "market":
+            return "market_filter"
+        if tab == "value":
+            return "estimate" if parse_plate_q(text) else None
+        if tab == "pattern" and not showish:
+            return None
         return "search_unsold"
+    return None
+
+
+def parse_year(text: str) -> str | None:
+    """Only with a year cue, so a 4-digit plate is never read as a year."""
+    fold = _fold(text)
+    m = re.search(r"(?:year|سنة|سنه|عام)\D{0,12}(19\d{2}|20\d{2})\b", fold)
+    if m:
+        return m.group(1)
+    m = re.search(r"(19\d{2}|20\d{2})\s*(?:year|سنة|سنه|عام)", fold)
+    if m:
+        return m.group(1)
+    m = re.search(r"\b(?:in|during|from|for|at|on|of|about|في|خلال|عن)\s+(19\d{2}|20\d{2})\b", fold)
+    if m:
+        return m.group(1)
+    # "july 2025" — a month name makes the neighbouring number a year.
+    if parse_month_no(text):
+        m = re.search(r"\b(19\d{2}|20\d{2})\b", fold)
+        if m:
+            return m.group(1)
+    return None
+
+
+def parse_month_no(text: str) -> int | None:
+    """Whole words only, so 'market' is not read as March."""
+    fold = _fold(text)
+    for name, mo in sorted(MONTHS.items(), key=lambda kv: -len(kv[0])):
+        nf = _fold(name)
+        if not re.search(rf"(?<![a-z\u0600-\u06ff]){re.escape(nf)}(?![a-z\u0600-\u06ff])", fold):
+            continue
+        if nf == "may" and not re.search(r"\d|month|شهر", fold):
+            continue  # "may" is usually the verb
+        return mo
+    return None
+
+
+def parse_sort(text: str) -> str | None:
+    fold = _fold(text)
+    price = (
+        "highest price",
+        "highest",
+        "most expensive",
+        "priciest",
+        "top price",
+        "biggest sale",
+        "dearest",
+        "اغلى",
+        "الاغلى",
+        "اعلى سعر",
+    )
+    newest = ("newest", "latest", "most recent", "recent", "الاحدث", "احدث", "الاخيره")
+    if any(p in fold for p in price):
+        return "price"
+    if any(p in fold for p in newest):
+        return "date"
+    return None
+
+
+def parse_channel(text: str) -> str | None:
+    fold = _fold(text)
+    if any(p in fold for p in ("electronic", "online", "الكتروني", "اونلاين", "عبر الانترنت")):
+        return "electronic"
+    if any(p in fold for p in ("live", "in the room", "حضوري", "في القاعه", "بالقاعه")):
+        return "live"
+    return None
+
+
+def parse_sold_pattern(text: str) -> str | None:
+    """Past sales supports a single pattern filter."""
+    pats = parse_patterns(text) or []
+    for p in pats:
+        if p in ("repdigit", "palindrome", "round", "paired"):
+            return p
+    return None
+
+
+_MARKET_GROUPS = {
+    "digits": ("digit", "خانات", "خانه"),
+    "category": ("category", "categories", "فئة", "فئه", "الفئات"),
+    "channel": ("channel", "live vs", "electronic vs", "قناة", "قناه"),
+    "pattern": ("pattern", "style", "نمط", "انماط"),
+    "kind": ("kind", "type", "نوع", "الانواع"),
+}
+
+
+def parse_market_group(text: str) -> str | None:
+    fold = _fold(text)
+    if not any(p in fold for p in ("group", "break down", "breakdown", "split by", "by ", "حسب", "تجميع")):
+        return None
+    for group, words in _MARKET_GROUPS.items():
+        if any(w in fold for w in words):
+            return group
+    return None
+
+
+def parse_market_metric(text: str) -> str | None:
+    fold = _fold(text)
+    if any(p in fold for p in ("how many sales", "number of sales", "count", "عدد المبيعات", "عدد البيوع")):
+        return "n"
+    if any(p in fold for p in ("money", "aed", "dirham", "revenue", "value", "المال", "الدراهم", "القيمة")):
+        return "aed"
     return None
 
 
@@ -583,7 +717,12 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
     if mix:
         kind = "all"
     contains = wants_contains(raw)
-    intent = parse_intent(raw)
+    year = parse_year(raw)
+    if q is not None and year == q:
+        q = None
+    current_tab = str((ui_state or {}).get("tab") or "") or None
+    tab = parse_tab(raw)
+    intent = parse_intent(raw, tab or current_tab)
     out: dict[str, Any] = {
         "kind": kind,
         "kind_mix": mix,
@@ -594,7 +733,15 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "q": q,
         "digits": digits,
         "auction": auction,
-        "tab": parse_tab(raw),
+        "year": year,
+        "sort": parse_sort(raw),
+        "channel": parse_channel(raw),
+        "sold_pattern": parse_sold_pattern(raw),
+        "month": parse_month_no(raw),
+        "group_by": parse_market_group(raw),
+        "metric": parse_market_metric(raw),
+        "tab": tab,
+        "current_tab": current_tab,
         "set_lang": parse_language(raw),
         "intent": intent,
         "contains": contains,

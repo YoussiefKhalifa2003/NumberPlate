@@ -382,8 +382,70 @@ def test_sold_auction_and_digits():
     assert not b.q
 
 
+def _book_ui():
+    ui = _empty_ui()
+    ui["tab"] = "book"
+    ui["book"] = {"plate_type": "private"}
+    return ui
+
+
+def _market_ui():
+    ui = _empty_ui()
+    ui["tab"] = "market"
+    ui["market"] = {"plate_type": "all", "year": "all", "group_by": "digits", "metric": "aed"}
+    return ui
+
+
+def test_sold_multi_filter_one_turn():
+    plan = chat(
+        _req("show me plate 500, auction year 2025 and sorted from highest price", _book_ui()),
+        llm=FakeLLM([]),
+    )
+    a = next(x for x in plan.actions if x.name == "sold.search")
+    assert a.q == "500"
+    assert a.year == "2025"
+    assert a.sort == "price"
+
+
+def test_sold_channel_and_year():
+    plan = chat(_req("only electronic sales in 2025", _book_ui()), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "sold.search")
+    assert a.channel == "electronic"
+    assert a.year == "2025"
+
+
+def test_search_stays_on_current_tab():
+    on_book = chat(_req("show me plate 500", _book_ui()), llm=FakeLLM([]))
+    assert any(a.name == "sold.search" for a in on_book.actions)
+    ui = _empty_ui()
+    ui["tab"] = "available"
+    on_unsold = chat(_req("show me plate 500", ui), llm=FakeLLM([]))
+    assert any(a.name == "unsold.search" for a in on_unsold.actions)
+
+
+def test_market_filters():
+    year = chat(_req("i wanna look at 2025", _market_ui()), llm=FakeLLM([]))
+    a = next(x for x in year.actions if x.name == "market.filter")
+    assert a.year == "2025"
+    grouped = chat(_req("group the chart by category", _market_ui()), llm=FakeLLM([]))
+    b = next(x for x in grouped.actions if x.name == "market.filter")
+    assert b.group_by == "category"
+    counts = chat(_req("show the number of sales instead of money", _market_ui()), llm=FakeLLM([]))
+    c = next(x for x in counts.actions if x.name == "market.filter")
+    assert c.metric == "n"
+    month = chat(_req("show me july 2025", _market_ui()), llm=FakeLLM([]))
+    d = next(x for x in month.actions if x.name == "market.filter")
+    assert d.month == 7
+    assert d.year == "2025"
+
+
+def test_open_market_is_plain_navigate():
+    plan = chat(_req("go to market", _market_ui()), llm=FakeLLM([]))
+    assert [a.name for a in plan.actions] == ["navigate"]
+
+
 def test_every_turn_answers():
-    searchy = {"unsold.search", "sold.search"}
+    searchy = {"unsold.search", "sold.search", "market.filter"}
     for text in (
         "open past sales",
         "private plates",

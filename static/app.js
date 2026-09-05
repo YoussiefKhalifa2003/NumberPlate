@@ -1317,6 +1317,15 @@ function getUiState() {
       sort: $("book-sort") ? $("book-sort").value : "date",
       total: state.total,
     },
+    market: {
+      plate_type: $("market-type") ? $("market-type").value : "all",
+      digits: $("market-digits") && $("market-digits").value ? Number($("market-digits").value) : null,
+      year: marketUi.year === ALL_YEARS ? "all" : marketUi.year,
+      month: marketUi.month,
+      group_by: $("usage-group") ? $("usage-group").value : "digits",
+      metric: $("usage-metric") ? $("usage-metric").value : "aed",
+      years: ((marketUi.tl && marketUi.tl.years) || []).map((y) => y.year),
+    },
     estimate: est,
     strategy: typeof PatternPlan !== "undefined" && PatternPlan.api ? PatternPlan.api.getState() : null,
   };
@@ -1358,6 +1367,66 @@ async function searchSold(opts) {
   return { ok: true, result: { total: state.total } };
 }
 
+async function filterMarket(opts) {
+  const o = opts || {};
+  const kinds = ["private", "classic", "motorcycle", "all"];
+  const groups = ["digits", "category", "channel", "pattern", "kind"];
+  showTab("market");
+  await loadMarket();
+  if (o.plate_type && kinds.includes(o.plate_type) && $("market-type").value !== o.plate_type) {
+    $("market-type").value = o.plate_type;
+    marketUi.year = ALL_YEARS;
+    marketUi.month = null;
+    marketUi.eventKey = null;
+    marketUi.events = {};
+    clearMarketPicks();
+    syncGroupOptions();
+    await loadMarket({ force: true, timeline: true });
+  }
+  if (o.digits != null) {
+    const d = String(o.digits);
+    $("market-digits").value = ["1", "2", "3", "4", "5"].includes(d) ? d : "";
+    clearMarketPicks();
+    await loadMarket({ force: true, timeline: false });
+  }
+  if (o.group_by && groups.includes(o.group_by)) {
+    syncGroupOptions();
+    const opt = $("usage-group").querySelector(`option[value="${o.group_by}"]`);
+    if (!opt || opt.disabled) return { ok: false, error: t("ai_err_market_group") };
+    $("usage-group").value = o.group_by;
+    marketUi.hidden = new Set();
+  }
+  if (o.metric === "aed" || o.metric === "n") $("usage-metric").value = o.metric;
+  if (o.year != null && o.year !== "") {
+    const years = (marketUi.tl && marketUi.tl.years) || [];
+    const want = Number(o.year);
+    if (!years.some((y) => y.year === want)) return { ok: false, error: t("ai_err_market_year") };
+    marketUi.year = want;
+    marketUi.month = null;
+    marketUi.eventKey = null;
+    marketUi.hidden = new Set();
+    renderTimeline();
+  }
+  if (o.month != null && o.month !== "") {
+    if (marketUi.year === ALL_YEARS) return { ok: false, error: t("ai_err_market_month") };
+    marketUi.month = Number(o.month);
+    marketUi.eventKey = null;
+    renderTimeline();
+  }
+  await loadSeries();
+  return {
+    ok: true,
+    result: {
+      plate_type: marketKind(),
+      digits: marketDigits() || null,
+      year: marketUi.year === ALL_YEARS ? "all" : marketUi.year,
+      month: marketUi.month,
+      group_by: $("usage-group").value,
+      metric: $("usage-metric").value,
+    },
+  };
+}
+
 async function estimateFromApp(number, plateType, categoryId) {
   const n = String(number || "").replace(/\D/g, "");
   if (!n) return { ok: false, error: t("err_value") };
@@ -1393,6 +1462,7 @@ const App = {
   getUiState,
   searchUnsold,
   searchSold,
+  filterMarket,
   estimate: estimateFromApp,
   setLanguage,
 };

@@ -25,7 +25,7 @@ from .schema import (
 
 _ACTION_ADAPTER = TypeAdapter(list[Action])
 _NUMBER_RE = re.compile(r"\d[\d,]{2,}")
-LOOKUP_INTENTS = {"count_unsold", "count_sold", "search_unsold", "search_sold", "estimate"}
+LOOKUP_INTENTS = {"count_unsold", "count_sold", "search_unsold", "search_sold", "estimate", "market_filter"}
 STRATEGY_KEYS = ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")
 _STRAT_RANK = {
     "strategy.set_kind": 0,
@@ -280,24 +280,53 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
             a["q"] = q
         return a
 
+    def _sold_args() -> dict[str, Any]:
+        a = _search_args()
+        if auction:
+            a["auction"] = auction
+        if entities.get("year"):
+            a["year"] = str(entities["year"])
+        if entities.get("channel") in ("live", "electronic"):
+            a["channel"] = entities["channel"]
+        if entities.get("sold_pattern") in ("repdigit", "palindrome", "round", "paired"):
+            a["pattern"] = entities["sold_pattern"]
+        if entities.get("sort") in ("date", "price"):
+            a["sort"] = entities["sort"]
+        return a
+
+    if intent == "market_filter":
+        a: dict[str, Any] = {"name": "market.filter"}
+        if kind in ("private", "classic", "motorcycle", "all"):
+            a["plate_type"] = kind
+        if digits in (1, 2, 3, 4, 5):
+            a["digits"] = digits
+        if entities.get("year"):
+            a["year"] = str(entities["year"])
+        if entities.get("month"):
+            a["month"] = int(entities["month"])
+        if entities.get("group_by"):
+            a["group_by"] = entities["group_by"]
+        if entities.get("metric") in ("aed", "n"):
+            a["metric"] = entities["metric"]
+        if len(a) > 1:
+            actions.append(a)
+            return actions
+        # Nothing to change: this was only a request to look at Market.
+        actions.append({"name": "navigate", "tab": "market"})
+        return actions
+
     if intent == "count_unsold":
         a = {"name": "data.count_unsold", **_search_args()}
         actions.append(a)
         return actions
     if intent == "count_sold":
-        a = {"name": "data.count_sold", **_search_args()}
-        if auction:
-            a["auction"] = auction
-        actions.append(a)
+        actions.append({"name": "data.count_sold", **_sold_args()})
         return actions
     if intent == "search_unsold":
         actions.append({"name": "unsold.search", **_search_args()})
         return actions
     if intent == "search_sold":
-        a = {"name": "sold.search", **_search_args()}
-        if auction:
-            a["auction"] = auction
-        actions.append(a)
+        actions.append({"name": "sold.search", **_sold_args()})
         return actions
     if intent == "estimate" and q:
         actions.append({"name": "estimate.value", "number": q, "plate_type": plate_kind})
@@ -664,7 +693,8 @@ def _ack(lang: str, actions: list[Action]) -> str:
     names = [a.name for a in actions]
     if not names:
         return ask_text(lang, "offline_ask")
-    if all(n in ("unsold.search", "sold.search") for n in names):
+    # The client answers these from the real result: a count, or the market view.
+    if all(n in ("unsold.search", "sold.search", "market.filter") for n in names):
         return ""
     if "strategy.build_list" in names:
         return ack_text(lang, "build")

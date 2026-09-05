@@ -33,13 +33,10 @@ const Assistant = (() => {
   }
 
   const AVATAR_SVG =
-    '<svg viewBox="0 0 40 28" role="img" aria-hidden="true" focusable="false">' +
-    '<rect x="0.5" y="0.5" width="39" height="27" rx="3" class="av-plate" />' +
-    '<rect x="0.5" y="0.5" width="11" height="27" rx="3" class="av-band" />' +
-    '<circle cx="6" cy="9" r="1.6" class="av-dot" />' +
-    '<path d="M4 20h4M6 12v6" class="av-stroke" />' +
-    '<path d="M17 20l3.5-11 3.5 11M18.2 16.5h4.6" class="av-ink" />' +
-    '<path d="M29.5 9v11" class="av-ink" />' +
+    '<svg viewBox="0 0 32 32" role="img" aria-hidden="true" focusable="false">' +
+    '<rect width="32" height="32" class="av-tile" />' +
+    '<text x="16" y="20" class="av-mark">P</text>' +
+    '<rect x="9" y="24" width="14" height="1.75" class="av-bar" />' +
     "</svg>";
 
   function avatarNode() {
@@ -166,6 +163,7 @@ const Assistant = (() => {
       "strategy.export_list": "ai_act_export",
       "unsold.search": "ai_act_unsold",
       "sold.search": "ai_act_sold",
+      "market.filter": "ai_act_market",
       "estimate.value": "ai_act_estimate",
       "data.meta": "ai_act_meta",
     };
@@ -188,6 +186,7 @@ const Assistant = (() => {
       "strategy.export_list": "ai_did_export",
       "unsold.search": "ai_did_unsold",
       "sold.search": "ai_did_sold",
+      "market.filter": "ai_did_market",
       "estimate.value": "ai_did_estimate",
       "data.meta": "ai_did_meta",
     };
@@ -205,13 +204,28 @@ const Assistant = (() => {
 
   // A filter action with no reply from the planner still owes the user the count.
   function searchCopy(results) {
-    const hit = (results || [])
-      .filter((r) => r.ok && (r.name === "unsold.search" || r.name === "sold.search"))
-      .pop();
-    if (!hit || !hit.result || hit.result.total == null) return "";
-    const n = Number(hit.result.total);
-    if (n === 0) return t("ai_search_zero");
-    return t("ai_search_n", { n: n.toLocaleString(I18n.get() === "ar" ? "ar-AE" : "en-AE") });
+    const list = results || [];
+    const hit = list.filter((r) => r.ok && (r.name === "unsold.search" || r.name === "sold.search")).pop();
+    if (hit && hit.result && hit.result.total != null) {
+      const n = Number(hit.result.total);
+      if (n === 0) return t("ai_search_zero");
+      return t("ai_search_n", { n: n.toLocaleString(I18n.get() === "ar" ? "ar-AE" : "en-AE") });
+    }
+    const mk = list.filter((r) => r.ok && r.name === "market.filter").pop();
+    if (mk && mk.result) return t("ai_market_now", { view: marketView(mk.result) });
+    return "";
+  }
+
+  function marketView(v) {
+    const parts = [
+      v.year === "all" || v.year == null ? t("all_years") : String(v.year),
+      v.month ? I18n.monthName(Number(v.month)) : "",
+      I18n.kind(v.plate_type || "all"),
+      v.digits ? t("digit_" + v.digits) : "",
+      t("ai_market_by", { value: t("group_" + (v.group_by || "digits")) }),
+      v.metric === "n" ? t("ai_market_count") : t("ai_market_money"),
+    ];
+    return parts.filter(Boolean).join(" · ");
   }
 
   function tabName(tab) {
@@ -290,6 +304,15 @@ const Assistant = (() => {
           pattern: a.pattern,
           sort: a.sort,
           category_id: a.category_id,
+        });
+      case "market.filter":
+        return App.filterMarket({
+          plate_type: a.plate_type,
+          digits: a.digits,
+          year: a.year,
+          month: a.month,
+          group_by: a.group_by,
+          metric: a.metric,
         });
       case "estimate.value":
         return App.estimate(a.number, a.plate_type, a.category_id);
@@ -424,6 +447,7 @@ const Assistant = (() => {
       chip.classList.toggle("is-off", on);
       chip.textContent = on ? t("ai_offline_chip") : t("ai_online");
     }
+    renderTips();
   }
 
   async function ping() {
@@ -507,8 +531,41 @@ const Assistant = (() => {
       if (!spoke) say(t("ai_ack_done"));
       sending = false;
       $("ai-send") && ($("ai-send").disabled = false);
+      renderTips();
       $("ai-input") && $("ai-input").focus();
     }
+  }
+
+  // Beginners should never have to guess what to type: show real prompts for this tab.
+  const TIPS = {
+    market: ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"],
+    pattern: ["ai_tip_strategy_1", "ai_tip_strategy_2", "ai_tip_strategy_3"],
+    value: ["ai_tip_estimate_1", "ai_tip_estimate_2", "ai_tip_estimate_3"],
+    book: ["ai_tip_sold_1", "ai_tip_sold_2", "ai_tip_sold_3"],
+    available: ["ai_tip_unsold_1", "ai_tip_unsold_2", "ai_tip_unsold_3"],
+  };
+
+  function renderTips() {
+    const box = $("ai-tips");
+    const row = $("ai-tips-row");
+    if (!box || !row) return;
+    if (!gated || !online || sending) {
+      box.hidden = true;
+      return;
+    }
+    const tab = typeof App !== "undefined" ? App.getUiState().tab : "market";
+    const keys = TIPS[tab] || TIPS.market;
+    row.innerHTML = "";
+    keys.forEach((k) => {
+      const text = t(k);
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "ai-tip";
+      chip.textContent = text;
+      chip.addEventListener("click", () => sendText(text));
+      row.appendChild(chip);
+    });
+    box.hidden = false;
   }
 
   function paintGate() {
@@ -517,6 +574,7 @@ const Assistant = (() => {
     if (!gate) return;
     gate.hidden = gated;
     if (form) form.hidden = !gated || !online;
+    renderTips();
   }
 
   function greet() {

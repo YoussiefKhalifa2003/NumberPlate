@@ -38,7 +38,7 @@ def main():
     end = html.index('<section id="panel-market"')
     html = html[:start] + wizard + "\n\n    " + html[end:]
 
-    # L75.0 market dashboard — may now match after wizard insert; apply by span
+    # L75.0 market dashboard: may now match after wizard insert; apply by span
     market = next(n for (ln, i, name, o, n) in all_ops if ln == 75 and name == "index.html")
     start = html.index('<section id="panel-market"')
     studio = html.find('<section id="panel-studio"')

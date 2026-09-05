@@ -73,10 +73,10 @@ The 2026 holdout (sales from an unseen year) sits in `models/metrics.json`. Over
 
 The builder packs unsold stock toward a sales target, using the historic mix for that month when the file is thick enough.
 
-1. **Kind** — private, classic, motorcycle, or all, and how many lots (8–80).
-2. **Pattern** — palindrome, all same digits, round (3+ zeros), sequence, paired 4-digit (1122 / 1212 / 1221), a year, a run of the same digit, or any distinctive.
-3. **Target** — amount needed from the sale, and the auction day.
-4. **Preview** — estimated mid, trend (sale path only), and why the plate is on the list.
+1. **Kind**: private, classic, motorcycle, or all, and how many lots (8–80).
+2. **Pattern**: palindrome, all same digits, round (3+ zeros), sequence, paired 4-digit (1122 / 1212 / 1221), a year, a run of the same digit, or any distinctive.
+3. **Target**: amount needed from the sale, and the auction day.
+4. **Preview**: estimated mid, trend (sale path only), and why the plate is on the list.
 
 Build list streams real stages (stock → score → shortlist → mix → price → pack → trend). If that stream is missing, the same plan still returns as one JSON payload. Export writes a CSV of the current list.
 

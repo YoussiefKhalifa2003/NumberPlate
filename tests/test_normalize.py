@@ -4,6 +4,7 @@ from src.assistant.normalize import (
     parse_amount,
     parse_auction_no,
     parse_date,
+    parse_category,
     parse_digits,
     parse_kind,
     parse_market_metric,
@@ -121,6 +122,65 @@ def test_digits_not_confused_with_plate():
     assert ent["digits"] == 4
     assert ent["q"] is None
     assert ent["intent"] == "search_unsold"
+
+
+def test_put_plate_on_unsold_is_search():
+    ent = extract_entities("try putting 555", {"tab": "available"})
+    assert ent["q"] == "555"
+    assert ent["intent"] == "search_unsold"
+    ent2 = extract_entities("now put the plate to 500", {"tab": "available"})
+    assert ent2["q"] == "500"
+    assert ent2["intent"] == "search_unsold"
+
+
+def test_screen_followup_stays_on_that_view():
+    unsold = extract_entities("classic", {"tab": "available"})
+    assert unsold["kind"] == "classic"
+    assert unsold["intent"] == "search_unsold"
+    book = extract_entities("electronic", {"tab": "book"})
+    assert book["channel"] == "electronic"
+    assert book["intent"] == "search_sold"
+    estimate = extract_entities("classic", {"tab": "value"})
+    assert estimate["kind"] == "classic"
+    assert estimate["intent"] == "estimate"
+    home = extract_entities("Private.", {"tab": "market"})
+    assert home["kind"] == "private"
+    assert home["intent"] is None
+    only = extract_entities("only classic", {"tab": "market"})
+    assert only["kind"] == "classic"
+    assert only["intent"] == "market_filter"
+    count_u = extract_entities("how many are there", {"tab": "available"})
+    assert count_u["intent"] == "count_unsold"
+    count_s = extract_entities("how many are there", {"tab": "book"})
+    assert count_s["intent"] == "count_sold"
+    four = extract_entities("make it 4 digits", {"tab": "available"})
+    assert four["digits"] == 4
+    assert four["n_lots"] is None
+    assert four["intent"] == "search_unsold"
+    chatter = extract_entities("now I need help", {"tab": "available"})
+    assert chatter["intent"] is None
+    year = extract_entities("this year", {"tab": "market"})
+    assert year["year"] == "2026"
+    assert year["intent"] == "market_filter"
+
+
+def test_open_estimate_is_not_a_valuation():
+    ent = extract_entities("take me to estimate now")
+    assert ent["tab"] == "value"
+    assert ent["intent"] is None
+    assert ent["q"] is None
+
+
+def test_estimate_category_and_kind():
+    assert parse_category("estimate 7777 private category 17") == 17
+    ent = extract_entities("estimate 7777 private category 17")
+    assert ent["q"] == "7777"
+    assert ent["kind"] == "private"
+    assert ent["category"] == 17
+    assert ent["intent"] == "estimate"
+    only_cat = extract_entities("category 17")
+    assert only_cat["category"] == 17
+    assert only_cat["q"] is None
 
 
 def test_digits_as_phrasing():

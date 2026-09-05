@@ -460,7 +460,19 @@ body {
 
 .controls label[hidden] { display: none !important; }
 
-.controls select { width: 100%; min-width: 0; }
+.controls select,
+.controls input {
+  width: 100%;
+  min-width: 0;
+}
+.controls input {
+  font-family: "Cormorant Garamond", serif;
+  font-size: 18px;
+  background: #f6edd8;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  padding: 6px 8px;
+}
 
 .controls .stamp {
   flex: 1 0 100%;

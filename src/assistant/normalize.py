@@ -41,7 +41,7 @@ KIND_WORDS: dict[str, str] = {
     "كل الأنواع": "all",
 }
 
-# Starting the wizard is not a kind. Do not match a lone "auction" — that is often a past-sale number.
+# Starting the wizard is not a kind. Do not match a lone "auction": that is often a past-sale number.
 START_STRATEGY_PHRASES = (
     "place an auction",
     "place a auction",
@@ -558,12 +558,24 @@ def parse_lots(text: str) -> int | None:
     )
     if m:
         n = int(m.group(1))
-        if 1 <= n <= 80:
+        if 1 <= n <= 80 and not any(p in fold for p in ("digit", "خانة", "خانه", "خانات")):
             return n
     if re.fullmatch(r"\d{1,2}", fold.strip()):
         n = int(fold.strip())
         if 8 <= n <= 80:
             return n
+    return None
+
+
+def parse_category(text: str) -> int | None:
+    """Private-plate category 1–50. Needs the word category, so plate 17 stays a plate."""
+    fold = _fold(text)
+    m = re.search(r"\b(?:category|cat\.?|فئة|فئه|الفئة|الفئه)\s*(?:#|no\.?|number|رقم)?\s*(\d{1,2})\b", fold)
+    if not m:
+        return None
+    n = int(m.group(1))
+    if 1 <= n <= 50:
+        return n
     return None
 
 
@@ -647,6 +659,9 @@ def parse_plate_q(text: str) -> str | None:
         return m.group(1)
     # isolated 1-5 digit token not part of a money/date
     candidates = re.findall(r"(?<!\d)(\d{1,5})(?!\d)", fold)
+    cat = parse_category(text)
+    if cat is not None:
+        candidates = [c for c in candidates if int(c) != cat]
     skip_ctx = ("million", "مليون", "thousand", "dirham", "aed", "target")
     if len(candidates) == 1:
         n = candidates[0]
@@ -781,9 +796,33 @@ def is_proceed(text: str) -> bool:
 def parse_tab(text: str) -> str | None:
     fold = _fold(text)
     for phrase, tab in sorted(TAB_WORDS.items(), key=lambda kv: -len(kv[0])):
-        if _fold(phrase) in fold:
+        if phrase == "valuat":
+            if _fold(phrase) in fold:
+                return tab
+            continue
+        if _phrase_in(fold, phrase):
             return tab
     return None
+
+
+def _has_screen_lookup(text: str, tab: str | None) -> bool:
+    """A kind / plate / year / etc. that can update the screen the user is on."""
+    if parse_digits(text) is not None:
+        return True
+    if parse_year(text, tab) or parse_month_no(text) or parse_channel(text) or parse_sort(text):
+        return True
+    if parse_sold_pattern(text) or parse_market_group(text) or parse_market_metric(text) or parse_auction_no(text):
+        return True
+    if parse_category(text) is not None:
+        return True
+    kind = parse_kind(text)
+    if tab == "market" and kind:
+        return True
+    if tab in ("available", "book", "value") and kind in ("private", "classic", "motorcycle"):
+        return True
+    if tab in ("available", "book", "value") and parse_plate_q(text) is not None:
+        return True
+    return False
 
 
 def parse_intent(text: str, tab: str | None = None) -> str | None:
@@ -791,19 +830,65 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
     fold = _fold(text)
     if parse_amount(text) and any(p in fold for p in ("target", "مستهدف", "million", "مليون", "dirham", "درهم")):
         return None
-    countish = any(p in fold for p in ("how many", "كم عدد", "كم لوح", "كم مبيع", "عدد اللوح", "عدد المباع"))
+    countish = any(
+        p in fold
+        for p in (
+            "how many",
+            "how many are",
+            "كم عدد",
+            "كم لوح",
+            "كم مبيع",
+            "كم منها",
+            "عدد اللوح",
+            "عدد المباع",
+        )
+    )
     unsoldish = any(p in fold for p in ("unsold", "غير مباع", "غير المباع", "available", "المخزون"))
     soldish = (
         any(p in fold for p in ("past sales", "sold", "البيوع", "المبيعات", "past sale"))
         or ("المباع" in fold and "غير" not in fold)
     ) and not unsoldish
     estimateish = any(p in fold for p in ("estimate", "value this", "value ", "قدّر", "قدر ", "قدر السعر", "سعر اللوح"))
+    valuing = any(
+        p in fold for p in ("worth", "how much is", "how much for", "value this", "كم تساوي", "كم سعر", "سعر اللوح")
+    )
     auction_hit = bool(re.search(r"\bauction\s*#?\s*\d", fold) or re.search(r"\bمزاد\s*#?\s*\d", fold))
     wantish = any(p in fold for p in ("i want", "want to", "ابي", "أريد", "اريد", "ابغى", "خلينا نعمل", "استراتيج"))
     showish = any(p in fold for p in ("show me", "show ", "find ", "display ", "اعرض", "ابحث", "ورني"))
+    refineish = any(
+        p in fold
+        for p in (
+            "put ",
+            "put the",
+            "try ",
+            "trying",
+            "make it",
+            "make that",
+            "make this",
+            "switch",
+            "set it",
+            "set the",
+            "set to",
+            "change it",
+            "change to",
+            "change the",
+            "use ",
+            "now ",
+            "instead",
+            "only ",
+            "just ",
+            "filter",
+            "خلي",
+            "حط",
+            "جرب",
+            "بدل",
+            "فقط",
+        )
+    )
     marketish = any(p in fold for p in ("market", "السوق", "chart", "الرسم", "trend line", "overview"))
     # Only unambiguous browse signals. Pattern words, dates and bare counts
     # belong to the Auction strategy wizard, not to a search.
+    named_kind = parse_kind(text)
     filterish = bool(
         parse_year(text)
         or parse_sort(text)
@@ -813,13 +898,26 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         or parse_market_metric(text)
         # A pattern name is a filter only where there is a pattern filter on screen.
         or (tab in ("market", "book") and parse_sold_pattern(text))
+        or (tab in ("market", "book") and parse_month_no(text))
         or (tab in ("market", "book", "available") and parse_digits(text) is not None)
+        or (tab in ("available", "book", "value") and parse_plate_q(text) is not None)
+        or (tab in ("available", "book", "value") and named_kind in ("private", "classic", "motorcycle"))
+        or (tab == "value" and parse_category(text) is not None)
     )
+    use_refine = refineish and tab in ("available", "book", "market", "value") and _has_screen_lookup(text, tab)
     if countish and unsoldish:
         return "count_unsold"
     if countish and soldish:
         return "count_sold"
-    if estimateish:
+    if countish and tab == "available" and not any(p in fold for p in ("sell", "بيع", "نبيع")):
+        return "count_unsold"
+    if countish and tab == "book" and not any(p in fold for p in ("sell", "بيع", "نبيع")):
+        return "count_sold"
+    if parse_plate_q(text) and (estimateish or valuing):
+        if parse_lots(text) is not None and any(p in fold for p in ("plates", "plate", "لوحة", "لوحات", "lot", "lots")):
+            return None
+        return "estimate"
+    if tab == "value" and parse_plate_q(text):
         return "estimate"
     if wants_reset(text):
         if unsoldish or tab == "available":
@@ -837,7 +935,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         return "search_unsold"
     if soldish:
         return "search_sold"
-    if (showish or filterish) and not wantish:
+    if (showish or filterish or use_refine) and not wantish:
         # Strategy values ("20 plates", "60 million", a full date) belong to the wizard.
         if parse_lots(text) is not None or parse_amount(text) is not None or parse_kind_mix(text):
             return None
@@ -849,10 +947,15 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         if tab == "market":
             return "market_filter"
         if tab == "value":
-            return "estimate" if parse_plate_q(text) else None
+            return "estimate"
         if tab == "pattern" and not showish:
             return None
         return "search_unsold"
+    if parse_plate_q(text):
+        if tab == "available":
+            return "search_unsold"
+        if tab == "book":
+            return "search_sold"
     return None
 
 
@@ -869,7 +972,7 @@ def parse_year(text: str, tab: str | None = None) -> str | None:
     m = re.search(r"\b(?:in|during|from|for|at|on|of|about|في|خلال|عن)\s+(19\d{2}|20\d{2})\b", fold)
     if m:
         return m.group(1)
-    # "july 2025" — a month name makes the neighbouring number a year.
+    # "july 2025": a month name makes the neighbouring number a year.
     if parse_month_no(text):
         m = re.search(r"\b(19\d{2}|20\d{2})\b", fold)
         if m:
@@ -878,6 +981,10 @@ def parse_year(text: str, tab: str | None = None) -> str | None:
         hits = re.findall(r"\b(19\d{2}|20\d{2})\b", fold)
         if len(hits) == 1:
             return hits[0]
+        if any(p in fold for p in ("this year", "هذه السنة", "هذي السنة", "السنة دي", "العام الحالي")):
+            return str(date.today().year)
+        if any(p in fold for p in ("last year", "السنة الماضية", "السنه الماضيه", "العام الماضي")):
+            return str(date.today().year - 1)
     return None
 
 
@@ -1147,11 +1254,18 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
     if lots is not None and lots > 80 and "plate" not in fold and "لوحة" not in fold and "لوحه" not in fold and "lot" not in fold:
         lots = None
     digits = parse_digits(raw)
+    if lots is not None and digits is not None and lots == digits:
+        if any(p in fold for p in ("digit", "خانة", "خانه", "خانات", "ارقام", "أرقام")):
+            lots = None
+    category = parse_category(raw)
     auction = parse_auction_no(raw)
     mix = parse_kind_mix(raw)
     q = parse_plate_q(raw)
     if digits is not None and q == str(digits):
         q = None
+    if category is not None and q == str(category):
+        if any(p in fold for p in ("categor", "فئة", "فئه")) and not any(p in fold for p in ("plate", "لوحة", "لوحه")):
+            q = None
     if auction is not None and q == str(int(auction) if str(auction).isdigit() else auction):
         q = None
     if lots is not None and q == str(lots):
@@ -1181,6 +1295,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "date": parse_date(raw, limits),
         "q": q,
         "digits": digits,
+        "category": category,
         "auction": auction,
         "year": year,
         "sort": parse_sort(raw),
@@ -1203,4 +1318,48 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "smalltalk": is_smalltalk(raw),
         "normalized_text": ascii_digits(raw),
     }
+    bind_screen_intent(out, raw)
     return out
+
+
+SCREEN_INTENT = {
+    "available": "search_unsold",
+    "book": "search_sold",
+    "market": "market_filter",
+    "value": "estimate",
+}
+
+# Market is the home screen: a bare kind still starts Auction strategy.
+# Kind on Unsold / Past sales / Estimate updates that view.
+_SCREEN_FIELDS = {
+    "available": ("q", "digits", "kind", "reset"),
+    "book": ("q", "digits", "kind", "year", "month", "channel", "sold_pattern", "auction", "sort", "reset"),
+    "market": ("digits", "year", "month", "channel", "sold_pattern", "group_by", "metric", "reset"),
+    "value": ("q", "kind", "category"),
+}
+
+
+def bind_screen_intent(entities: dict[str, Any], text: str) -> None:
+    """On a data screen, a kind / number / year / etc. updates that view, not the wizard."""
+    if entities.get("intent") or entities.get("smalltalk"):
+        return
+    here = entities.get("tab") or entities.get("current_tab")
+    if here not in SCREEN_INTENT:
+        return
+    fold = _fold(text)
+    if entities.get("n_lots") or entities.get("amount_aed") or entities.get("date") or entities.get("kind_mix"):
+        return
+    if entities.get("proceed") or wants_start_strategy(text):
+        return
+    if any(p in fold for p in ("sell", "selling", "auction list", "بيع", "نبيع", "ابيع", "استراتيج")):
+        return
+    hits = False
+    for key in _SCREEN_FIELDS[here]:
+        val = entities.get(key)
+        if key == "kind" and val == "all" and here in ("available", "book"):
+            continue
+        if val:
+            hits = True
+            break
+    if hits:
+        entities["intent"] = SCREEN_INTENT[here]

@@ -44,6 +44,8 @@ def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool
     """True only when this turn is actually filling Auction strategy."""
     if entities.get("smalltalk"):
         return False
+    if entities.get("tab") == "value" or entities.get("intent") == "estimate":
+        return False
     if entities.get("intent") in LOOKUP_INTENTS:
         return False
     if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
@@ -64,6 +66,8 @@ def rules_cover_turn(
     """Skip the GPU when extractors already produced the actions."""
     if entities.get("smalltalk"):
         return False
+    if any(a.get("name") == "estimate.value" for a in rule_actions):
+        return True
     if entities.get("intent") in LOOKUP_INTENTS and rule_actions:
         return True
     if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
@@ -137,7 +141,7 @@ def _mix_ok(kind: str | None, mix: Any, n_lots: Any) -> bool:
 
 
 def _next_mix_field(mix: Any) -> str | None:
-    """Next all-kinds split prompt. Total is the sum — never a separate list-size ask."""
+    """Next all-kinds split prompt. Total is the sum, never a separate list-size ask."""
     vals = mix if isinstance(mix, dict) else {}
     for key, field in _MIX_ASK.items():
         v = vals.get(key)
@@ -404,6 +408,9 @@ _REFINE_CUES = (
     "just ",
     "instead",
     "put ",
+    "putting",
+    "try ",
+    "trying",
     "switch",
     "set ",
     "narrow",
@@ -414,6 +421,8 @@ _REFINE_CUES = (
     "فقط",
     "بدل",
     "خلي",
+    "حط",
+    "جرب",
     "النوع",
 )
 _SELL_CUES = ("sell", "selling", "auction list", "بيع", "نبيع", "ابيع")
@@ -423,14 +432,36 @@ def _kind_only_on_data_tab(entities: dict[str, Any], tab_now: str, text: str) ->
     """'now make it classic' while browsing data: a filter change, not a new strategy."""
     if tab_now not in DATA_TABS:
         return False
-    if entities.get("intent") or entities.get("tab"):
+    if entities.get("tab"):
         return False
     if not entities.get("kind"):
         return False
-    if any(entities.get(k) for k in ("n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")):
+    extra = (
+        "n_lots",
+        "kind_mix",
+        "patterns",
+        "amount_aed",
+        "date",
+        "proceed",
+        "yes",
+        "q",
+        "digits",
+        "year",
+        "month",
+        "channel",
+        "sold_pattern",
+        "group_by",
+        "metric",
+        "auction",
+        "category",
+    )
+    if any(entities.get(k) for k in extra):
         return False
     fold = _fold(text)
     if any(p in fold for p in _SELL_CUES):
+        return False
+    intent = entities.get("intent")
+    if intent and intent not in ("search_unsold", "search_sold", "market_filter"):
         return False
     return any(p in fold for p in _REFINE_CUES)
 
@@ -542,7 +573,10 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if entities.get("year"):
             a["year"] = str(entities["year"])
         if entities.get("month"):
-            a["month"] = int(entities["month"])
+            shown_m = ui_state.get("market") if isinstance(ui_state.get("market"), dict) else {}
+            year_ok = entities.get("year") or (shown_m.get("year") not in (None, "", "all"))
+            if year_ok:
+                a["month"] = int(entities["month"])
         if entities.get("group_by"):
             a["group_by"] = entities["group_by"]
         if entities.get("metric") in ("aed", "n"):
@@ -576,8 +610,24 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     if intent == "search_sold":
         actions.append({"name": "sold.search", **_sold_args()})
         return actions
-    if intent == "estimate" and q:
-        actions.append({"name": "estimate.value", "number": q, "plate_type": plate_kind})
+    if intent == "estimate" or tab == "value":
+        shown_est = ui_state.get("estimate") if isinstance(ui_state.get("estimate"), dict) else {}
+        already_there = str(ui_state.get("tab") or "") == "value"
+        a: dict[str, Any] = {"name": "estimate.value"}
+        use_kind = kind if kind in ("private", "classic", "motorcycle") else (shown_est.get("plate_type") if already_there else None)
+        if use_kind in ("private", "classic", "motorcycle"):
+            a["plate_type"] = use_kind
+        cat = entities.get("category")
+        if not (isinstance(cat, int) and 1 <= cat <= 50) and already_there:
+            prev_cat = shown_est.get("category_id")
+            if isinstance(prev_cat, int) and 1 <= prev_cat <= 50:
+                cat = prev_cat
+        if isinstance(cat, int) and 1 <= cat <= 50:
+            a["category_id"] = cat
+        text_q = q or ((shown_est.get("plate") or None) if already_there else None)
+        if text_q:
+            a["number"] = str(text_q)
+        actions.append(a)
         return actions
 
     ui_strat = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
@@ -742,7 +792,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if entities.get("yes") and not _awaiting_yes(ui_state, strategy, last_assistant, lang):
         entities["yes"] = False
 
-    # "No" to "any patterns you want to favour?" means no preference — not a loop.
+    # "No" to "any patterns you want to favour?" means no preference, not a loop.
     if not entities.get("patterns") and (entities.get("no") or entities.get("proceed")):
         if _asked_prefer(last_assistant) or (entities.get("no") and missing[:1] == ["prefer"]):
             entities["patterns"] = ["any"]
@@ -786,7 +836,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     # Answering "Past sales filter, or Auction strategy?": re-apply the earlier request.
     if last_assistant in _ambiguous_asks(lang):
         earlier = extract_entities(_prev_user_text(req.messages), ui_state)
-        for key in ("kind", "digits", "q", "year", "sort", "channel", "sold_pattern", "month", "group_by", "metric"):
+        for key in ("kind", "digits", "q", "year", "sort", "channel", "sold_pattern", "month", "group_by", "metric", "category"):
             if not entities.get(key) and earlier.get(key):
                 entities[key] = earlier[key]
         if _picked_strategy(user_text) and not _picked_filter(user_text):
@@ -804,7 +854,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if entities.get("contains") and not entities.get("q"):
         return _fallback_plan(lang, missing, entities)
     if entities.get("contains"):
-        # they named a number but asked for contains — refuse, do not search-as-contains
+        # they named a number but asked for contains: refuse, do not search-as-contains
         return PlanOut(
             reply=ask_text(lang, "exact_only"),
             ask=ask_text(lang, "exact_only"),
@@ -1174,7 +1224,9 @@ def _ack(lang: str, actions: list[Action], tab: str = "") -> str:
     if "strategy.export_list" in names:
         return ack_text(lang, "export")
     if "estimate.value" in names:
-        return ack_text(lang, "estimate")
+        if any(getattr(a, "number", None) for a in actions):
+            return ack_text(lang, "estimate")
+        return hint_text(lang, "value")
     if any(str(n).startswith("strategy.") for n in names):
         return ack_text(lang, "strategy")
     if "set_language" in names:

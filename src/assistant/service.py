@@ -11,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
 from .normalize import extract_entities
-from .prompt import ack_text, ask_text, system_prompt
+from .prompt import ack_text, ask_text, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
     MAX_LOTS,
@@ -249,6 +249,86 @@ def _user_text(messages: list[dict[str, Any]]) -> str:
     return ""
 
 
+def _last_assistant_text(messages: list[dict[str, Any]]) -> str:
+    for m in reversed(messages or []):
+        if m.get("role") == "assistant":
+            return str(m.get("content") or "").strip()
+    return ""
+
+
+def _prev_user_text(messages: list[dict[str, Any]]) -> str:
+    seen = 0
+    for m in reversed(messages or []):
+        if m.get("role") != "user":
+            continue
+        seen += 1
+        if seen == 2:
+            return str(m.get("content") or "")
+    return ""
+
+
+DATA_TABS = ("book", "available", "market")
+
+
+def _awaiting_yes(ui_state: dict[str, Any], strategy: dict[str, Any], last_assistant: str, lang: str) -> bool:
+    """A bare 'yes' only touches the wizard when the wizard actually asked something."""
+    if (ui_state.get("tab") or "") == "pattern":
+        return True
+    if strategy and not missing_fields(strategy) and not strategy.get("built"):
+        return True
+    return last_assistant in wizard_asks(lang)
+
+
+def _ambiguous_asks(lang: str) -> set[str]:
+    return {ask_text(lang, f"ambiguous_{tab}") for tab in DATA_TABS}
+
+
+def _picked_strategy(text: str) -> bool:
+    fold = str(text or "").lower()
+    return any(p in fold for p in ("strateg", "wizard", "استراتيج", "المزاد القادم"))
+
+
+def _tab_intent(tab: str | None) -> str | None:
+    return {"book": "search_sold", "available": "search_unsold", "market": "market_filter"}.get(tab or "")
+
+
+_REFINE_CUES = (
+    "make it",
+    "change",
+    "filter",
+    "only",
+    "just ",
+    "instead",
+    "put ",
+    "switch",
+    "set ",
+    "narrow",
+    "اجعل",
+    "غير ",
+    "فلتر",
+    "صفي",
+    "فقط",
+    "بدل",
+)
+_SELL_CUES = ("sell", "selling", "auction list", "بيع", "نبيع", "ابيع")
+
+
+def _kind_only_on_data_tab(entities: dict[str, Any], tab_now: str, text: str) -> bool:
+    """'now make it classic' while browsing data: a filter change, not a new strategy."""
+    if tab_now not in DATA_TABS:
+        return False
+    if entities.get("intent") or entities.get("tab"):
+        return False
+    if not entities.get("kind"):
+        return False
+    if any(entities.get(k) for k in ("n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")):
+        return False
+    fold = str(text or "").lower()
+    if any(p in fold for p in _SELL_CUES):
+        return False
+    return any(p in fold for p in _REFINE_CUES)
+
+
 def _fallback_plan(lang: str, missing: list[str], entities: dict[str, Any]) -> PlanOut:
     if entities.get("contains"):
         return PlanOut(reply=ask_text(lang, "exact_only"), ask=ask_text(lang, "exact_only"), confirm=False, lang=lang)
@@ -272,26 +352,50 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     mix = entities.get("kind_mix") if isinstance(entities.get("kind_mix"), dict) else None
     plate_kind = kind if kind in ("private", "classic", "motorcycle") else "private"
 
+    # New filters stack on what the user already has on screen, unless they ask to clear.
+    keep = not entities.get("reset")
+    shown_unsold = ui_state.get("unsold") if isinstance(ui_state.get("unsold"), dict) else {}
+    shown_book = ui_state.get("book") if isinstance(ui_state.get("book"), dict) else {}
+
     def _search_args() -> dict[str, Any]:
+        prev = shown_unsold if keep else {}
         a: dict[str, Any] = {"plate_type": plate_kind}
-        if digits in (1, 2, 3, 4, 5):
-            a["digits"] = digits
-        if q:
-            a["q"] = q
+        if kind not in ("private", "classic", "motorcycle") and prev.get("plate_type") in ("private", "classic", "motorcycle"):
+            a["plate_type"] = prev["plate_type"]
+        d = digits if digits in (1, 2, 3, 4, 5) else prev.get("digits")
+        if d in (1, 2, 3, 4, 5):
+            a["digits"] = int(d)
+        text_q = q or (prev.get("q") or None)
+        if text_q:
+            a["q"] = str(text_q)
         return a
 
     def _sold_args() -> dict[str, Any]:
-        a = _search_args()
-        if auction:
-            a["auction"] = auction
-        if entities.get("year"):
-            a["year"] = str(entities["year"])
-        if entities.get("channel") in ("live", "electronic"):
-            a["channel"] = entities["channel"]
-        if entities.get("sold_pattern") in ("repdigit", "palindrome", "round", "paired"):
-            a["pattern"] = entities["sold_pattern"]
-        if entities.get("sort") in ("date", "price"):
-            a["sort"] = entities["sort"]
+        prev = shown_book if keep else {}
+        a: dict[str, Any] = {"plate_type": plate_kind}
+        if kind not in ("private", "classic", "motorcycle") and prev.get("plate_type") in ("private", "classic", "motorcycle"):
+            a["plate_type"] = prev["plate_type"]
+        d = digits if digits in (1, 2, 3, 4, 5) else prev.get("digits")
+        if d in (1, 2, 3, 4, 5):
+            a["digits"] = int(d)
+        text_q = q or (prev.get("q") or None)
+        if text_q:
+            a["q"] = str(text_q)
+        pick = auction or prev.get("auction")
+        if pick:
+            a["auction"] = str(pick)
+        year = entities.get("year") or prev.get("year")
+        if year:
+            a["year"] = str(year)
+        channel = entities.get("channel") or prev.get("channel")
+        if channel in ("live", "electronic"):
+            a["channel"] = channel
+        pattern = entities.get("sold_pattern") or prev.get("pattern")
+        if pattern in ("repdigit", "palindrome", "round", "paired"):
+            a["pattern"] = pattern
+        sort = entities.get("sort") or prev.get("sort")
+        if sort in ("date", "price"):
+            a["sort"] = sort
         return a
 
     if intent == "market_filter":
@@ -429,6 +533,30 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         lang = entities["set_lang"]
     strategy = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
     missing = missing_fields(strategy)
+    tab_now = str(ui_state.get("tab") or "")
+    last_assistant = _last_assistant_text(req.messages)
+
+    # "yes" answers whatever was last asked. It must not wake the wizard on its own.
+    if entities.get("yes") and not _awaiting_yes(ui_state, strategy, last_assistant, lang):
+        entities["yes"] = False
+
+    # Answering "Past sales filter, or Auction strategy?": re-apply the earlier request.
+    if last_assistant in _ambiguous_asks(lang):
+        earlier = extract_entities(_prev_user_text(req.messages), ui_state)
+        for key in ("kind", "digits", "q", "year", "sort", "channel", "sold_pattern", "month", "group_by", "metric"):
+            if not entities.get(key) and earlier.get(key):
+                entities[key] = earlier[key]
+        if _picked_strategy(user_text):
+            entities["intent"] = None
+            entities["tab"] = "pattern"
+        else:
+            entities["intent"] = _tab_intent(entities.get("tab") or tab_now)
+    elif _kind_only_on_data_tab(entities, tab_now, user_text):
+        # On a data screen, a bare kind means "filter this view" unless the wizard is mid-flight.
+        if strategy.get("kind"):
+            q = ask_text(lang, f"ambiguous_{tab_now}")
+            return PlanOut(reply=q, ask=q, confirm=False, lang=lang)  # type: ignore[arg-type]
+        entities["intent"] = _tab_intent(tab_now)
 
     if entities.get("contains") and not entities.get("q"):
         return _fallback_plan(lang, missing, entities)
@@ -452,7 +580,9 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
 
     rule_actions = _entities_to_actions(entities, ui_state)
     strategy_flow = filling_strategy(entities, ui_state)
-    skip_llm = rules_cover_turn(entities, rule_actions, strategy_flow)
+    # "yes" on a complete strategy is a build. No need to wake the model for it.
+    ready_confirm = bool(entities.get("yes")) and bool(strategy) and not missing
+    skip_llm = ready_confirm or rules_cover_turn(entities, rule_actions, strategy_flow)
     messages: list[dict[str, str]] = []
     schema: dict[str, Any] | None = None
 
@@ -504,7 +634,9 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     model_actions, _errs = validate_actions(raw_plan.get("actions"))
     merged = prune_strategy_actions(merge_actions(rule_actions, model_actions), ui_state)
     if not strategy_flow:
-        keep = {a.get("name") for a in rule_actions} | {"navigate", "set_language"} | set(SERVER_NAMES)
+        keep = {a.get("name") for a in rule_actions} | {"set_language"} | set(SERVER_NAMES)
+        if entities.get("tab") or any(a.get("name") == "navigate" for a in rule_actions):
+            keep.add("navigate")  # only move the user when they named a screen
         merged = [a for a in merged if a.get("name") in keep]
 
     tool_results: list[dict[str, Any]] = []
@@ -543,14 +675,14 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if skip_llm and not reply:
         reply = _reply_from_tools(lang, tool_results)
     confirm = False
-    wizard_asks = {
+    wizard_questions = {
         ask_text(lang, k)
         for k in ("kind", "n_lots", "prefer", "auction_date", "target_aed", "kind_mix")
     }
     if not strategy_flow:
-        if ask in wizard_asks:
+        if ask in wizard_questions:
             ask = None
-        if reply in wizard_asks:
+        if reply in wizard_questions:
             reply = ""
 
     user_confirmed = bool(entities.get("yes"))
@@ -633,7 +765,7 @@ def _finalize(
     if plan.ask:
         plan.ask = _human(plan.ask)
     if not plan.reply:
-        plan.reply = plan.ask or _ack(lang, plan.actions)
+        plan.reply = plan.ask or _ack(lang, plan.actions, str(ui_state.get("tab") or ""))
     plan.lang = lang  # type: ignore[assignment]
     return plan
 
@@ -688,11 +820,11 @@ def _human(text: str) -> str:
     return out[:1].upper() + out[1:] if out and out[0].isascii() else out
 
 
-def _ack(lang: str, actions: list[Action]) -> str:
+def _ack(lang: str, actions: list[Action], tab: str = "") -> str:
     """Every turn answers. Search turns stay empty: the client reports the real count."""
     names = [a.name for a in actions]
     if not names:
-        return ask_text(lang, "offline_ask")
+        return hint_text(lang, tab)
     # The client answers these from the real result: a count, or the market view.
     if all(n in ("unsold.search", "sold.search", "market.filter") for n in names):
         return ""

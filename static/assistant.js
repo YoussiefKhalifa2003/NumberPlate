@@ -536,7 +536,7 @@ const Assistant = (() => {
     }
   }
 
-  // Beginners should never have to guess what to type: show real prompts for this tab.
+  // Beginners get real prompts for the page they are on — until they start talking.
   const TIPS = {
     market: ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"],
     pattern: ["ai_tip_strategy_1", "ai_tip_strategy_2", "ai_tip_strategy_3"],
@@ -545,15 +545,29 @@ const Assistant = (() => {
     available: ["ai_tip_unsold_1", "ai_tip_unsold_2", "ai_tip_unsold_3"],
   };
 
+  function currentTab() {
+    const tab = typeof App !== "undefined" ? App.getUiState().tab : "";
+    return TIPS[tab] ? tab : "market";
+  }
+
+  // Say what this screen can do, so the opener is useful instead of generic.
+  function hereCopy() {
+    const key = "ai_here_" + currentTab();
+    const line = t(key);
+    return line && line !== key ? line : t("ai_greeting");
+  }
+
   function renderTips() {
     const box = $("ai-tips");
     const row = $("ai-tips-row");
     if (!box || !row) return;
-    if (!gated || !online || sending) {
+    const talking = history.some((m) => m.role === "user");
+    if (!gated || !online || sending || talking) {
       box.hidden = true;
+      row.innerHTML = "";
       return;
     }
-    const tab = typeof App !== "undefined" ? App.getUiState().tab : "market";
+    const tab = currentTab();
     const keys = TIPS[tab] || TIPS.market;
     row.innerHTML = "";
     keys.forEach((k) => {
@@ -583,7 +597,7 @@ const Assistant = (() => {
     history = [];
     lastResults = [];
     addMsg("assistant", t("ai_hello"));
-    addMsg("assistant", gated ? t("ai_greeting") : t("ai_lang_prompt"));
+    addMsg("assistant", gated ? hereCopy() : t("ai_lang_prompt"));
   }
 
   function pickLang(lang) {

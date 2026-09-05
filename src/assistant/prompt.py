@@ -163,7 +163,7 @@ Rules:
 - List size is 8 to 80. Target sales 50000 to 500000000 AED.
 - Kind split (strategy.set_kind_mix) only when kind is all.
 - Do not call strategy.build_list or strategy.export_list unless the user clearly confirmed (yes / نعم).
-- For "how many" questions call a data.* tool, do not guess a number in reply.
+- For Market year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
 - Never put a number in `reply` unless it appeared in the user text, ui_state, extracted entities, or a tool result.
 - If the user says they don't care about patterns, use strategy.set_patterns with ["any"].
 - If unsure, emit no actions and set ask.

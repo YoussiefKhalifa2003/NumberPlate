@@ -711,10 +711,18 @@ function marketDigits() {
 }
 
 function marketSliceQuery(extra) {
-  const q = new URLSearchParams({ plate_type: marketKind(), ...(extra || {}) });
+  const extraIn = extra || {};
+  const omitYear = extraIn.year === false;
+  const rest = { ...extraIn };
+  delete rest.year;
+  const q = new URLSearchParams({ plate_type: marketKind(), ...rest });
   if (marketDigits()) q.set("digits", marketDigits());
   if (marketUi.channelPick) q.set("channel", marketUi.channelPick);
   if (marketUi.patternPick) q.set("pattern", marketUi.patternPick);
+  if (!omitYear) {
+    if (extraIn.year != null && extraIn.year !== false) q.set("year", String(extraIn.year));
+    else if (marketUi.year && marketUi.year !== ALL_YEARS) q.set("year", String(marketUi.year));
+  }
   return q;
 }
 
@@ -750,6 +758,7 @@ function kpiCell(label, value, sub) {
 
 function marketSliceLabel() {
   const bits = [I18n.kind(marketKind())];
+  if (marketUi.year && marketUi.year !== ALL_YEARS) bits.push(String(marketUi.year));
   if (marketDigits()) bits.push(I18n.digitsLabel(marketDigits()));
   if (marketUi.channelPick) bits.push(I18n.channel(marketUi.channelPick));
   if (marketUi.patternPick) bits.push(I18n.pattern(marketUi.patternPick));
@@ -1049,8 +1058,7 @@ function selectYear(year) {
   marketUi.month = null;
   marketUi.eventKey = null;
   marketUi.hidden = new Set();
-  renderTimeline();
-  loadSeries();
+  loadMarket({ force: true, timeline: false });
 }
 
 
@@ -1198,7 +1206,7 @@ async function loadMarket(opts = {}) {
     const q = marketSliceQuery();
     const jobs = [jget("/api/market/overview?" + q.toString())];
     if (refreshTl) {
-      jobs.push(jget("/api/market/timeline?" + q.toString()));
+      jobs.push(jget("/api/market/timeline?" + marketSliceQuery({ year: false }).toString()));
     } else {
       jobs.push(Promise.resolve(marketUi.tl));
     }
@@ -1492,7 +1500,7 @@ async function filterMarket(opts) {
     marketUi.month = null;
     marketUi.eventKey = null;
     marketUi.hidden = new Set();
-    renderTimeline();
+    await loadMarket({ force: true, timeline: false });
   }
   if (o.month != null && o.month !== "") {
     if (marketUi.year === ALL_YEARS) return { ok: false, error: t("ai_err_market_month") };

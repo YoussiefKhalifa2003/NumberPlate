@@ -730,8 +730,9 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
     return None
 
 
-def parse_year(text: str) -> str | None:
-    """Only with a year cue, so a 4-digit plate is never read as a year."""
+def parse_year(text: str, tab: str | None = None) -> str | None:
+    """Only with a year cue, so a 4-digit plate is never read as a year.
+    On Market / Past sales a lone 19xx/20xx is a year ("show me 2025")."""
     fold = _fold(text)
     m = re.search(r"(?:year|سنة|سنه|عام)\D{0,12}(19\d{2}|20\d{2})\b", fold)
     if m:
@@ -747,6 +748,10 @@ def parse_year(text: str) -> str | None:
         m = re.search(r"\b(19\d{2}|20\d{2})\b", fold)
         if m:
             return m.group(1)
+    if tab in ("market", "book"):
+        hits = re.findall(r"\b(19\d{2}|20\d{2})\b", fold)
+        if len(hits) == 1:
+            return hits[0]
     return None
 
 
@@ -1009,11 +1014,11 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
     if mix:
         kind = "all"
     contains = wants_contains(raw)
-    year = parse_year(raw)
-    if q is not None and year == q:
-        q = None
     current_tab = str((ui_state or {}).get("tab") or "") or None
     tab = parse_tab(raw)
+    year = parse_year(raw, tab or current_tab)
+    if q is not None and year == q:
+        q = None
     if not tab and wants_start_strategy(raw):
         tab = "pattern"
     intent = parse_intent(raw, tab or current_tab)

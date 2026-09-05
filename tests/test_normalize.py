@@ -9,6 +9,7 @@ from src.assistant.normalize import (
     parse_kind_mix,
     parse_lots,
     parse_mix_count,
+    parse_year,
     wants_start_strategy,
     parse_patterns,
     is_no,
@@ -136,3 +137,11 @@ def test_kind_mix_and_bare_lots():
     assert parse_mix_count("5") == 5
     assert parse_mix_count("10") == 10
     assert parse_lots("Actually make it 40.") == 40
+
+
+def test_year_on_market():
+    assert parse_year("show me 2025", "market") == "2025"
+    assert parse_year("filter the market so it only shows me 2024 data", "market") == "2024"
+    assert parse_year("i wanna look at 2025", "market") == "2025"
+    assert parse_year("plate 5000", "market") is None
+    assert parse_year("show me 2025", "pattern") is None

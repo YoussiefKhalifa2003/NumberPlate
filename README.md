@@ -39,12 +39,12 @@ Open [http://127.0.0.1:8766/](http://127.0.0.1:8766/).
 The copilot talks to **Ollama on this machine**. Nothing is sent to a cloud API.
 
 ```bash
-ollama pull qwen3:8b
+ollama pull qwen3:14b
 ```
 
-If that model is missing, it falls back to `qwen3-vl:8b` when that is already installed. Start Ollama, then open the **Assistant** button (bottom right). If Ollama is down, the rest of the site still works.
+That is the default on a 16 GB card (RTX 4080 Super class). If it is missing, the app falls back to `qwen3:8b`, then `qwen3-vl:8b`. Start Ollama, then open the **Assistant** button (bottom right). If Ollama is down, the rest of the site still works.
 
-Optional env: `OLLAMA_URL` (default `http://127.0.0.1:11434`), `ASSISTANT_MODEL` (default `qwen3:8b`).
+Optional env: `OLLAMA_URL` (default `http://127.0.0.1:11434`), `ASSISTANT_MODEL` (default `qwen3:14b`).
 
 The assistant search is the same **exact** plate match as the tabs. “Containing 333” is refused. Auction strategy still allows **8 to 80** lots.
 

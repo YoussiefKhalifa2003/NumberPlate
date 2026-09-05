@@ -25,6 +25,59 @@ from .schema import (
 
 _ACTION_ADAPTER = TypeAdapter(list[Action])
 _NUMBER_RE = re.compile(r"\d[\d,]{2,}")
+LOOKUP_INTENTS = {"count_unsold", "count_sold", "search_unsold", "search_sold", "estimate"}
+STRATEGY_KEYS = ("kind", "n_lots", "patterns", "amount_aed", "date", "proceed", "yes")
+
+
+def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool:
+    """True only when this turn is actually filling Auction strategy."""
+    if entities.get("intent") in LOOKUP_INTENTS:
+        return False
+    tab = entities.get("tab")
+    if tab and tab != "pattern" and not any(entities.get(k) for k in STRATEGY_KEYS):
+        return False
+    if any(entities.get(k) for k in STRATEGY_KEYS) or tab == "pattern":
+        return True
+    return (ui_state.get("tab") or "") == "pattern"
+
+
+def rules_cover_turn(
+    entities: dict[str, Any],
+    rule_actions: list[dict[str, Any]],
+    strategy_flow: bool,
+) -> bool:
+    """Skip the GPU when extractors already produced the actions."""
+    if not rule_actions:
+        return False
+    if entities.get("intent") in LOOKUP_INTENTS:
+        return True
+    if entities.get("tab") and not any(entities.get(k) for k in STRATEGY_KEYS):
+        return True
+    if strategy_flow and any(entities.get(k) for k in ("kind", "n_lots", "patterns", "amount_aed", "date", "proceed")):
+        return True
+    return False
+
+
+def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]]) -> str:
+    for tr in tool_results:
+        name = tr.get("name")
+        res = tr.get("result") if isinstance(tr.get("result"), dict) else {}
+        total = res.get("total")
+        if name == "data.count_unsold" and total is not None:
+            if lang == "ar":
+                return f"غير المباع: {int(total):,} لوحة."
+            return f"There are {int(total):,} unsold plates available."
+        if name == "data.count_sold" and total is not None:
+            if lang == "ar":
+                return f"البيوع المطابقة: {int(total):,}."
+            return f"There are {int(total):,} matching past sales."
+        if name == "data.meta":
+            n_sales = res.get("n_sales")
+            n_unsold = res.get("n_unsold")
+            if lang == "ar":
+                return f"الملف: {n_sales} بيعة، {n_unsold} غير مباع."
+            return f"On file: {n_sales} sales, {n_unsold} unsold."
+    return ""
 
 
 def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
@@ -271,44 +324,61 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         )
 
     rule_actions = _entities_to_actions(entities, ui_state)
-    schema = plan_json_schema()
-    sys = system_prompt(ui_state, entities, lang, missing)
-    messages = [{"role": "system", "content": sys}]
-    for m in req.messages[-12:]:
-        role = m.get("role")
-        if role in ("user", "assistant") and m.get("content"):
-            messages.append({"role": role, "content": str(m.get("content"))})
-    if req.last_results:
-        messages.append({"role": "user", "content": "Last action results (facts): " + str(req.last_results)[:2000]})
+    strategy_flow = filling_strategy(entities, ui_state)
+    skip_llm = rules_cover_turn(entities, rule_actions, strategy_flow)
+    messages: list[dict[str, str]] = []
+    schema: dict[str, Any] | None = None
 
     raw_plan: dict[str, Any] | None = None
-    parse_error = None
-    for attempt in range(2):
-        try:
-            raw_plan = llm.plan(messages, schema)
-        except OllamaError:
-            raise
-        except Exception as exc:
-            parse_error = str(exc)
-            raw_plan = None
-        if raw_plan is not None and not isinstance(raw_plan.get("actions"), list) and "actions" in raw_plan:
-            parse_error = "actions must be a list"
-            raw_plan = None
-        if raw_plan is not None:
-            break
-        messages.append(
-            {
-                "role": "user",
-                "content": f"Your last output was invalid ({parse_error}). Return JSON matching the schema only.",
-            }
-        )
-    if raw_plan is None:
-        plan = _fallback_plan(lang, missing, entities)
-        plan.actions = [action_from_dict(a) for a in rule_actions] if rule_actions else []
-        return _finalize(plan, lang, ui_state, entities, user_text, [], missing)
+    if skip_llm:
+        raw_plan = {
+            "reply": "",
+            "actions": list(rule_actions),
+            "ask": None,
+            "confirm": False,
+            "lang": lang,
+        }
+    else:
+        schema = plan_json_schema()
+        sys = system_prompt(ui_state, entities, lang, missing, filling_strategy=strategy_flow)
+        messages = [{"role": "system", "content": sys}]
+        for m in req.messages[-12:]:
+            role = m.get("role")
+            if role in ("user", "assistant") and m.get("content"):
+                messages.append({"role": role, "content": str(m.get("content"))})
+        if req.last_results:
+            messages.append({"role": "user", "content": "Last action results (facts): " + str(req.last_results)[:2000]})
+
+        parse_error = None
+        for attempt in range(2):
+            try:
+                raw_plan = llm.plan(messages, schema)
+            except OllamaError:
+                raise
+            except Exception as exc:
+                parse_error = str(exc)
+                raw_plan = None
+            if raw_plan is not None and not isinstance(raw_plan.get("actions"), list) and "actions" in raw_plan:
+                parse_error = "actions must be a list"
+                raw_plan = None
+            if raw_plan is not None:
+                break
+            messages.append(
+                {
+                    "role": "user",
+                    "content": f"Your last output was invalid ({parse_error}). Return JSON matching the schema only.",
+                }
+            )
+        if raw_plan is None:
+            plan = _fallback_plan(lang, missing, entities)
+            plan.actions = [action_from_dict(a) for a in rule_actions] if rule_actions else []
+            return _finalize(plan, lang, ui_state, entities, user_text, [], missing, strategy_flow)
 
     model_actions, _errs = validate_actions(raw_plan.get("actions"))
     merged = merge_actions(rule_actions, model_actions)
+    if not strategy_flow:
+        keep = {a.get("name") for a in rule_actions} | {"navigate", "set_language"} | set(SERVER_NAMES)
+        merged = [a for a in merged if a.get("name") in keep]
 
     tool_results: list[dict[str, Any]] = []
     client_actions: list[dict[str, Any]] = []
@@ -326,7 +396,9 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
                 client_actions.append(a)
             else:
                 continue
-        if any(a.get("name") in SERVER_NAMES for a in pending) and rounds < 2:
+        if skip_llm:
+            break
+        if schema is not None and any(a.get("name") in SERVER_NAMES for a in pending) and rounds < 2:
             messages.append({"role": "assistant", "content": json_dumps({"tool_results": tool_results})})
             messages.append({"role": "user", "content": "Use only these tool_results for numbers. Return any remaining client actions."})
             try:
@@ -341,28 +413,37 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
 
     reply = str(raw_plan.get("reply") or "")
     ask = raw_plan.get("ask")
-    confirm = bool(raw_plan.get("confirm"))
+    if skip_llm and not reply:
+        reply = _reply_from_tools(lang, tool_results)
+    confirm = False
+    wizard_asks = {
+        ask_text(lang, k)
+        for k in ("kind", "n_lots", "prefer", "auction_date", "target_aed", "kind_mix")
+    }
+    if not strategy_flow:
+        if ask in wizard_asks:
+            ask = None
+        if reply in wizard_asks:
+            reply = ""
 
     user_confirmed = bool(entities.get("yes"))
     stripped: list[dict[str, Any]] = []
-    had_confirm_action = False
+    pending_confirm = False
     for a in client_actions:
         if a.get("name") in CONFIRM_NAMES:
-            had_confirm_action = True
             if user_confirmed:
                 stripped.append(a)
             else:
-                confirm = True
+                pending_confirm = True
         else:
             stripped.append(a)
     client_actions = stripped
 
     sim = simulate(ui_state, client_actions)
     missing_after = missing_fields(sim.get("strategy") if isinstance(sim.get("strategy"), dict) else {})
-    if not missing_after and client_actions and not user_confirmed:
-        # strategy looks complete — ask to confirm before build
+    if strategy_flow and not missing_after and not user_confirmed:
         has_strategy = any(str(a.get("name")).startswith("strategy.set_") for a in client_actions)
-        if has_strategy or (not missing and strategy):
+        if has_strategy or pending_confirm:
             confirm = True
 
     if user_confirmed and not missing_after:
@@ -384,7 +465,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         except (ValidationError, ValueError):
             continue
 
-    if not ask and missing_after and not confirm:
+    if strategy_flow and not ask and missing_after and not confirm:
         ask = ask_text(lang, missing_after[0])
         if not reply:
             reply = ask
@@ -397,7 +478,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         lang=lang,  # type: ignore[arg-type]
         tool_results=tool_results or None,
     )
-    return _finalize(plan, lang, ui_state, entities, user_text, tool_results, missing_after)
+    return _finalize(plan, lang, ui_state, entities, user_text, tool_results, missing_after, strategy_flow)
 
 
 def json_dumps(obj: Any) -> str:
@@ -414,10 +495,11 @@ def _finalize(
     user_text: str,
     tool_results: list[dict[str, Any]],
     missing: list[str],
+    strategy_flow: bool = False,
 ) -> PlanOut:
     allowed = allowed_numbers(user_text, ui_state, entities, tool_results)
     if plan.reply and not grounding_ok(plan.reply, allowed):
-        key = missing[0] if missing else "offline_ask"
+        key = missing[0] if (strategy_flow and missing) else "offline_ask"
         plan.reply = ask_text(lang, key)
         plan.ask = plan.ask or plan.reply
     plan.lang = lang  # type: ignore[assignment]

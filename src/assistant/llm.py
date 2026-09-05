@@ -9,8 +9,8 @@ from typing import Any, Protocol
 import httpx
 
 DEFAULT_URL = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen3:8b"
-FALLBACK_MODEL = "qwen3-vl:8b"
+DEFAULT_MODEL = "qwen3:14b"
+FALLBACK_MODELS = ("qwen3:8b", "qwen3-vl:8b")
 
 
 class LLM(Protocol):
@@ -43,6 +43,7 @@ class OllamaClient:
         self.base_url = (base_url or os.environ.get("OLLAMA_URL") or DEFAULT_URL).rstrip("/")
         self.model = model or os.environ.get("ASSISTANT_MODEL") or DEFAULT_MODEL
         self.timeout = timeout
+        self._resolved: str | None = None
 
     def _client(self) -> httpx.Client:
         return httpx.Client(base_url=self.base_url, timeout=self.timeout)
@@ -64,11 +65,10 @@ class OllamaClient:
 
     def resolve_model(self, names: list[str] | None = None) -> str:
         names = names if names is not None else self.listed_models()
-        wanted = [self.model, DEFAULT_MODEL, FALLBACK_MODEL]
-        # exact or prefix match (qwen3:8b vs qwen3:8b-xxx)
+        wanted = [self.model, DEFAULT_MODEL, *FALLBACK_MODELS]
         for w in wanted:
             for n in names:
-                if n == w or n.startswith(w) or w.startswith(n.split(":")[0]) and w in n:
+                if n == w or n.startswith(w + ":") or n.startswith(w):
                     return n
         for n in names:
             if n.startswith("qwen3"):
@@ -86,15 +86,19 @@ class OllamaClient:
         return {"ok": True, "model": model, "models": names}
 
     def plan(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]:
-        health = self.health()
-        if not health.get("ok"):
-            raise OllamaError("assistant_offline")
-        model = health["model"]
+        model = self._resolved
+        if not model:
+            try:
+                model = self.resolve_model()
+            except OllamaError:
+                raise
+            self._resolved = model
         body = {
             "model": model,
             "messages": messages,
             "stream": False,
             "think": False,
+            "keep_alive": "30m",
             "format": schema,
         }
         try:
@@ -102,6 +106,7 @@ class OllamaClient:
                 r = c.post("/api/chat", json=body)
                 r.raise_for_status()
         except httpx.HTTPError as exc:
+            self._resolved = None
             raise OllamaError("assistant_offline") from exc
         payload = r.json() if r.content else {}
         content = (payload.get("message") or {}).get("content") or ""

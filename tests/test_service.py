@@ -136,3 +136,111 @@ def test_lots_out_of_range():
 def test_grounding_helper():
     assert grounding_ok("Set 40 plates", {"40"})
     assert not grounding_ok("There are 99123 sales", {"40"})
+
+
+def _empty_ui():
+    return {
+        "tab": "market",
+        "strategy": {
+            "kind": None,
+            "n_lots": None,
+            "prefer": [],
+            "target_aed": None,
+            "auction_date": None,
+            "missing": ["kind", "n_lots", "prefer", "target_aed", "auction_date"],
+        },
+    }
+
+
+def test_estimate_does_not_ask_strategy_kind():
+    llm = FakeLLM(
+        [
+            {
+                "reply": "Which kind — private, classic, motorcycle, or all?",
+                "actions": [
+                    {"name": "estimate.value", "number": "777", "plate_type": "private"},
+                    {"name": "unsold.search", "q": "777", "plate_type": "private"},
+                ],
+                "ask": "Which kind — private, classic, motorcycle, or all?",
+                "confirm": True,
+                "lang": "en",
+            }
+        ]
+    )
+    plan = chat(_req("Estimate plate 777.", _empty_ui()), llm=llm)
+    names = [a.name for a in plan.actions]
+    assert "estimate.value" in names
+    assert "unsold.search" not in names
+    assert plan.confirm is False
+    assert plan.ask is None or "kind" not in plan.ask.lower()
+
+
+def test_navigate_does_not_confirm():
+    llm = FakeLLM(
+        [
+            {
+                "reply": "",
+                "actions": [{"name": "navigate", "tab": "market"}],
+                "ask": None,
+                "confirm": True,
+                "lang": "en",
+            }
+        ]
+    )
+    plan = chat(_req("Open market.", _empty_ui()), llm=llm)
+    names = [a.name for a in plan.actions]
+    assert names == ["navigate"]
+    assert plan.actions[0].tab == "market"
+    assert plan.confirm is False
+
+
+def test_navigate_ignores_stray_kind():
+    llm = FakeLLM(
+        [
+            {
+                "reply": "",
+                "actions": [
+                    {"name": "navigate", "tab": "market"},
+                    {"name": "strategy.set_kind", "kind": "private"},
+                ],
+                "confirm": False,
+                "lang": "en",
+            }
+        ]
+    )
+    plan = chat(_req("Open market.", _empty_ui()), llm=llm)
+    assert [a.name for a in plan.actions] == ["navigate"]
+    assert plan.confirm is False
+
+
+def test_strategy_start_does_not_confirm():
+    llm = FakeLLM(
+        [
+            {
+                "reply": "",
+                "actions": [
+                    {"name": "navigate", "tab": "pattern"},
+                    {"name": "strategy.build_list"},
+                ],
+                "confirm": False,
+                "lang": "en",
+            }
+        ]
+    )
+    plan = chat(_req("I want to make an auction strategy.", _empty_ui()), llm=llm)
+    names = [a.name for a in plan.actions]
+    assert "navigate" in names
+    assert "strategy.build_list" not in names
+    assert plan.confirm is False
+    assert plan.ask
+
+
+def test_select_private_skips_llm():
+    llm = FakeLLM([])
+    plan = chat(_req("I want to select private", _empty_ui()), llm=llm)
+    names = [a.name for a in plan.actions]
+    assert "strategy.set_kind" in names
+    kind = next(a for a in plan.actions if a.name == "strategy.set_kind")
+    assert kind.kind == "private"
+    assert plan.confirm is False
+    assert llm.calls == []

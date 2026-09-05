@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=ai8" />
+  <link rel="stylesheet" href="/static/styles.css?v=ai9" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -666,13 +666,10 @@
 
   <button type="button" class="ai-launch" id="ai-launch" aria-expanded="false" data-i18n-aria="ai_open">
     <span class="ai-avatar is-lg" aria-hidden="true">
-      <svg viewBox="0 0 40 28" focusable="false">
-        <rect x="0.5" y="0.5" width="39" height="27" rx="3" class="av-plate" />
-        <rect x="0.5" y="0.5" width="11" height="27" rx="3" class="av-band" />
-        <circle cx="6" cy="9" r="1.6" class="av-dot" />
-        <path d="M4 20h4M6 12v6" class="av-stroke" />
-        <path d="M17 20l3.5-11 3.5 11M18.2 16.5h4.6" class="av-ink" />
-        <path d="M29.5 9v11" class="av-ink" />
+      <svg viewBox="0 0 32 32" focusable="false">
+        <rect width="32" height="32" class="av-tile" />
+        <text x="16" y="20" class="av-mark">P</text>
+        <rect x="9" y="24" width="14" height="1.75" class="av-bar" />
       </svg>
     </span>
     <span class="ai-launch-label" data-i18n="ai_name">Plate AI</span>
@@ -681,13 +678,10 @@
     <header class="ai-head">
       <div class="ai-brand">
         <span class="ai-avatar is-lg" aria-hidden="true">
-          <svg viewBox="0 0 40 28" focusable="false">
-            <rect x="0.5" y="0.5" width="39" height="27" rx="3" class="av-plate" />
-            <rect x="0.5" y="0.5" width="11" height="27" rx="3" class="av-band" />
-            <circle cx="6" cy="9" r="1.6" class="av-dot" />
-            <path d="M4 20h4M6 12v6" class="av-stroke" />
-            <path d="M17 20l3.5-11 3.5 11M18.2 16.5h4.6" class="av-ink" />
-            <path d="M29.5 9v11" class="av-ink" />
+          <svg viewBox="0 0 32 32" focusable="false">
+            <rect width="32" height="32" class="av-tile" />
+            <text x="16" y="20" class="av-mark">P</text>
+            <rect x="9" y="24" width="14" height="1.75" class="av-bar" />
           </svg>
         </span>
         <div class="ai-brand-text">
@@ -711,6 +705,10 @@
         <button type="button" class="stamp" data-ai-lang="ar" lang="ar">العربية</button>
       </div>
     </div>
+    <div id="ai-tips" class="ai-tips" hidden>
+      <p class="ai-tips-label" data-i18n="ai_tips_label">Try one of these</p>
+      <div class="ai-tips-row" id="ai-tips-row"></div>
+    </div>
     <form id="ai-form" class="ai-form" hidden>
       <label class="sr-only" for="ai-input" data-i18n="ai_placeholder">Tell me what to do…</label>
       <input id="ai-input" type="text" autocomplete="off" maxlength="500" data-i18n-placeholder="ai_placeholder" placeholder="Tell me what to do…" />
@@ -725,10 +723,10 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=ai8"></script>
-  <script src="/static/charts.js?v=ai8"></script>
-  <script src="/static/app.js?v=ai8"></script>
-  <script src="/static/strategy.js?v=ai8"></script>
-  <script src="/static/assistant.js?v=ai8"></script>
+  <script src="/static/i18n.js?v=ai9"></script>
+  <script src="/static/charts.js?v=ai9"></script>
+  <script src="/static/app.js?v=ai9"></script>
+  <script src="/static/strategy.js?v=ai9"></script>
+  <script src="/static/assistant.js?v=ai9"></script>
 </body>
 </html>

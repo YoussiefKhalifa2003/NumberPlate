@@ -3899,27 +3899,19 @@ body.is-ar .ai-launch {
 .ai-avatar {
   display: block;
   flex: 0 0 auto;
-  width: 26px;
-  border: 1px solid var(--rule);
-  background: var(--paper);
+  width: 22px;
   line-height: 0;
 }
-.ai-avatar.is-lg { width: 34px; }
+.ai-avatar.is-lg { width: 28px; }
 .ai-avatar svg { display: block; width: 100%; height: auto; }
-.ai-avatar .av-plate { fill: var(--paper); stroke: none; }
-.ai-avatar .av-band { fill: var(--red); }
-.ai-avatar .av-dot { fill: #fff; }
-.ai-avatar .av-stroke {
-  stroke: #fff;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  fill: none;
-}
-.ai-avatar .av-ink {
-  stroke: var(--ink);
-  stroke-width: 2;
-  stroke-linecap: round;
-  fill: none;
+.ai-avatar .av-tile { fill: var(--red); }
+.ai-avatar .av-bar { fill: #fff; opacity: 0.85; }
+.ai-avatar .av-mark {
+  fill: #fff;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 20px;
+  font-weight: 600;
+  text-anchor: middle;
 }
 .ai-panel {
   position: fixed;
@@ -4082,12 +4074,47 @@ body.is-ar .ai-panel {
   border-top: 1px solid var(--rule);
 }
 .ai-langs { display: flex; gap: 8px; }
+.ai-tips {
+  padding: 10px 12px 0;
+  border-top: 1px solid var(--rule);
+}
+.ai-tips[hidden] { display: none !important; }
+.ai-tips-label {
+  margin: 0 0 6px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ai-tips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ai-tip {
+  appearance: none;
+  max-width: 100%;
+  padding: 5px 9px;
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+.ai-tip:hover {
+  color: var(--red);
+  border-color: var(--red);
+}
 .ai-form {
   display: flex;
   gap: 8px;
   padding: 10px 12px;
   border-top: 1px solid var(--rule);
 }
+.ai-tips:not([hidden]) + .ai-form { border-top: 0; }
 .ai-form input {
   flex: 1;
   min-width: 0;

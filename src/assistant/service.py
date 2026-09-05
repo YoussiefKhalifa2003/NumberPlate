@@ -29,8 +29,8 @@ LOOKUP_INTENTS = {"count_unsold", "count_sold", "search_unsold", "search_sold", 
 STRATEGY_KEYS = ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")
 _STRAT_RANK = {
     "strategy.set_kind": 0,
-    "strategy.set_lots": 1,
-    "strategy.set_kind_mix": 2,
+    "strategy.set_kind_mix": 1,
+    "strategy.set_lots": 2,
     "strategy.set_patterns": 3,
     "strategy.set_date": 4,
     "strategy.set_target": 5,
@@ -148,7 +148,7 @@ def _next_mix_field(mix: Any) -> str | None:
 
 
 def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
-    """Same order as the planner: kind → lots or all-kinds split → pattern → date → target."""
+    """Same order as the planner: kind → lots or all-kinds split → date → target. Patterns are optional."""
     s = strategy or {}
     missing: list[str] = []
     kind = s.get("kind")
@@ -169,9 +169,6 @@ def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
             missing.append("n_lots")
             return missing
 
-    prefer = s.get("prefer") or []
-    if not prefer:
-        missing.append("prefer")
     if not s.get("auction_date"):
         missing.append("auction_date")
     if not s.get("target_aed"):
@@ -560,13 +557,11 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if tab is None:
             actions.append({"name": "navigate", "tab": "pattern"})
     lots = entities.get("n_lots")
-    mix_applied = False
     if mix_new and _mix_ok("all", merged_mix, None):
         total = merged_mix["private"] + merged_mix["classic"] + merged_mix["motorcycle"]
         if isinstance(lots, int) and lots != total:
             pass
         else:
-            lots = total
             actions.append(
                 {
                     "name": "strategy.set_kind_mix",
@@ -575,13 +570,11 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
                     "motorcycle": merged_mix["motorcycle"],
                 }
             )
-            mix_applied = True
     elif mix_new:
         actions.append({"name": "strategy.set_kind_mix", **mix_new})
-        mix_applied = True
     all_mode = kind == "all" or ui_strat.get("kind") == "all" or bool(mix_new)
     if isinstance(lots, int) and MIN_LOTS <= lots <= MAX_LOTS:
-        if all_mode and not (mix_applied and _mix_ok("all", merged_mix, None)):
+        if all_mode:
             pass
         else:
             actions.append({"name": "strategy.set_lots", "n": lots})
@@ -653,9 +646,9 @@ def prune_strategy_actions(actions: list[dict[str, Any]], ui_state: dict[str, An
             continue
         if name == "strategy.set_patterns" and any(k in miss for k in size_miss):
             continue
-        if name == "strategy.set_date" and any(k in miss for k in (*size_miss, "prefer")):
+        if name == "strategy.set_date" and any(k in miss for k in size_miss):
             continue
-        if name == "strategy.set_target" and any(k in miss for k in (*size_miss, "prefer")):
+        if name == "strategy.set_target" and any(k in miss for k in size_miss):
             continue
         kept.append(a)
     return kept

@@ -173,9 +173,7 @@ function createPlanner(cfg) {
   }
 
   function patternReady() {
-    const box = el("prefer");
-    if (!box) return true;
-    return [...box.querySelectorAll("[data-pat].is-on")].length > 0;
+    return true;
   }
 
   function stepCard(n) {
@@ -229,7 +227,6 @@ function createPlanner(cfg) {
         if (!kindReady()) return t("strategy_need_kind");
         if (!lotsReady()) return t("strategy_bad_input");
       }
-      if (viewStep === 2 && !patternReady()) return t("pattern_need");
       if (viewStep === 3) {
         if (!targetReady()) return t("strategy_need_target");
         if (!dateReady()) return t("strategy_need_month");
@@ -237,7 +234,6 @@ function createPlanner(cfg) {
       return "";
     }
     if (viewStep === 1) {
-      if (mode === "pattern" && !patternReady()) return t("pattern_need");
       if (mode === "mix" && !kindReady()) return t("strategy_need_kind");
     }
     if (viewStep === 2) {
@@ -578,7 +574,6 @@ function createPlanner(cfg) {
   }
 
   function readForm() {
-    if (mode === "pattern" && !patternReady()) throw formError("pattern_need");
     const plateType = el("type").value;
     if (!KINDS.includes(plateType)) throw formError("strategy_need_kind");
     const dt = selectedDate();
@@ -632,7 +627,7 @@ function createPlanner(cfg) {
     const box = el("prefer");
     if (!box) return;
     const want = new Set(list || []);
-    const useAny = want.has("any") || (want.size === 0 && mode === "pattern" && patternReady());
+    const useAny = want.has("any");
     box.querySelectorAll("[data-pat]").forEach((btn) => {
       const on = useAny ? btn.dataset.pat === "any" : want.has(btn.dataset.pat);
       btn.classList.toggle("is-on", on);
@@ -1723,7 +1718,6 @@ function createPlanner(cfg) {
     } else if (!lotsReady()) {
       missing.push("n_lots");
     }
-    if (!patternReady()) missing.push("prefer");
     if (!dateReady()) missing.push("auction_date");
     if (!targetReady()) missing.push("target_aed");
     return missing;
@@ -1742,7 +1736,6 @@ function createPlanner(cfg) {
         keys.reduce((s, k) => s + mix[k], 0) <= MAX_LOTS;
       if (!ok) return 1;
     }
-    if (!patternReady()) return 2;
     if (!dateReady() || !targetReady()) return 3;
     if (!built) return 3;
     return 4;
@@ -1838,8 +1831,12 @@ function createPlanner(cfg) {
   }
 
   function apiSetLots(n) {
-    if (lotsLocked()) return apiFail(t("ai_lots_locked"));
     const v = Number(n);
+    if (lotsLocked()) {
+      const sum = splitSum();
+      if (Number.isInteger(v) && v === sum) return apiOk();
+      return apiFail(t("ai_lots_locked"));
+    }
     if (!Number.isInteger(v) || v < MIN_LOTS || v > MAX_LOTS) return apiFail(t("ai_lot_range", { n: String(n) }));
     setLots(v);
     syncWizard();
@@ -1849,7 +1846,6 @@ function createPlanner(cfg) {
 
   function apiSetPrefer(list) {
     const arr = Array.isArray(list) ? list.map(String) : [];
-    if (!arr.length) return apiFail(t("pattern_need"));
     const bad = arr.filter((p) => !ALLOWED_PATS.includes(p));
     if (bad.length) return apiFail(t("pattern_need"));
     if (arr.includes("any") && arr.length > 1) return apiFail(t("pattern_need"));

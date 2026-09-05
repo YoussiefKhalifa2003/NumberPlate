@@ -106,6 +106,12 @@ ANY_PHRASES = (
     "أي مميز",
     "اي مميز",
     "أي مميّز",
+    "no pattern",
+    "no patterns",
+    "no styles",
+    "none of them",
+    "nothing special",
+    "no special",
 )
 
 PROCEED_PHRASES = (
@@ -149,6 +155,28 @@ YES_PHRASES = (
     "اكد",
     "كوّن القائمة",
     "كون القائمة",
+)
+
+NO_PHRASES = (
+    "no",
+    "nope",
+    "nah",
+    "none",
+    "nothing",
+    "no thanks",
+    "no thank you",
+    "not really",
+    "لا",
+    "لأ",
+    "لاء",
+    "لا شكرا",
+    "لا شكراً",
+    "لا شيء",
+    "لا شي",
+    "ما ابي",
+    "ما أريد",
+    "ما اريد",
+    "بدون",
 )
 
 CONTAIN_PHRASES = (
@@ -502,6 +530,12 @@ def is_yes(text: str) -> bool:
     return fold in {_fold(p) for p in YES_PHRASES}
 
 
+def is_no(text: str) -> bool:
+    """A whole-utterance no. 'no' must not match inside 'now' or 'know'."""
+    fold = _fold(text)
+    return fold in {_fold(p) for p in NO_PHRASES}
+
+
 def is_proceed(text: str) -> bool:
     fold = _fold(text)
     return any(_fold(p) in fold for p in PROCEED_PHRASES)
@@ -768,6 +802,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "intent": intent,
         "contains": contains,
         "yes": is_yes(raw),
+        "no": is_no(raw),
         "proceed": is_proceed(raw),
         "normalized_text": ascii_digits(raw),
     }

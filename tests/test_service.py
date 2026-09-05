@@ -9,9 +9,19 @@ def _req(text, ui=None, lang="en"):
 
 def test_missing_kind():
     assert "kind" in missing_fields({})
-    assert "kind" not in missing_fields(
-        {"kind": "private", "n_lots": 20, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 1_000_000}
-    )
+    assert "n_lots" in missing_fields({"kind": "private", "n_lots": 8, "lots_committed": False})
+    assert missing_fields({"kind": "private", "n_lots": 8, "lots_committed": False})[0] == "n_lots"
+    assert "prefer" not in missing_fields({"kind": "private", "n_lots": 8, "lots_committed": False})
+    complete = {
+        "kind": "private",
+        "n_lots": 20,
+        "lots_committed": True,
+        "prefer": ["any"],
+        "auction_date": "2026-10-15",
+        "target_aed": 1_000_000,
+    }
+    assert "kind" not in missing_fields(complete)
+    assert missing_fields(complete) == []
 
 
 def test_simulate_set_kind():
@@ -48,6 +58,7 @@ def test_confirm_strips_build():
         "strategy": {
             "kind": "private",
             "n_lots": 20,
+            "lots_committed": True,
             "prefer": ["palindrome"],
             "auction_date": "2026-10-15",
             "target_aed": 1_000_000,
@@ -72,6 +83,7 @@ def test_yes_adds_build():
         "strategy": {
             "kind": "private",
             "n_lots": 20,
+            "lots_committed": True,
             "prefer": ["any"],
             "auction_date": "2026-10-15",
             "target_aed": 2_000_000,
@@ -143,11 +155,12 @@ def _empty_ui():
         "tab": "market",
         "strategy": {
             "kind": None,
-            "n_lots": None,
+            "n_lots": 8,
+            "lots_committed": False,
             "prefer": [],
             "target_aed": None,
             "auction_date": None,
-            "missing": ["kind", "n_lots", "prefer", "target_aed", "auction_date"],
+            "kind_mix": None,
         },
     }
 
@@ -244,3 +257,133 @@ def test_select_private_skips_llm():
     assert kind.kind == "private"
     assert plan.confirm is False
     assert llm.calls == []
+    assert plan.ask
+    assert "8" in (plan.ask or "") or "sell" in (plan.ask or "").lower() or "لوحة" in (plan.ask or "")
+    assert "pattern" not in (plan.ask or "").lower()
+
+
+def test_private_asks_lots_not_pattern():
+    llm = FakeLLM([])
+    plan = chat(_req("I want private plates.", _empty_ui()), llm=llm)
+    assert any(a.name == "strategy.set_kind" and a.kind == "private" for a in plan.actions)
+    assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
+    assert plan.ask
+    low = plan.ask.lower()
+    assert "pattern" not in low
+    assert "sell" in low or "how many" in low
+
+
+def test_classic_and_motorcycle_ask_lots():
+    for text, kind in (("I want classic plates.", "classic"), ("I want motorcycle plates.", "motorcycle")):
+        plan = chat(_req(text, _empty_ui()), llm=FakeLLM([]))
+        assert any(a.name == "strategy.set_kind" and a.kind == kind for a in plan.actions)
+        assert "pattern" not in (plan.ask or "").lower()
+
+
+def test_quantity_then_patterns():
+    ui = _empty_ui()
+    ui["strategy"]["kind"] = "private"
+    ui["tab"] = "pattern"
+    plan = chat(_req("20", ui), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_lots" and a.n == 20 for a in plan.actions)
+    assert plan.ask
+    assert "pattern" in plan.ask.lower()
+
+
+def test_all_kinds_asks_quantity():
+    plan = chat(_req("I want all kinds.", _empty_ui()), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_kind" and a.kind == "all" for a in plan.actions)
+    assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
+    assert plan.ask
+    assert "pattern" not in plan.ask.lower()
+
+
+def test_all_kinds_split_one_turn():
+    ui = _empty_ui()
+    ui["strategy"]["kind"] = "all"
+    ui["tab"] = "pattern"
+    plan = chat(_req("30 total: 15 private, 10 classic, 5 motorcycles.", ui), llm=FakeLLM([]))
+    names = [a.name for a in plan.actions]
+    assert "strategy.set_kind_mix" in names
+    mix = next(a for a in plan.actions if a.name == "strategy.set_kind_mix")
+    assert mix.private == 15 and mix.classic == 10 and mix.motorcycle == 5
+    assert any(a.name == "strategy.set_lots" and a.n == 30 for a in plan.actions)
+    assert plan.ask
+    assert "pattern" in plan.ask.lower()
+
+
+def test_invalid_split_mismatch():
+    ui = _empty_ui()
+    ui["strategy"]["kind"] = "all"
+    ui["tab"] = "pattern"
+    plan = chat(_req("40 plates, 15 private, 10 classic and 5 motorcycles.", ui), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_lots" and a.n == 40 for a in plan.actions)
+    assert not any(a.name == "strategy.set_kind_mix" for a in plan.actions)
+    assert plan.ask
+    assert "pattern" not in plan.ask.lower()
+
+
+def test_correction_quantity():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "private",
+        "n_lots": 20,
+        "lots_committed": True,
+        "prefer": ["palindrome"],
+        "auction_date": None,
+        "target_aed": None,
+    }
+    plan = chat(_req("Actually make it 40.", ui), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_lots" and a.n == 40 for a in plan.actions)
+    assert not any(a.name == "strategy.set_kind" for a in plan.actions)
+
+
+def test_full_private_reaches_confirm():
+    plan = chat(
+        _req(
+            "I want 20 private plates, palindrome and paired patterns, on October 15 2026, with a target of 500,000.",
+            _empty_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    names = [a.name for a in plan.actions]
+    assert "strategy.set_kind" in names
+    assert "strategy.set_lots" in names
+    assert "strategy.set_patterns" in names
+    assert "strategy.set_date" in names
+    assert "strategy.set_target" in names
+    assert plan.confirm is True
+
+
+def test_unsold_digits_not_plate_q():
+    plan = chat(_req("Show me unsold 4 digit private plates.", _empty_ui()), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "unsold.search")
+    assert a.plate_type == "private"
+    assert a.digits == 4
+    assert not a.q
+
+
+def test_unsold_exact_plate():
+    plan = chat(_req("Find unsold plate 1234.", _empty_ui()), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "unsold.search")
+    assert a.q == "1234"
+    assert a.digits is None
+
+
+def test_sold_auction_and_digits():
+    plan = chat(_req("Show me auction 12.", _empty_ui()), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "sold.search")
+    assert a.auction == "12"
+    assert not a.q
+    plan2 = chat(_req("Show me 4 digit past sales.", _empty_ui()), llm=FakeLLM([]))
+    b = next(x for x in plan2.actions if x.name == "sold.search")
+    assert b.digits == 4
+    assert not b.q
+
+
+def test_arabic_private_asks_lots():
+    plan = chat(_req("خصوصي", _empty_ui(), lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_kind" and a.kind == "private" for a in plan.actions)
+    assert plan.ask
+    assert "نمط" not in plan.ask

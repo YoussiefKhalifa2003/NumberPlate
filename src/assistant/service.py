@@ -26,7 +26,18 @@ from .schema import (
 _ACTION_ADAPTER = TypeAdapter(list[Action])
 _NUMBER_RE = re.compile(r"\d[\d,]{2,}")
 LOOKUP_INTENTS = {"count_unsold", "count_sold", "search_unsold", "search_sold", "estimate"}
-STRATEGY_KEYS = ("kind", "n_lots", "patterns", "amount_aed", "date", "proceed", "yes")
+STRATEGY_KEYS = ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")
+_STRAT_RANK = {
+    "strategy.set_kind": 0,
+    "strategy.set_lots": 1,
+    "strategy.set_kind_mix": 2,
+    "strategy.set_patterns": 3,
+    "strategy.set_date": 4,
+    "strategy.set_target": 5,
+    "strategy.go_step": 6,
+    "strategy.build_list": 7,
+    "strategy.export_list": 8,
+}
 
 
 def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool:
@@ -53,7 +64,7 @@ def rules_cover_turn(
         return True
     if entities.get("tab") and not any(entities.get(k) for k in STRATEGY_KEYS):
         return True
-    if strategy_flow and any(entities.get(k) for k in ("kind", "n_lots", "patterns", "amount_aed", "date", "proceed")):
+    if strategy_flow and any(entities.get(k) for k in ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed")):
         return True
     return False
 
@@ -80,19 +91,48 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]]) -> str:
     return ""
 
 
+def _mix_ok(kind: str | None, mix: Any, n_lots: Any) -> bool:
+    if kind != "all":
+        return True
+    if not isinstance(mix, dict):
+        return False
+    vals = [mix.get("private"), mix.get("classic"), mix.get("motorcycle")]
+    if not all(isinstance(v, int) and v >= 0 for v in vals):
+        return False
+    total = int(vals[0]) + int(vals[1]) + int(vals[2])
+    if total < MIN_LOTS or total > MAX_LOTS:
+        return False
+    if isinstance(n_lots, int) and total != n_lots:
+        return False
+    return True
+
+
 def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
+    """Same order as the planner: kind → lots (and split if all) → pattern → date → target."""
     s = strategy or {}
     missing: list[str] = []
     kind = s.get("kind")
     if kind not in ("all", "private", "classic", "motorcycle"):
         missing.append("kind")
+        return missing
+
     n = s.get("n_lots")
-    try:
-        n_ok = isinstance(n, int) and MIN_LOTS <= n <= MAX_LOTS
-    except TypeError:
-        n_ok = False
+    committed = bool(s.get("lots_committed"))
+    n_ok = committed and isinstance(n, int) and MIN_LOTS <= n <= MAX_LOTS
     if not n_ok:
         missing.append("n_lots")
+
+    if kind == "all":
+        mix = s.get("kind_mix")
+        if n_ok:
+            if not _mix_ok(kind, mix, n):
+                missing.append("kind_mix")
+        elif isinstance(mix, dict) and not _mix_ok(kind, mix, None):
+            missing.append("kind_mix")
+
+    if missing:
+        return missing
+
     prefer = s.get("prefer") or []
     if not prefer:
         missing.append("prefer")
@@ -100,14 +140,7 @@ def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
         missing.append("auction_date")
     if not s.get("target_aed"):
         missing.append("target_aed")
-    if kind == "all" and s.get("kind_mix") is not None:
-        mix = s.get("kind_mix") or {}
-        vals = [mix.get("private"), mix.get("classic"), mix.get("motorcycle")]
-        if any(v is None for v in vals):
-            missing.append("kind_mix")
-    # server may also receive planner missing[]
-    extra = [m for m in (s.get("missing") or []) if m not in missing]
-    return missing + extra
+    return missing
 
 
 def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -121,7 +154,10 @@ def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[st
             state["lang"] = raw.get("lang")
         elif name == "strategy.set_kind":
             strat["kind"] = raw.get("kind")
+            if raw.get("kind") != "all":
+                strat["kind_mix"] = None
         elif name == "strategy.set_kind_mix":
+            strat["kind"] = "all"
             strat["kind_mix"] = {
                 "private": raw.get("private"),
                 "classic": raw.get("classic"),
@@ -129,8 +165,10 @@ def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[st
             }
             total = int(raw.get("private") or 0) + int(raw.get("classic") or 0) + int(raw.get("motorcycle") or 0)
             strat["n_lots"] = total
+            strat["lots_committed"] = True
         elif name == "strategy.set_lots":
             strat["n_lots"] = raw.get("n")
+            strat["lots_committed"] = True
         elif name == "strategy.set_patterns":
             strat["prefer"] = list(raw.get("patterns") or [])
         elif name == "strategy.set_target":
@@ -225,30 +263,36 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     kind = entities.get("kind")
     q = entities.get("q")
     tab = entities.get("tab")
+    digits = entities.get("digits")
+    auction = entities.get("auction")
+    mix = entities.get("kind_mix") if isinstance(entities.get("kind_mix"), dict) else None
     plate_kind = kind if kind in ("private", "classic", "motorcycle") else "private"
 
-    if intent == "count_unsold":
-        a: dict[str, Any] = {"name": "data.count_unsold", "plate_type": plate_kind}
+    def _search_args() -> dict[str, Any]:
+        a: dict[str, Any] = {"plate_type": plate_kind}
+        if digits in (1, 2, 3, 4, 5):
+            a["digits"] = digits
         if q:
             a["q"] = q
+        return a
+
+    if intent == "count_unsold":
+        a = {"name": "data.count_unsold", **_search_args()}
         actions.append(a)
         return actions
     if intent == "count_sold":
-        a = {"name": "data.count_sold", "plate_type": plate_kind}
-        if q:
-            a["q"] = q
+        a = {"name": "data.count_sold", **_search_args()}
+        if auction:
+            a["auction"] = auction
         actions.append(a)
         return actions
     if intent == "search_unsold":
-        a = {"name": "unsold.search", "plate_type": plate_kind}
-        if q:
-            a["q"] = q
-        actions.append(a)
+        actions.append({"name": "unsold.search", **_search_args()})
         return actions
     if intent == "search_sold":
-        a = {"name": "sold.search", "plate_type": plate_kind}
-        if q:
-            a["q"] = q
+        a = {"name": "sold.search", **_search_args()}
+        if auction:
+            a["auction"] = auction
         actions.append(a)
         return actions
     if intent == "estimate" and q:
@@ -257,13 +301,33 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
 
     if tab and not lookup:
         actions.append({"name": "navigate", "tab": tab})
+    if mix and _mix_ok("all", mix, None):
+        kind = "all"
     if kind:
         actions.append({"name": "strategy.set_kind", "kind": kind})
         if tab is None:
             actions.append({"name": "navigate", "tab": "pattern"})
     lots = entities.get("n_lots")
+    if mix:
+        total = int(mix.get("private") or 0) + int(mix.get("classic") or 0) + int(mix.get("motorcycle") or 0)
+        if MIN_LOTS <= total <= MAX_LOTS:
+            if isinstance(lots, int) and lots != total:
+                pass
+            else:
+                if not (isinstance(lots, int) and MIN_LOTS <= lots <= MAX_LOTS):
+                    lots = total
+                actions.append(
+                    {
+                        "name": "strategy.set_kind_mix",
+                        "private": int(mix["private"]),
+                        "classic": int(mix["classic"]),
+                        "motorcycle": int(mix["motorcycle"]),
+                    }
+                )
     if isinstance(lots, int) and MIN_LOTS <= lots <= MAX_LOTS:
         actions.append({"name": "strategy.set_lots", "n": lots})
+        if tab is None and not kind and not any(x.get("name") == "navigate" for x in actions):
+            actions.append({"name": "navigate", "tab": "pattern"})
     pats = entities.get("patterns")
     if pats:
         actions.append({"name": "strategy.set_patterns", "patterns": pats})
@@ -292,6 +356,34 @@ def merge_actions(base: list[dict[str, Any]], extra: list[dict[str, Any]]) -> li
             order.append(n)
         by_name[n] = a
     return [by_name[n] for n in order]
+
+
+def arrange_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    nav = [a for a in actions if a.get("name") == "navigate"]
+    strat = [a for a in actions if str(a.get("name") or "").startswith("strategy.")]
+    rest = [a for a in actions if a.get("name") != "navigate" and not str(a.get("name") or "").startswith("strategy.")]
+    strat.sort(key=lambda a: _STRAT_RANK.get(str(a.get("name")), 50))
+    return nav + strat + rest
+
+
+def prune_strategy_actions(actions: list[dict[str, Any]], ui_state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Drop strategy actions that skip an unresolved prerequisite."""
+    kept: list[dict[str, Any]] = []
+    for a in arrange_actions(actions):
+        name = a.get("name")
+        sim = simulate(ui_state, kept)
+        miss = missing_fields(sim.get("strategy") if isinstance(sim.get("strategy"), dict) else {})
+        kind_now = (sim.get("strategy") or {}).get("kind")
+        if name == "strategy.set_kind_mix" and kind_now != "all":
+            continue
+        if name == "strategy.set_patterns" and any(k in miss for k in ("kind", "n_lots", "kind_mix")):
+            continue
+        if name == "strategy.set_date" and any(k in miss for k in ("kind", "n_lots", "kind_mix", "prefer")):
+            continue
+        if name == "strategy.set_target" and any(k in miss for k in ("kind", "n_lots", "kind_mix", "prefer")):
+            continue
+        kept.append(a)
+    return kept
 
 
 def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
@@ -375,7 +467,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             return _finalize(plan, lang, ui_state, entities, user_text, [], missing, strategy_flow)
 
     model_actions, _errs = validate_actions(raw_plan.get("actions"))
-    merged = merge_actions(rule_actions, model_actions)
+    merged = prune_strategy_actions(merge_actions(rule_actions, model_actions), ui_state)
     if not strategy_flow:
         keep = {a.get("name") for a in rule_actions} | {"navigate", "set_language"} | set(SERVER_NAMES)
         merged = [a for a in merged if a.get("name") in keep]

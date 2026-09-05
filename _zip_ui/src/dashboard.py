@@ -1,0 +1,602 @@
+"""Aggregate premium auction sales for the Market tab."""
+
+from __future__ import annotations
+
+import json
+from calendar import month_abbr, monthrange
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+from .clean import DATA_DIR
+from .predict import load_artifacts, _auction_label, _safe_auction_no, _safe_str
+
+
+def _money(v) -> int:
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return 0
+    return int(round(float(v)))
+
+
+def _filter(sold: pd.DataFrame, plate_type: str, digits: int | None) -> pd.DataFrame:
+    view = sold
+    if plate_type and plate_type != "all":
+        view = view[view["plate_type"] == plate_type]
+    if digits:
+        view = view[view["n_digits"] == int(digits)]
+    return view.copy()
+
+
+def _is_electronic(series: pd.Series) -> pd.Series:
+    return series.astype(str).str.strip().eq("Electronic Auction")
+
+
+def _paired_4(s: pd.Series) -> pd.Series:
+    p = s.astype(str)
+    n4 = p.str.len().eq(4)
+    a, b, c, d = p.str[0], p.str[1], p.str[2], p.str[3]
+    aabb = n4 & a.eq(b) & c.eq(d) & a.ne(c)
+    abab = n4 & a.eq(c) & b.eq(d) & a.ne(b)
+    abba = n4 & a.eq(d) & b.eq(c) & a.ne(b)
+    return aabb | abab | abba
+
+
+def _display(df: pd.DataFrame) -> pd.Series:
+    if "plate_display" in df.columns:
+        return df["plate_display"].astype(str)
+    return df["plate_number"].astype(int).astype(str)
+
+
+MIN_N = 25
+
+
+def _examples(disp: pd.Series, mask: pd.Series, want: int = 3) -> list[str]:
+    """Real plates that match the pattern, one per digit length so the
+    examples show the shape rather than three near-identical numbers."""
+    hit = disp[mask]
+    if hit.empty:
+        return []
+    frame = pd.DataFrame({"p": hit.astype(str)})
+    frame["len"] = frame["p"].str.len()
+    frame["val"] = pd.to_numeric(frame["p"], errors="coerce")
+    frame = frame.dropna(subset=["val"])
+    if frame.empty:
+        return []
+    # Prefer the lengths this pattern actually shows up in most often.
+    common = frame["len"].value_counts().index.tolist()[:want]
+    picks = []
+    for ln in sorted(common):
+        chunk = frame[frame["len"] == ln].sort_values("val")
+        picks.append(str(chunk.iloc[0]["p"]))
+    if len(picks) < want:
+        used = set(picks)
+        extra = frame.sort_values("val")["p"].tolist()
+        for p in extra:
+            if p not in used:
+                picks.append(p)
+                used.add(p)
+            if len(picks) >= want:
+                break
+    return sorted(picks, key=lambda s: (len(s), s))[:want]
+
+
+def _pattern_lift(view: pd.DataFrame) -> list[dict]:
+    if view.empty:
+        return []
+    disp = _display(view)
+    masks = {
+        "repdigit": ("All same digits", view["is_repdigit"] == 1),
+        "palindrome": ("Palindrome", (view["is_palindrome"] == 1) & (view["is_repdigit"] == 0)),
+        "round": ("Round (3+ zeros)", view["trailing_zeros"] >= 3),
+        "paired": ("Paired 4-digit", _paired_4(disp)),
+    }
+    rows = []
+    for pid, (label, mask) in masks.items():
+        g = view[mask]
+        if g.empty:
+            continue
+        lifts = []
+        for n_digits, chunk in g.groupby("n_digits"):
+            base = view[(view["n_digits"] == n_digits) & ~mask]
+            if base.empty:
+                continue
+            patterned = int(chunk["sale_value"].median())
+            baseline = int(base["sale_value"].median())
+            lifts.append(
+                {
+                    "n_digits": int(n_digits),
+                    "n": int(len(chunk)),
+                    "median": patterned,
+                    "baseline": baseline,
+                    "lift": patterned - baseline,
+                }
+            )
+        if not lifts:
+            continue
+        n = sum(x["n"] for x in lifts)
+        if n < MIN_N:
+            continue
+        # n-weighted typical lift across lengths
+        wlift = int(round(sum(x["lift"] * x["n"] for x in lifts) / n))
+        wmed = int(round(sum(x["median"] * x["n"] for x in lifts) / n))
+        rows.append(
+            {
+                "id": pid,
+                "label": label,
+                "examples": _examples(disp, mask),
+                "n": n,
+                "median": wmed,
+                "lift": wlift,
+                "by_digits": lifts,
+            }
+        )
+    rows.sort(key=lambda r: r["lift"], reverse=True)
+    return rows
+
+
+def _digit_cliff(view: pd.DataFrame) -> list[dict]:
+    if view.empty:
+        return []
+    out = []
+    for n_digits, g in view.groupby("n_digits"):
+        out.append(
+            {
+                "n_digits": int(n_digits),
+                "n": int(len(g)),
+                "median": _money(g["sale_value"].median()),
+                "p10": _money(g["sale_value"].quantile(0.10)),
+                "p90": _money(g["sale_value"].quantile(0.90)),
+            }
+        )
+    out.sort(key=lambda r: r["n_digits"])
+    return out
+
+
+def _kinds(sold: pd.DataFrame, digits: int | None) -> list[dict]:
+    """Mix of private / classic / motorcycle. Ignores the kind filter so the
+    pie still compares the three even when the rest of the tab is narrowed."""
+    view = sold
+    if digits:
+        view = view[view["n_digits"] == int(digits)]
+    labels = {"private": "Private", "classic": "Classic", "motorcycle": "Motorcycle"}
+    rows = []
+    for key in ("private", "classic", "motorcycle"):
+        g = view[view["plate_type"] == key]
+        if g.empty:
+            continue
+        rows.append(
+            {
+                "id": key,
+                "label": labels[key],
+                "n": int(len(g)),
+                "total": _money(g["sale_value"].sum()),
+                "median": _money(g["sale_value"].median()),
+            }
+        )
+    return rows
+
+
+def _channel(view: pd.DataFrame) -> dict:
+    if view.empty or "auction_type" not in view.columns:
+        return {
+            "electronic": {"n": 0, "median": 0},
+            "live": {"n": 0, "median": 0},
+        }
+    elec = view[_is_electronic(view["auction_type"])]
+    live = view[~_is_electronic(view["auction_type"])]
+    return {
+        "electronic": {
+            "n": int(len(elec)),
+            "median": _money(elec["sale_value"].median()) if len(elec) else 0,
+        },
+        "live": {
+            "n": int(len(live)),
+            "median": _money(live["sale_value"].median()) if len(live) else 0,
+        },
+    }
+
+
+def overview(plate_type: str = "private", digits: int | None = None) -> dict:
+    _, sold, inv = load_artifacts()
+    view = _filter(sold, plate_type, digits)
+    holdout = {}
+    path = DATA_DIR / "market.json"
+    if path.exists():
+        snap = json.loads(path.read_text(encoding="utf-8"))
+        holdout = snap.get("holdout", {})
+    unsold_n = 0
+    if plate_type in ("private", "classic", "motorcycle"):
+        iv = inv[inv["plate_type"] == plate_type]
+        if digits:
+            iv = iv[iv["n_digits"] == int(digits)]
+        if "available_for_sale" in iv.columns:
+            iv = iv[iv["available_for_sale"] == 1]
+        unsold_n = int(len(iv))
+    elif plate_type == "all":
+        iv = inv
+        if digits:
+            iv = iv[iv["n_digits"] == int(digits)]
+        if "available_for_sale" in iv.columns:
+            iv = iv[iv["available_for_sale"] == 1]
+        unsold_n = int(len(iv))
+    last = ""
+    if not view.empty:
+        last = str(view["sale_date"].max().date())
+    return {
+        "plate_type": plate_type,
+        "digits": digits,
+        "n_sales": int(len(view)),
+        "median": _money(view["sale_value"].median()) if len(view) else 0,
+        "p10": _money(view["sale_value"].quantile(0.10)) if len(view) else 0,
+        "p90": _money(view["sale_value"].quantile(0.90)) if len(view) else 0,
+        "last_sale": last,
+        "n_unsold": unsold_n,
+        "by_digits": _digit_cliff(view),
+        "patterns": _pattern_lift(view),
+        "channel": _channel(view),
+        "kinds": _kinds(sold, digits),
+        "holdout": holdout,
+    }
+
+
+def _event_row(chunk: pd.DataFrame) -> dict:
+    elec = chunk[_is_electronic(chunk["auction_type"])] if "auction_type" in chunk.columns else chunk.iloc[0:0]
+    live_n = int(len(chunk) - len(elec))
+    first = chunk["sale_date"].min()
+    return {
+        "auction_number": _safe_auction_no(chunk["auction_number"].iloc[0]),
+        "date": str(pd.Timestamp(first).date()),
+        "n": int(len(chunk)),
+        "median": _money(chunk["sale_value"].median()),
+        "max": _money(chunk["sale_value"].max()),
+        "electronic": int(len(elec)),
+        "live": live_n,
+    }
+
+
+def timeline(plate_type: str = "private") -> dict:
+    _, sold, _ = load_artifacts()
+    view = _filter(sold, plate_type, None)
+    if view.empty:
+        return {"years": []}
+    view = view.copy()
+    view["year"] = view["sale_date"].dt.year.astype(int)
+    view["month"] = view["sale_date"].dt.month.astype(int)
+    if "auction_number" in view.columns:
+        view["auction_number"] = view["auction_number"].fillna(0)
+    events: dict[int, list[dict]] = {}
+    if "auction_number" in view.columns:
+        for (year, _auc), chunk in view.groupby(["year", "auction_number"]):
+            row = _event_row(chunk)
+            first = pd.Timestamp(chunk["sale_date"].min())
+            row["month"] = int(first.month)
+            events.setdefault(int(year), []).append(row)
+    years = []
+    min_year = int(view["year"].min())
+    max_year = int(view["year"].max())
+    for year, yg in view.groupby("year"):
+        year_i = int(year)
+        lo, hi = 1, 12
+        if year_i == min_year:
+            lo = int(yg["month"].min())
+        if year_i == max_year:
+            hi = int(yg["month"].max())
+        year_events = events.get(year_i, [])
+        months = []
+        for month in range(lo, hi + 1):
+            mg = yg[yg["month"] == month]
+            auctions = [e for e in year_events if e["month"] == month]
+            auctions.sort(key=lambda a: a["date"])
+            months.append(
+                {
+                    "month": month,
+                    "label": month_abbr[month],
+                    "n_auctions": len(auctions),
+                    "n_sales": int(len(mg)),
+                    "median": _money(mg["sale_value"].median()) if len(mg) else 0,
+                    "total": _money(mg["sale_value"].sum()) if len(mg) else 0,
+                    "has_sales": bool(len(mg)),
+                    "auctions": auctions,
+                }
+            )
+        years.append(
+            {
+                "year": year_i,
+                "n_auctions": len(year_events),
+                "n_sales": int(len(yg)),
+                "median": _money(yg["sale_value"].median()),
+                "total": _money(yg["sale_value"].sum()),
+                "months": months,
+            }
+        )
+    years.sort(key=lambda y: y["year"])
+    return {"years": years}
+
+
+def auction_event(year: int, auction: int, plate_type: str = "private") -> dict:
+    _, sold, _ = load_artifacts()
+    view = _filter(sold, plate_type, None)
+    if "auction_number" in view.columns:
+        view = view.copy()
+        view["auction_number"] = view["auction_number"].fillna(0)
+    view = view[(view["sale_date"].dt.year == int(year)) & (view["auction_number"] == int(auction))]
+    if view.empty:
+        return {"n": 0, "top": []}
+    stats = _event_row(view)
+    top = view.sort_values("sale_value", ascending=False).head(5)
+    top_sales = []
+    for r in top.itertuples():
+        top_sales.append(
+            {
+                "plate_number": str(int(r.plate_number)),
+                "category_title": r.category_title,
+                "category_id": int(r.category_id),
+                "plate_type": r.plate_type,
+                "sale_value": int(r.sale_value),
+                "sale_date": str(pd.Timestamp(r.sale_date).date()),
+                "n_digits": int(r.n_digits),
+                "auction_number": _safe_auction_no(getattr(r, "auction_number", 0)),
+                "auction_type": _auction_label(getattr(r, "auction_type", "")),
+                "plate_source": _safe_str(getattr(r, "plate_source", ""), "Abu Dhabi"),
+                "color_in_file": _safe_str(getattr(r, "color_raw", "")),
+            }
+        )
+    stats["year"] = int(year)
+    stats["top"] = top_sales
+    return stats
+
+
+MAX_SERIES = 10
+
+
+def _pattern_bucket(view: pd.DataFrame) -> pd.Series:
+    disp = _display(view)
+    n = view["plate_number"].astype(int)
+    paired = _paired_4(disp)
+    is_786 = disp.eq("786") | n.eq(786)
+    out = np.full(len(view), "other", dtype=object)
+    pal = (view["is_palindrome"] == 1).to_numpy() if "is_palindrome" in view.columns else np.zeros(len(view), dtype=bool)
+    zeros = (view["trailing_zeros"] >= 3).to_numpy() if "trailing_zeros" in view.columns else np.zeros(len(view), dtype=bool)
+    same = (view["is_repdigit"] == 1).to_numpy() if "is_repdigit" in view.columns else np.zeros(len(view), dtype=bool)
+    out[pal] = "palindrome"
+    out[zeros] = "round"
+    out[np.asarray(paired)] = "paired"
+    out[same] = "repdigit"
+    out[np.asarray(is_786)] = "786"
+    return pd.Series(out, index=view.index)
+
+
+PATTERN_LABELS = {
+    "786": "786",
+    "repdigit": "All same digits",
+    "paired": "Paired 4-digit",
+    "round": "Round (3+ zeros)",
+    "palindrome": "Palindrome",
+    "other": "No special pattern",
+}
+PATTERN_ORDER = ["786", "repdigit", "paired", "round", "palindrome", "other"]
+
+
+def _group_keys(view: pd.DataFrame, group_by: str) -> tuple[pd.Series, dict[str, str], list[str]]:
+    if view.empty:
+        return pd.Series(dtype=str), {}, []
+    if group_by == "channel":
+        keys = np.where(_is_electronic(view["auction_type"]), "electronic", "live")
+        labels = {"live": "Live", "electronic": "Electronic"}
+        return pd.Series(keys, index=view.index), labels, ["live", "electronic"]
+    if group_by == "kind":
+        keys = view["plate_type"].astype(str)
+        labels = {"private": "Private", "classic": "Classic", "motorcycle": "Motorcycle"}
+        return keys, labels, ["private", "classic", "motorcycle"]
+    if group_by == "pattern":
+        keys = _pattern_bucket(view)
+        return keys, PATTERN_LABELS, PATTERN_ORDER
+    if group_by == "category":
+        private = view["plate_type"].eq("private") if "plate_type" in view.columns else True
+        cid = view["category_id"].astype(int)
+        keys = np.where(private, cid.astype(str), "na")
+        titles = {}
+        if not view.empty:
+            for r in view.drop_duplicates("category_id").itertuples():
+                cid_i = int(r.category_id)
+                title = "Golden Jubilee" if cid_i == 50 else str(r.category_title)
+                titles[str(cid_i)] = title
+        titles["na"] = "Not private"
+        order = [str(i) for i in sorted(cid.unique())]
+        if np.any(np.asarray(keys) == "na"):
+            order.append("na")
+        return pd.Series(keys, index=view.index), titles, order
+    # digits
+    keys = view["n_digits"].astype(int).astype(str)
+    labels = {str(n): f"{n} digit" if n == 1 else f"{n} digits" for n in range(1, 6)}
+    return keys, labels, [str(n) for n in range(1, 6)]
+
+
+def _collapse_keys(keys: pd.Series, view: pd.DataFrame, order: list[str], labels: dict[str, str]):
+    totals = view.groupby(keys)["sale_value"].sum().sort_values(ascending=False)
+    keep = [str(k) for k in totals.index]
+    if len(keep) <= MAX_SERIES:
+        ordered = [k for k in order if k in keep] + [k for k in keep if k not in order]
+        return keys.astype(str), labels, ordered
+    top = keep[: MAX_SERIES - 1]
+    mapped = keys.astype(str).where(keys.astype(str).isin(top), "other")
+    lab = dict(labels)
+    lab["other"] = "Other"
+    ordered = [k for k in order if k in top] + [k for k in top if k not in order] + ["other"]
+    return mapped, lab, ordered
+
+
+def _window(year: int, month: int | None, sales: pd.DataFrame, today: date) -> tuple[str, list[date]]:
+    if month:
+        last = monthrange(year, month)[1]
+        end = date(year, month, last)
+        if year == today.year and month == today.month:
+            end = today
+        days = [date(year, month, d) for d in range(1, end.day + 1)]
+        return "day", days
+    if sales.empty:
+        lo, hi = 1, 12
+    else:
+        lo = int(sales["sale_date"].dt.month.min())
+        if year < today.year:
+            hi = 12
+        elif year == today.year:
+            hi = today.month
+        else:
+            hi = int(sales["sale_date"].dt.month.max())
+        if hi < lo:
+            hi = lo
+    months = [date(year, m, 1) for m in range(lo, hi + 1)]
+    return "month", months
+
+
+def _all_months(sales: pd.DataFrame) -> list[date]:
+    """Every month from the first sale to the last, across all years."""
+    if sales.empty:
+        return []
+    lo = pd.Timestamp(sales["sale_date"].min())
+    hi = pd.Timestamp(sales["sale_date"].max())
+    out = []
+    y, m = int(lo.year), int(lo.month)
+    while (y, m) <= (int(hi.year), int(hi.month)):
+        out.append(date(y, m, 1))
+        m += 1
+        if m > 12:
+            m = 1
+            y += 1
+    return out
+
+
+def series(
+    plate_type: str = "private",
+    digits: int | None = None,
+    year: int | str | None = None,
+    month: int | None = None,
+    group_by: str = "digits",
+) -> dict:
+    _, sold, _ = load_artifacts()
+    full = _filter(sold, plate_type, digits)
+    today = date.today()
+    every_year = year in (None, "", "all")
+
+    if every_year:
+        year_i = None
+        span = "all"
+        grain = "month"
+        stamps = _all_months(full)
+        slice_view = full
+    else:
+        year_i = int(year)
+        base = full[full["sale_date"].dt.year == year_i] if not full.empty else full
+        grain, stamps = _window(year_i, month, base, today)
+        span = "month" if month else "year"
+        slice_view = base
+        if month and not base.empty:
+            slice_view = base[base["sale_date"].dt.month == int(month)]
+
+    last_sale = str(slice_view["sale_date"].max().date()) if not slice_view.empty else ""
+    keys, labels, order = _group_keys(slice_view, group_by)
+    if not slice_view.empty:
+        keys, labels, order = _collapse_keys(keys, slice_view, order, labels)
+        work = slice_view.copy()
+        work["_g"] = keys
+    else:
+        work = slice_view
+        order = []
+
+    points = []
+    for stamp in stamps:
+        if grain == "month":
+            if work.empty:
+                chunk = work
+            elif every_year:
+                chunk = work[
+                    (work["sale_date"].dt.year == stamp.year)
+                    & (work["sale_date"].dt.month == stamp.month)
+                ]
+            else:
+                chunk = work[work["sale_date"].dt.month == stamp.month]
+            label = month_abbr[stamp.month]
+            t = f"{stamp.year}-{stamp.month:02d}"
+        else:
+            chunk = work if work.empty else work[work["sale_date"].dt.date == stamp]
+            label = f"{month_abbr[stamp.month]} {stamp.day}"
+            t = stamp.isoformat()
+        inc_v = {k: 0 for k in order}
+        inc_n = {k: 0 for k in order}
+        if not chunk.empty and order:
+            sums = chunk.groupby("_g")["sale_value"].sum()
+            counts = chunk.groupby("_g").size()
+            for k, v in sums.items():
+                sk = str(k)
+                if sk in inc_v:
+                    inc_v[sk] = _money(v)
+                    inc_n[sk] = int(counts.get(k, 0))
+        points.append(
+            {
+                "t": t,
+                "label": label,
+                "year": stamp.year,
+                "month": stamp.month,
+                "day": None if grain == "month" else stamp.day,
+                "inc_value": inc_v,
+                "inc_n": inc_n,
+            }
+        )
+
+    key_rows = []
+    for k in order:
+        hit = work[work["_g"] == k] if not work.empty else work
+        key_rows.append(
+            {
+                "id": k,
+                "label": labels.get(k, k),
+                "n": int(len(hit)),
+                "total": _money(hit["sale_value"].sum()) if len(hit) else 0,
+            }
+        )
+    return {
+        "plate_type": plate_type,
+        "digits": digits,
+        "year": year_i,
+        "month": int(month) if month else None,
+        "grain": grain,
+        "span": span,
+        "group_by": group_by,
+        "last_sale": last_sale,
+        "keys": key_rows,
+        "points": points,
+    }
+
+
+def _pattern_mask(view: pd.DataFrame, pattern: str) -> pd.Series:
+    disp = _display(view)
+    if pattern == "repdigit":
+        return view["is_repdigit"] == 1 if "is_repdigit" in view.columns else pd.Series(False, index=view.index)
+    if pattern == "palindrome":
+        pal = view["is_palindrome"] == 1 if "is_palindrome" in view.columns else False
+        same = view["is_repdigit"] == 1 if "is_repdigit" in view.columns else False
+        return pal & ~same
+    if pattern == "round":
+        return view["trailing_zeros"] >= 3 if "trailing_zeros" in view.columns else pd.Series(False, index=view.index)
+    if pattern == "paired":
+        return _paired_4(disp)
+    return pd.Series(True, index=view.index)
+
+
+def filter_sales(
+    view: pd.DataFrame,
+    channel: str | None = None,
+    pattern: str | None = None,
+) -> pd.DataFrame:
+    """Narrow sold rows to a live/electronic channel or a named pattern."""
+    if view is None or view.empty:
+        return view
+    out = view
+    if channel in ("live", "electronic") and "auction_type" in out.columns:
+        elec = _is_electronic(out["auction_type"])
+        out = out[elec] if channel == "electronic" else out[~elec]
+    if pattern in ("repdigit", "palindrome", "round", "paired"):
+        out = out[_pattern_mask(out, pattern)]
+    return out

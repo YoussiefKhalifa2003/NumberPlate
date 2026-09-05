@@ -423,7 +423,7 @@ function createPlanner(cfg) {
     syncWizard();
   }
 
-  function setLots(n, fromSplit) {
+  function setLots(n, fromSplit, commit) {
     const node = el("lots");
     if (!node) return;
     let v = Number(n);
@@ -433,6 +433,7 @@ function createPlanner(cfg) {
     node.value = String(v);
     const range = el("lotsRange");
     if (range) range.value = String(Math.min(MAX_LOTS, Math.max(MIN_LOTS, v)));
+    if (commit !== false) lotsCommitted = true;
   }
 
   function setLotsLocked(on) {
@@ -1564,7 +1565,7 @@ function createPlanner(cfg) {
     bound = true;
     paintKindFaces();
     bindDatePicker();
-    setLots(Number(el("lots").value) || MIN_LOTS);
+    setLots(Number(el("lots").value) || MIN_LOTS, false, false);
     bindTarget();
     bindLots();
     ["private", "classic", "motorcycle"].forEach((k) => {
@@ -1669,7 +1670,7 @@ function createPlanner(cfg) {
     if (!bound) return;
     paintDateFace();
     setKind(el("type").value);
-    setLots(Number(el("lots").value) || MIN_LOTS);
+    setLots(Number(el("lots").value) || MIN_LOTS, false, false);
     if (lastPayload) {
       setKindMix(lastPayload.kind_mix);
       setPrefer(lastPayload.prefer_patterns);
@@ -1684,6 +1685,7 @@ function createPlanner(cfg) {
   }
 
   const ALLOWED_PATS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "any"];
+  let lotsCommitted = false;
 
   function lotsLocked() {
     const node = el("lots");
@@ -1719,7 +1721,18 @@ function createPlanner(cfg) {
   }
 
   function firstIncompleteStep() {
-    if (!kindReady() || !lotsReady()) return 1;
+    if (!kindReady()) return 1;
+    if (!lotsCommitted || !lotsReady()) return 1;
+    if (el("type").value === "all") {
+      const mix = currentKindMix();
+      const keys = ["private", "classic", "motorcycle"];
+      const ok =
+        mix &&
+        keys.every((k) => Number.isInteger(mix[k]) && mix[k] >= 0) &&
+        keys.reduce((s, k) => s + mix[k], 0) >= MIN_LOTS &&
+        keys.reduce((s, k) => s + mix[k], 0) <= MAX_LOTS;
+      if (!ok) return 1;
+    }
     if (!patternReady()) return 2;
     if (!dateReady() || !targetReady()) return 3;
     if (!built) return 3;
@@ -1751,6 +1764,7 @@ function createPlanner(cfg) {
       kind_mix: currentKindMix(),
       n_lots: Number.isInteger(lots) ? lots : null,
       lots_locked: lotsLocked(),
+      lots_committed: lotsCommitted,
       prefer,
       target_aed: Number.isInteger(target) ? target : null,
       auction_date: dt ? dt.iso : null,

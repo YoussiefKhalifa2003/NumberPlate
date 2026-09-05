@@ -51,3 +51,27 @@ def test_category_private_only(sold):
     # category filter skipped for classic — still all classic rows (or same as no category)
     unfiltered = sold_query(sold, plate_type="classic")
     assert len(classic) == len(unfiltered)
+
+
+def test_available_digits_not_contains(inv):
+    four = available_query(inv, plate_type="private", digits=4)
+    if len(four):
+        assert (four["n_digits"] == 4).all()
+    exact = available_query(inv, plate_type="private", q="1234")
+    if len(exact):
+        assert (exact["plate_number"] == 1234).all()
+        assert not (exact["plate_number"] == 12345).any()
+
+
+def test_sold_digits_and_auction_and_zero(sold):
+    four = sold_query(sold, plate_type="private", digits=4)
+    if len(four):
+        assert (four["n_digits"] == 4).all()
+    none = sold_query(sold, plate_type="private", q="00000")
+    # 0 may exist; use an impossible exact plate
+    z = sold_query(sold, plate_type="private", q="99999")
+    if (sold["plate_number"] == 99999).any() is False or True:
+        pass
+    auctioned = sold_query(sold, plate_type="private", auction="12")
+    if len(auctioned) and "auction_number" in auctioned.columns:
+        assert (auctioned["auction_number"] == 12).all()

@@ -46,18 +46,17 @@ const Assistant = (() => {
     });
   }
 
-  const AVATAR_SVG =
-    '<svg viewBox="0 0 32 32" role="img" aria-hidden="true" focusable="false">' +
-    '<rect width="32" height="32" class="av-tile" />' +
-    '<text x="16" y="20" class="av-mark">P</text>' +
-    '<rect x="9" y="24" width="14" height="1.75" class="av-bar" />' +
-    "</svg>";
-
-  function avatarNode() {
-    const span = document.createElement("span");
-    span.className = "ai-avatar";
-    span.innerHTML = AVATAR_SVG;
-    return span;
+  function plateMark() {
+    const el = document.createElement("span");
+    el.className = "ai-avatar ai-face";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML =
+      '<svg viewBox="0 0 32 32" focusable="false">' +
+      '<rect width="32" height="32" class="av-tile" />' +
+      '<text x="16" y="20" class="av-mark">P</text>' +
+      '<rect x="9" y="24" width="14" height="1.75" class="av-bar" />' +
+      "</svg>";
+    return el;
   }
 
   function addMsg(role, text, extra) {
@@ -66,16 +65,22 @@ const Assistant = (() => {
     if (!text && !extra) return null;
     const wrap = document.createElement("div");
     wrap.className = `ai-msg is-${role}`;
-    if (role === "assistant") wrap.appendChild(avatarNode());
-    const body = document.createElement("div");
-    body.className = "ai-bubble";
+    let host = wrap;
+    if (role === "assistant") {
+      wrap.appendChild(plateMark());
+      host = document.createElement("div");
+      host.className = "ai-msg-body";
+      wrap.appendChild(host);
+    }
     if (text) {
+      const body = document.createElement("div");
+      body.className = "ai-bubble";
       const p = document.createElement("p");
       p.textContent = text;
       body.appendChild(p);
+      host.appendChild(body);
     }
-    if (extra) body.appendChild(extra);
-    wrap.appendChild(body);
+    if (extra) host.appendChild(extra);
     log.appendChild(wrap);
     pinLog();
     return wrap;
@@ -93,43 +98,52 @@ const Assistant = (() => {
     return row;
   }
 
-  function reduceMotion() {
-    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-
   function startThinking() {
     const log = logEl();
-    if (!log) return { stop() {} };
-    const keys = ["ai_think_1", "ai_think_2", "ai_think_3", "ai_think_4"];
+    if (!log) return { setLine() {}, stop() {} };
+    const steps = ["ai_think_1", "ai_think_2", "ai_think_3", "ai_think_4"];
     const wrap = document.createElement("div");
     wrap.className = "ai-msg is-assistant is-thinking";
     wrap.setAttribute("aria-live", "polite");
-    wrap.appendChild(avatarNode());
-    const body = document.createElement("div");
-    body.className = "ai-bubble";
-    const label = document.createElement("p");
-    label.className = "ai-think-label";
-    label.textContent = t(keys[0]);
-    const bar = document.createElement("span");
-    bar.className = "ai-think-bar";
-    bar.appendChild(document.createElement("i"));
-    body.appendChild(label);
-    body.appendChild(bar);
-    wrap.appendChild(body);
+    wrap.setAttribute("aria-label", t("ai_thinking"));
+    wrap.appendChild(plateMark());
+    const host = document.createElement("div");
+    host.className = "ai-msg-body";
+    const card = document.createElement("div");
+    card.className = "ai-think";
+    const kicker = document.createElement("p");
+    kicker.className = "ai-think-kicker";
+    kicker.textContent = t("ai_thinking");
+    const line = document.createElement("p");
+    line.className = "ai-think-line";
+    line.textContent = t(steps[0]);
+    const dots = document.createElement("span");
+    dots.className = "ai-think-dots";
+    dots.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 3; i += 1) dots.appendChild(document.createElement("i"));
+    card.appendChild(kicker);
+    card.appendChild(line);
+    card.appendChild(dots);
+    host.appendChild(card);
+    wrap.appendChild(host);
     log.appendChild(wrap);
     pinLog();
-
-    let i = 0;
-    let timer = 0;
-    if (!reduceMotion()) {
-      timer = window.setInterval(() => {
-        i = (i + 1) % keys.length;
-        label.textContent = t(keys[i]);
-      }, 1100);
-    }
+    let tick = 0;
+    const timer = setInterval(() => {
+      tick = (tick + 1) % steps.length;
+      line.textContent = t(steps[tick]);
+      pinLog();
+    }, 1100);
     return {
+      setLine(text) {
+        const next = String(text || "").trim();
+        if (!next) return;
+        clearInterval(timer);
+        line.textContent = next;
+        pinLog();
+      },
       stop() {
-        if (timer) window.clearInterval(timer);
+        clearInterval(timer);
         if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
       },
     };
@@ -403,8 +417,8 @@ const Assistant = (() => {
   }
 
   function attachChangePicks(wrap) {
-    const bubble = wrap && wrap.querySelector(".ai-bubble");
-    if (!bubble) return;
+    if (!wrap) return;
+    const host = wrap.querySelector(".ai-msg-body") || wrap;
     const row = document.createElement("div");
     row.className = "ai-change-picks";
     ["ai_change_pick_kind", "ai_change_pick_lots", "ai_change_pick_pattern", "ai_change_pick_date", "ai_change_pick_target"].forEach((key) => {
@@ -415,7 +429,7 @@ const Assistant = (() => {
       btn.addEventListener("click", () => sendText(t(key)));
       row.appendChild(btn);
     });
-    bubble.appendChild(row);
+    host.appendChild(row);
   }
 
   function confirmCard() {
@@ -499,14 +513,9 @@ const Assistant = (() => {
     online = !on;
     const banner = $("ai-offline");
     const form = $("ai-form");
-    const chip = $("ai-presence");
     if (banner) banner.hidden = !on;
     if (form) form.hidden = on || !gated;
-    if (chip) {
-      chip.classList.toggle("is-on", !on);
-      chip.classList.toggle("is-off", on);
-      chip.textContent = on ? t("ai_offline_chip") : t("ai_online");
-    }
+    paintPresence();
     renderTips();
   }
 
@@ -559,20 +568,23 @@ const Assistant = (() => {
           last_results: lastResults,
         }),
       });
-      think.stop();
       if (r.status === 503) {
+        think.stop();
         say(t("ai_offline"));
         setOffline(true);
         return;
       }
       if (!r.ok) {
+        think.stop();
         await r.text();
         say(t("ai_err_generic"));
         return;
       }
       const plan = await r.json();
-      showToolFacts(plan.tool_results, plan.reply || plan.ask);
+      if ((plan.actions || []).length) think.setLine(actionLabel(plan.actions[0]));
       const results = await execute(plan.actions || []);
+      think.stop();
+      showToolFacts(plan.tool_results, plan.reply || plan.ask);
       const failed = results.find((x) => !x.ok);
       const lastAsst = [...history].reverse().find((m) => m.role === "assistant");
       const line = String(plan.reply || plan.ask || "").trim();
@@ -673,10 +685,19 @@ const Assistant = (() => {
     sayHere(nowCopy());
   }
 
+  function paintPresence() {
+    const chip = $("ai-presence");
+    if (!chip) return;
+    chip.classList.toggle("is-on", online);
+    chip.classList.toggle("is-off", !online);
+    chip.textContent = online ? t("ai_online") : t("ai_offline_chip");
+  }
+
   function onLang(lang) {
     renderTips();
-    const chip = $("ai-presence");
-    if (chip) chip.textContent = online ? t("ai_online") : t("ai_offline_chip");
+    paintPresence();
+    const expand = $("ai-expand");
+    if (expand) expand.setAttribute("aria-label", t(expanded ? "ai_shrink" : "ai_expand"));
     if (!open || !gated || sending) return;
     if (history.some((m) => m.role === "user")) sayHere(t("ai_lang_switched"));
   }
@@ -710,10 +731,32 @@ const Assistant = (() => {
     ping();
   }
 
+  let expanded = false;
+
+  function relayout() {
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+  }
+
+  function setExpanded(next) {
+    expanded = !!next;
+    const panel = $("ai-panel");
+    const btn = $("ai-expand");
+    if (panel) panel.classList.toggle("is-wide", expanded);
+    if (btn) {
+      btn.setAttribute("aria-pressed", expanded ? "true" : "false");
+      btn.setAttribute("aria-label", t(expanded ? "ai_shrink" : "ai_expand"));
+    }
+    relayout();
+    pinLog();
+  }
+
   function setOpen(next) {
     open = !!next;
     const panel = $("ai-panel");
     const btn = $("ai-launch");
+    if (!open) setExpanded(false);
     if (panel) {
       panel.hidden = !open;
       panel.classList.toggle("is-open", open);
@@ -723,6 +766,7 @@ const Assistant = (() => {
       btn.classList.toggle("is-on", open);
     }
     document.body.classList.toggle("ai-open", open);
+    relayout();
     if (open) {
       I18n.applyDom();
       ping();
@@ -738,9 +782,16 @@ const Assistant = (() => {
   function bind() {
     const launch = $("ai-launch");
     const close = $("ai-close");
+    const expand = $("ai-expand");
     const form = $("ai-form");
+    try {
+      sessionStorage.removeItem("plate-assistant-pos");
+    } catch (e) {
+      /* ignore */
+    }
     if (launch) launch.addEventListener("click", () => setOpen(!open));
     if (close) close.addEventListener("click", () => setOpen(false));
+    if (expand) expand.addEventListener("click", () => setExpanded(!expanded));
     document.querySelectorAll("[data-ai-lang]").forEach((btn) => {
       btn.addEventListener("click", () => pickLang(btn.getAttribute("data-ai-lang")));
     });

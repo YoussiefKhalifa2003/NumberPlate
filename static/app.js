@@ -1677,6 +1677,13 @@ async function boot() {
   window.addEventListener("resize", () => {
     clearTimeout(fitTimer);
     fitTimer = setTimeout(() => {
+      if ($("panel-market") && $("panel-market").classList.contains("is-on")) {
+        if (marketUi.ov) {
+          renderOverview(marketUi.ov);
+          renderTimeline();
+        }
+        if (marketUi.series) renderUsage();
+      }
       if ($("panel-book").classList.contains("is-on")) {
         if (syncLimit(state)) loadLedger();
         else applyRowFit(state);

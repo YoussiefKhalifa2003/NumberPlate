@@ -6,6 +6,7 @@ from src.assistant.normalize import (
     parse_date,
     parse_digits,
     parse_kind,
+    parse_market_metric,
     parse_kind_mix,
     parse_lots,
     parse_mix_count,
@@ -15,6 +16,7 @@ from src.assistant.normalize import (
     parse_patterns,
     is_keep,
     is_no,
+    is_smalltalk,
     wants_contains,
     wants_reset,
 )
@@ -119,6 +121,36 @@ def test_digits_not_confused_with_plate():
     assert ent["digits"] == 4
     assert ent["q"] is None
     assert ent["intent"] == "search_unsold"
+
+
+def test_digits_as_phrasing():
+    assert parse_digits("in market put the digits as 4") == 4
+    assert parse_digits("set digits to 4") == 4
+    assert parse_digits("make the digits 4") == 4
+    assert parse_digits("الخانات 4") == 4
+    ent = extract_entities("in market put the digits as 4", {"tab": "market"})
+    assert ent["digits"] == 4
+    assert ent["q"] is None
+    assert ent["intent"] == "market_filter"
+
+
+def test_show_sales_is_market_count():
+    assert parse_market_metric("show sales") == "n"
+    assert parse_market_metric("show the number of sales instead of money") == "n"
+    assert parse_market_metric("past sales in 2025") is None
+    ent = extract_entities("show sales", {"tab": "market"})
+    assert ent["metric"] == "n"
+    assert ent["intent"] == "market_filter"
+
+
+def test_smalltalk_is_whole_utterance():
+    assert is_smalltalk("thank you")
+    assert is_smalltalk("thanks")
+    assert is_smalltalk("شكرا")
+    assert is_smalltalk("hello")
+    assert not is_smalltalk("thanks, show me 2025")
+    assert not is_smalltalk("in market put the digits as 4")
+    assert extract_entities("thank you", {"tab": "market"})["smalltalk"] is True
 
 
 def test_auction_number():

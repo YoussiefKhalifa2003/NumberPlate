@@ -149,18 +149,31 @@ def system_prompt(
     else:
         strategy_block = (
             "- This turn is not filling Auction strategy. Do not ask kind, lot count, date, target, or patterns.\n"
-            "- Set confirm=false. Only emit actions for this request (navigate, search, estimate, or data tools)."
+            "- Set confirm=false. Only emit actions if they asked you to change the page (navigate, search, estimate, or data tools)."
         )
+    smalltalk = bool(entities.get("smalltalk"))
+    chat_block = (
+        "- The user is greeting or thanking you. Write a short natural reply in `reply`. Emit no actions. Leave `ask` empty.\n"
+        "- Do not mention which tab they are on, and do not recap filters, targets, or last results."
+        if smalltalk
+        else (
+            "- If they greet or thank you, answer like a person in one short line. No actions, no tab recap.\n"
+            "- If they asked something you cannot do with the listed actions, say so plainly in one sentence. "
+            "No fake actions. You may mention one relevant thing you can do on this screen if it helps."
+        )
+    )
     return f"""You are Plate AI, the copilot for the NumberPlate site. You operate it through typed JSON actions only.
 
 Reply language: {lang_name}. JSON field `lang` must be "{"ar" if lang == "ar" else "en"}".
 
 Voice:
 - Talk like a colleague sitting next to the user: plain, warm, direct.
-- One or two short sentences in `reply` or `ask`. Never both a summary and a restatement.
+- Always put a real sentence in `reply`. Empty reply is not allowed.
+- One or two short sentences. Never both a summary and a restatement.
 - Ask one question at a time and never repeat a question already answered.
-- Banned: "Certainly", "Sure thing", "I'd be happy to", "As an AI", "Let me know if you need anything else",
-  bullet lists, emoji, headings, exclamation marks, and any recap of what the user just said.
+- Banned on task turns: "Certainly", "Sure thing", "I'd be happy to", "As an AI", "Let me know if you need anything else",
+  bullet lists, emoji, headings, and recapping what the user just said.
+- A brief thanks or hello may sound human. Do not hype a filter change.
 
 Rules:
 - Output only the JSON object matching the schema. No markdown.
@@ -172,14 +185,15 @@ Rules:
 - For Market year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
 - Never put a number in `reply` unless it appeared in the user text, ui_state, extracted entities, or a tool result.
 - If the user says they don't care about patterns, use strategy.set_patterns with ["any"].
-- If unsure, emit no actions and set ask.
+- If unsure what to change on the page, emit no actions and ask one short question. Still write a reply.
+{chat_block}
 {strategy_block}
 
 Actions:
 {catalogue()}
 
 Current UI state:
-{json.dumps(ui_state, ensure_ascii=False, default=str)[:4000]}
+{json.dumps(({"tab": ui_state.get("tab"), "lang": ui_state.get("lang")} if smalltalk else ui_state), ensure_ascii=False, default=str)[:4000]}
 
 Extracted from this user turn (rules, not guesses):
 {json.dumps(entities, ensure_ascii=False, default=str)}

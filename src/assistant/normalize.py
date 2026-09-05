@@ -572,7 +572,16 @@ def parse_digits(text: str) -> int | None:
     m = re.search(r"\b([1-5])\s*-?\s*digits?\b", fold)
     if m:
         return int(m.group(1))
-    m = re.search(r"\b([1-5])\s*(?:أرقام|ارقام|رقم)\b", fold)
+    m = re.search(r"\bdigits?\s*(?:as|to|at|of|=|:|is|are)?\s*([1-5])\b", fold)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b(?:digit\s*length|length)\s*(?:as|to|of|=|:)?\s*([1-5])\b", fold)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b([1-5])\s*(?:أرقام|ارقام|رقم|خانات|خانه|خانة)\b", fold)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(?:خانات|خانه|خانة|الارقام|الأرقام)\s*(?:ك|الي|إلى|=|:)?\s*([1-5])", fold)
     if m:
         return int(m.group(1))
     words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
@@ -677,6 +686,55 @@ def is_change(text: str) -> bool:
     return any(_fold(p) in fold for p in CHANGE_PHRASES)
 
 
+_SMALLTALK = (
+    "hi",
+    "hello",
+    "hey",
+    "yo",
+    "thanks",
+    "thank you",
+    "thank you so much",
+    "thanks a lot",
+    "thanks so much",
+    "thank you very much",
+    "thanks very much",
+    "thx",
+    "ty",
+    "cheers",
+    "ok thanks",
+    "okay thanks",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "morning",
+    "مرحبا",
+    "اهلا",
+    "اهلا وسهلا",
+    "السلام عليكم",
+    "سلام",
+    "شكرا",
+    "شكرا لك",
+    "شكرا لكم",
+    "مشكور",
+    "تسلم",
+    "يعطيك العافيه",
+    "يعطيك العافية",
+)
+
+
+def is_smalltalk(text: str) -> bool:
+    """Whole-utterance thanks / hello. A thanks plus a command is not small talk."""
+    fold = _fold(text)
+    token = re.sub(r"[!?.،,ًٌٍّ]+$", "", fold).strip()
+    if token in {_fold(p) for p in _SMALLTALK}:
+        return True
+    if re.fullmatch(r"(thanks|thank you)( (a lot|so much|very much|for (that|this|your help)))?", token):
+        return True
+    if re.fullmatch(r"شكرا( لك| لكم| جزيل[ااه])?", token):
+        return True
+    return False
+
+
 def parse_section(text: str) -> str | None:
     """Which confirm-card field the user wants to edit."""
     fold = _fold(text)
@@ -755,6 +813,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         or parse_market_metric(text)
         # A pattern name is a filter only where there is a pattern filter on screen.
         or (tab in ("market", "book") and parse_sold_pattern(text))
+        or (tab in ("market", "book", "available") and parse_digits(text) is not None)
     )
     if countish and unsoldish:
         return "count_unsold"
@@ -896,9 +955,33 @@ def parse_market_group(text: str) -> str | None:
 
 def parse_market_metric(text: str) -> str | None:
     fold = _fold(text)
-    if any(p in fold for p in ("how many sales", "number of sales", "count", "عدد المبيعات", "عدد البيوع")):
+    past = any(p in fold for p in ("past sales", "past sale", "البيوع السابقه", "المبيعات السابقه"))
+    if any(
+        p in fold
+        for p in (
+            "how many sales",
+            "number of sales",
+            "count of sales",
+            "sales count",
+            "as count",
+            "as counts",
+            "عدد المبيعات",
+            "عدد البيوع",
+        )
+    ):
         return "n"
-    if any(p in fold for p in ("money", "aed", "dirham", "revenue", "value", "المال", "الدراهم", "القيمة")):
+    # Bare "count" still flips Market to the sales tally.
+    if not past and re.search(r"\bcount\b", fold):
+        return "n"
+    if (
+        not past
+        and re.search(r"\bshow(?:\s+me)?\s+(?:the\s+)?sales\b", fold)
+        and not any(p in fold for p in ("money", "aed", "dirham", "revenue"))
+    ):
+        return "n"
+    if any(p in fold for p in ("instead of money", "not money", "not the money", "بدل المال")):
+        return "n"
+    if any(p in fold for p in ("money", "aed", "dirham", "revenue", "value", "المال", "الدراهم", "القيمة", "القيمه")):
         return "aed"
     return None
 
@@ -1117,6 +1200,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "change": is_change(raw),
         "section": parse_section(raw),
         "proceed": is_proceed(raw),
+        "smalltalk": is_smalltalk(raw),
         "normalized_text": ascii_digits(raw),
     }
     return out

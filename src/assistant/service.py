@@ -42,6 +42,8 @@ _STRAT_RANK = {
 
 def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool:
     """True only when this turn is actually filling Auction strategy."""
+    if entities.get("smalltalk"):
+        return False
     if entities.get("intent") in LOOKUP_INTENTS:
         return False
     if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
@@ -60,6 +62,8 @@ def rules_cover_turn(
     strategy_flow: bool,
 ) -> bool:
     """Skip the GPU when extractors already produced the actions."""
+    if entities.get("smalltalk"):
+        return False
     if entities.get("intent") in LOOKUP_INTENTS and rule_actions:
         return True
     if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
@@ -431,9 +435,22 @@ def _kind_only_on_data_tab(entities: dict[str, Any], tab_now: str, text: str) ->
     return any(p in fold for p in _REFINE_CUES)
 
 
-def _fallback_plan(lang: str, missing: list[str], entities: dict[str, Any]) -> PlanOut:
+def _fallback_plan(
+    lang: str,
+    missing: list[str],
+    entities: dict[str, Any],
+    *,
+    tab: str = "",
+    strategy_flow: bool = False,
+) -> PlanOut:
     if entities.get("contains"):
         return PlanOut(reply=ask_text(lang, "exact_only"), ask=ask_text(lang, "exact_only"), confirm=False, lang=lang)
+    if entities.get("smalltalk"):
+        q = ask_text(lang, "offline_ask")
+        return PlanOut(reply=q, ask=None, confirm=False, lang=lang)
+    if not strategy_flow:
+        q = hint_text(lang, tab) if tab else ask_text(lang, "offline_ask")
+        return PlanOut(reply=q, ask=None, confirm=False, lang=lang)
     key = missing[0] if missing else "offline_ask"
     q = ask_text(lang, key)
     return PlanOut(reply=q, ask=q, confirm=False, lang=lang)
@@ -441,6 +458,8 @@ def _fallback_plan(lang: str, missing: list[str], entities: dict[str, Any]) -> P
 
 def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> list[dict[str, Any]]:
     """Safe rule-based actions from extractors. LLM may add more; these are never guesses."""
+    if entities.get("smalltalk"):
+        return []
     actions: list[dict[str, Any]] = []
     intent = entities.get("intent")
     lookup = intent in ("count_unsold", "count_sold", "search_unsold", "search_sold", "estimate")
@@ -537,8 +556,11 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if len(a) > 1:
             actions.append(a)
             return actions
-        # Nothing to change: this was only a request to look at Market.
-        actions.append({"name": "navigate", "tab": "market"})
+        # Named Market, or we are elsewhere: open the tab. Already there with
+        # nothing extracted: leave it for the model instead of a no-op navigate.
+        here = str(ui_state.get("tab") or "")
+        if entities.get("tab") == "market" or here != "market":
+            actions.append({"name": "navigate", "tab": "market"})
         return actions
 
     if intent == "count_unsold":
@@ -824,7 +846,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             role = m.get("role")
             if role in ("user", "assistant") and m.get("content"):
                 messages.append({"role": role, "content": str(m.get("content"))})
-        if req.last_results:
+        if req.last_results and not entities.get("smalltalk"):
             messages.append({"role": "user", "content": "Last action results (facts): " + str(req.last_results)[:2000]})
 
         parse_error = None
@@ -848,7 +870,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
                 }
             )
         if raw_plan is None:
-            plan = _fallback_plan(lang, missing, entities)
+            plan = _fallback_plan(lang, missing, entities, tab=tab_now, strategy_flow=strategy_flow)
             plan.actions = [action_from_dict(a) for a in rule_actions] if rule_actions else []
             return _finalize(plan, lang, ui_state, entities, user_text, [], missing, strategy_flow)
 
@@ -856,10 +878,23 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     merged = prune_strategy_actions(merge_actions(rule_actions, model_actions), ui_state)
     if entities.get("kind") is None:
         merged = [a for a in merged if a.get("name") != "strategy.set_kind"]
-    if not strategy_flow:
+    if entities.get("smalltalk"):
+        merged = []
+    elif not strategy_flow:
         keep = {a.get("name") for a in rule_actions} | {"set_language"} | set(SERVER_NAMES)
         if entities.get("tab") or any(a.get("name") == "navigate" for a in rule_actions):
             keep.add("navigate")  # only move the user when they named a screen
+        if not entities.get("smalltalk"):
+            dest = entities.get("tab") or tab_now
+            intent_now = entities.get("intent")
+            if dest == "market" or intent_now == "market_filter":
+                keep.add("market.filter")
+            if dest == "book" or intent_now == "search_sold":
+                keep.add("sold.search")
+            if dest == "available" or intent_now in ("search_unsold", "count_unsold"):
+                keep.add("unsold.search")
+            if dest == "value" or intent_now == "estimate":
+                keep.add("estimate.value")
         merged = [a for a in merged if a.get("name") in keep]
 
     tool_results: list[dict[str, Any]] = []
@@ -1047,11 +1082,22 @@ def _finalize(
         key = missing[0] if (strategy_flow and missing) else "offline_ask"
         plan.reply = ask_text(lang, key)
         plan.ask = plan.ask or plan.reply
+    raw_reply = str(plan.reply or "").strip()
     plan.reply = _human(plan.reply)
+    if not plan.reply and raw_reply:
+        plan.reply = raw_reply
     if plan.ask:
         plan.ask = _human(plan.ask)
+    if entities.get("smalltalk"):
+        plan.ask = None
+        plan.confirm = False
+        if plan.reply in wizard_asks(lang):
+            plan.reply = raw_reply if raw_reply not in wizard_asks(lang) else ""
     if not plan.reply:
-        plan.reply = plan.ask or _ack(lang, plan.actions, str(ui_state.get("tab") or ""))
+        if entities.get("smalltalk"):
+            plan.reply = raw_reply
+        else:
+            plan.reply = plan.ask or _ack(lang, plan.actions, str(ui_state.get("tab") or ""))
     plan.lang = lang  # type: ignore[assignment]
     return plan
 
@@ -1105,8 +1151,12 @@ def _human(text: str) -> str:
             continue
         kept.append(p.strip())
     out = " ".join(kept) if kept else ""
+    leftover = out
     for opener in _OPENERS:
-        out = re.sub(rf"^{opener}[!,.\s]+", "", out, flags=re.IGNORECASE)
+        leftover = re.sub(rf"^{opener}[!,.\s]+", "", leftover, flags=re.IGNORECASE)
+    leftover = leftover.strip()
+    if leftover:
+        out = leftover
     out = out.replace("!", ".").strip()
     return out[:1].upper() + out[1:] if out and out[0].isascii() else out
 

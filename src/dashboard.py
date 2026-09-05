@@ -284,6 +284,12 @@ def _top_sales(view: pd.DataFrame, n: int = 8) -> list[dict]:
     return rows
 
 
+def _in_year(view: pd.DataFrame, year_i: int | None) -> pd.DataFrame:
+    if year_i is None or view is None or view.empty:
+        return view
+    return view[view["sale_date"].dt.year == int(year_i)]
+
+
 def _year_bars(view: pd.DataFrame) -> list[dict]:
     if view.empty:
         return []
@@ -301,16 +307,30 @@ def _year_bars(view: pd.DataFrame) -> list[dict]:
     return rows
 
 
-def overview(plate_type: str = "private", digits: int | None = None, year: int | str | None = None) -> dict:
+def overview(
+    plate_type: str = "private",
+    digits: int | None = None,
+    year: int | str | None = None,
+    channel: str | None = None,
+    pattern: str | None = None,
+) -> dict:
     _, sold, inv = load_artifacts()
     base = _filter(sold, plate_type, digits)
     year_i = None
     if year not in (None, "", "all"):
         year_i = int(year)
-    view = base if year_i is None else base[base["sale_date"].dt.year == year_i]
+    view = _in_year(base, year_i)
     yoy_src = base
     if year_i:
         yoy_src = base[base["sale_date"].dt.year.isin([year_i, year_i - 1])]
+    scoped = view
+    view = filter_sales(view, channel, pattern)
+    yoy_src = filter_sales(yoy_src, channel, pattern)
+    # Channel / pattern / digit / kind charts keep all rows so a click can toggle.
+    channel_src = filter_sales(scoped, None, pattern)
+    pattern_src = filter_sales(scoped, channel, None)
+    digit_src = filter_sales(_in_year(_filter(sold, plate_type, None), year_i), channel, pattern)
+    kinds_src = filter_sales(_in_year(_filter(sold, "all", digits), year_i), channel, pattern)
     holdout = {}
     path = DATA_DIR / "market.json"
     if path.exists():
@@ -350,10 +370,10 @@ def overview(plate_type: str = "private", digits: int | None = None, year: int |
         "record": _record(view),
         "top": _top_sales(view),
         "yoy": _yoy(yoy_src),
-        "by_digits": _digit_cliff(view),
-        "patterns": _pattern_lift(view),
-        "channel": _channel(view),
-        "kinds": _kinds(sold, digits),
+        "by_digits": _digit_cliff(digit_src),
+        "patterns": _pattern_lift(pattern_src),
+        "channel": _channel(channel_src),
+        "kinds": _kinds(kinds_src, None),
         "holdout": holdout,
     }
 
@@ -373,9 +393,14 @@ def _event_row(chunk: pd.DataFrame) -> dict:
     }
 
 
-def timeline(plate_type: str = "private") -> dict:
+def timeline(
+    plate_type: str = "private",
+    digits: int | None = None,
+    channel: str | None = None,
+    pattern: str | None = None,
+) -> dict:
     _, sold, _ = load_artifacts()
-    view = _filter(sold, plate_type, None)
+    view = filter_sales(_filter(sold, plate_type, digits), channel, pattern)
     if view.empty:
         return {"years": []}
     view = view.copy()
@@ -432,9 +457,16 @@ def timeline(plate_type: str = "private") -> dict:
     return {"years": years}
 
 
-def auction_event(year: int, auction: int, plate_type: str = "private") -> dict:
+def auction_event(
+    year: int,
+    auction: int,
+    plate_type: str = "private",
+    digits: int | None = None,
+    channel: str | None = None,
+    pattern: str | None = None,
+) -> dict:
     _, sold, _ = load_artifacts()
-    view = _filter(sold, plate_type, None)
+    view = filter_sales(_filter(sold, plate_type, digits), channel, pattern)
     if "auction_number" in view.columns:
         view = view.copy()
         view["auction_number"] = view["auction_number"].fillna(0)
@@ -592,9 +624,11 @@ def series(
     year: int | str | None = None,
     month: int | None = None,
     group_by: str = "digits",
+    channel: str | None = None,
+    pattern: str | None = None,
 ) -> dict:
     _, sold, _ = load_artifacts()
-    full = _filter(sold, plate_type, digits)
+    full = filter_sales(_filter(sold, plate_type, digits), channel, pattern)
     today = date.today()
     every_year = year in (None, "", "all")
 
@@ -682,6 +716,8 @@ def series(
         "grain": grain,
         "span": span,
         "group_by": group_by,
+        "channel": channel if channel in ("live", "electronic") else None,
+        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired") else None,
         "last_sale": last_sale,
         "keys": key_rows,
         "points": points,

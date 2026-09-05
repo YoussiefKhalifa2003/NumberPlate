@@ -94,11 +94,29 @@ def market():
     return json.loads((DATA_DIR / "market.json").read_text(encoding="utf-8"))
 
 
+def _market_channel(channel: str | None) -> str | None:
+    if not channel:
+        return None
+    if channel not in ("live", "electronic"):
+        raise HTTPException(400, "Unknown channel")
+    return channel
+
+
+def _market_pattern(pattern: str | None) -> str | None:
+    if not pattern:
+        return None
+    if pattern not in ("repdigit", "palindrome", "round", "paired"):
+        raise HTTPException(400, "Unknown pattern")
+    return pattern
+
+
 @app.get("/api/market/overview")
 def market_overview_route(
     plate_type: str = "private",
     digits: int | None = None,
     year: str | None = None,
+    channel: str | None = None,
+    pattern: str | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -106,14 +124,19 @@ def market_overview_route(
         if not str(year).isdigit():
             raise HTTPException(400, "Year must be a number or 'all'")
         year = int(year)
-    return market_overview(plate_type, digits, year)
+    return market_overview(plate_type, digits, year, _market_channel(channel), _market_pattern(pattern))
 
 
 @app.get("/api/market/timeline")
-def market_timeline_route(plate_type: str = "private"):
+def market_timeline_route(
+    plate_type: str = "private",
+    digits: int | None = None,
+    channel: str | None = None,
+    pattern: str | None = None,
+):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
-    return market_timeline(plate_type)
+    return market_timeline(plate_type, digits, _market_channel(channel), _market_pattern(pattern))
 
 
 @app.get("/api/market/series")
@@ -123,6 +146,8 @@ def market_series_route(
     year: str | None = None,
     month: int | None = None,
     group_by: str = "digits",
+    channel: str | None = None,
+    pattern: str | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -134,7 +159,15 @@ def market_series_route(
         if not str(year).isdigit():
             raise HTTPException(400, "Year must be a number or 'all'")
         year = int(year)
-    return market_series(plate_type, digits, year, month, group_by)
+    return market_series(
+        plate_type,
+        digits,
+        year,
+        month,
+        group_by,
+        _market_channel(channel),
+        _market_pattern(pattern),
+    )
 
 
 @app.get("/api/market/auction")
@@ -142,10 +175,20 @@ def market_auction_route(
     year: int,
     auction: int,
     plate_type: str = "private",
+    digits: int | None = None,
+    channel: str | None = None,
+    pattern: str | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
-    data = auction_event(year, auction, plate_type)
+    data = auction_event(
+        year,
+        auction,
+        plate_type,
+        digits,
+        _market_channel(channel),
+        _market_pattern(pattern),
+    )
     if not data.get("n"):
         raise HTTPException(404, "No sales for that auction")
     return data

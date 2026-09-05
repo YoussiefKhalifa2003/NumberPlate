@@ -519,6 +519,12 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
             a["group_by"] = entities["group_by"]
         if entities.get("metric") in ("aed", "n"):
             a["metric"] = entities["metric"]
+        channel = entities.get("channel")
+        if channel in ("live", "electronic"):
+            a["channel"] = channel
+        pattern = entities.get("sold_pattern")
+        if pattern in ("repdigit", "palindrome", "round", "paired"):
+            a["pattern"] = pattern
         if len(a) > 1:
             actions.append(a)
             return actions

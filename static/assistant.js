@@ -145,7 +145,7 @@ const Assistant = (() => {
       name === "strategy.set_kind" || name === "navigate"
         ? name === "strategy.set_kind"
           ? I18n.kind(String(val))
-          : t("tab_" + (val === "pattern" ? "strategy" : val === "value" ? "estimate" : val === "book" ? "sales" : val === "available" ? "unsold" : val))
+          : tabName(val)
         : val === ""
           ? ""
           : typeof val === "number"
@@ -171,18 +171,47 @@ const Assistant = (() => {
     return t(keys[name] || "ai_executing", { value: pretty });
   }
 
+  // One compact chip per finished action; the whole turn shares a single status line.
+  function doneLabel(a) {
+    const keys = {
+      navigate: "ai_did_navigate",
+      set_language: "ai_did_set_language",
+      "strategy.set_kind": "ai_did_set_kind",
+      "strategy.set_kind_mix": "ai_did_set_kind_mix",
+      "strategy.set_lots": "ai_did_set_lots",
+      "strategy.set_patterns": "ai_did_set_patterns",
+      "strategy.set_target": "ai_did_set_target",
+      "strategy.set_date": "ai_did_set_date",
+      "strategy.go_step": "ai_did_go_step",
+      "strategy.build_list": "ai_did_build",
+      "strategy.export_list": "ai_did_export",
+      "unsold.search": "ai_did_unsold",
+      "sold.search": "ai_did_sold",
+      "estimate.value": "ai_did_estimate",
+      "data.meta": "ai_did_meta",
+    };
+    const name = a && a.name;
+    if (!keys[name]) return "";
+    let value = "";
+    if (name === "navigate") value = tabName(a.tab);
+    else if (name === "strategy.set_kind") value = I18n.kind(String(a.kind || ""));
+    else if (name === "strategy.set_lots") value = String(a.n || "");
+    else if (name === "strategy.set_target") value = "AED " + Number(a.amount_aed || 0).toLocaleString("en-AE");
+    else if (name === "strategy.set_date") value = formatConfirmDate(a.date);
+    else if (name === "strategy.go_step") value = String(a.n || "");
+    return t(keys[name], { value });
+  }
+
+  function tabName(tab) {
+    const map = { pattern: "strategy", value: "estimate", book: "sales", available: "unsold" };
+    return t("tab_" + (map[tab] || tab));
+  }
+
   function failCopy(a, err) {
     if (a && a.name === "strategy.set_lots") return t("ai_err_lots");
     if (a && a.name === "strategy.set_kind_mix") return t("ai_err_split");
     if (a && (a.name === "unsold.search" || a.name === "sold.search")) return t("ai_err_search");
     return t("ai_err_generic");
-  }
-
-  function markDone(label) {
-    return String(label || "")
-      .replace(/…\s*$/, "")
-      .replace(/\.\.\.\s*$/, "")
-      .trim() + " ✓";
   }
 
   function formatConfirmDate(iso) {
@@ -259,9 +288,12 @@ const Assistant = (() => {
 
   async function execute(actions) {
     const results = [];
-    for (let i = 0; i < (actions || []).length; i += 1) {
-      const a = actions[i];
-      const row = addStatus(actionLabel(a), "run");
+    const list = actions || [];
+    const done = [];
+    const row = list.length ? addStatus(actionLabel(list[0]), "run") : null;
+    for (let i = 0; i < list.length; i += 1) {
+      const a = list[i];
+      setStatusRow(row, actionLabel(a), "run");
       try {
         const out = await runOne(a);
         if (out && out.ok === false) {
@@ -270,12 +302,7 @@ const Assistant = (() => {
           results.push({ name: a.name, ok: false, error: msg });
           break;
         }
-        let done = markDone(actionLabel(a));
-        if ((a.name === "unsold.search" || a.name === "sold.search") && out && out.result && out.result.total != null) {
-          const n = Number(out.result.total);
-          done = n === 0 ? t("ai_search_zero") : t("ai_search_n", { n: n.toLocaleString(I18n.get() === "ar" ? "ar-AE" : "en-AE") });
-        }
-        setStatusRow(row, done, "done");
+        done.push(doneLabel(a));
         results.push({ name: a.name, ok: true, result: out && out.result });
         await sleep(90);
       } catch (err) {
@@ -284,6 +311,9 @@ const Assistant = (() => {
         results.push({ name: a.name, ok: false, error: msg });
         break;
       }
+    }
+    if (row && done.length && results.every((r) => r.ok)) {
+      setStatusRow(row, done.filter(Boolean).join(" · ") + " ✓", "done");
     }
     lastResults = results;
     const api = typeof PatternPlan !== "undefined" ? PatternPlan.api : null;
@@ -305,30 +335,34 @@ const Assistant = (() => {
     h.className = "ai-confirm-title";
     h.textContent = t("ai_confirm_title");
     box.appendChild(h);
-    const ul = document.createElement("ul");
+    const grid = document.createElement("dl");
+    grid.className = "ai-confirm-grid";
     const pats = (strat.prefer || []).map((p) => I18n.pattern(p)).join(", ");
     const mix = strat.kind_mix;
     let split = "";
     if (strat.kind === "all" && mix) {
-      split = t("ai_confirm_split", {
-        value: `${I18n.kind("private")} ${mix.private || 0} · ${I18n.kind("classic")} ${mix.classic || 0} · ${I18n.kind("motorcycle")} ${mix.motorcycle || 0}`,
-      });
+      split = `${I18n.kind("private")} ${mix.private || 0} · ${I18n.kind("classic")} ${mix.classic || 0} · ${I18n.kind("motorcycle")} ${mix.motorcycle || 0}`;
     }
     const dateLabel = formatConfirmDate(strat.auction_date);
     const rows = [
-      strat.kind ? t("ai_confirm_kind", { value: I18n.kind(strat.kind) }) : "",
-      strat.n_lots != null ? t("ai_confirm_lots", { value: String(strat.n_lots) }) : "",
-      split,
-      pats ? t("ai_confirm_patterns", { value: pats }) : "",
-      dateLabel ? t("ai_confirm_date", { value: dateLabel }) : "",
-      strat.target_aed != null ? t("ai_confirm_target", { value: "AED " + Number(strat.target_aed).toLocaleString("en-AE") }) : "",
+      strat.kind ? ["ai_confirm_kind", I18n.kind(strat.kind)] : null,
+      strat.n_lots != null ? ["ai_confirm_lots", String(strat.n_lots)] : null,
+      split ? ["ai_confirm_split", split] : null,
+      pats ? ["ai_confirm_patterns", pats] : null,
+      dateLabel ? ["ai_confirm_date", dateLabel] : null,
+      strat.target_aed != null
+        ? ["ai_confirm_target", "AED " + Number(strat.target_aed).toLocaleString("en-AE")]
+        : null,
     ].filter(Boolean);
-    rows.forEach((line) => {
-      const li = document.createElement("li");
-      li.textContent = line;
-      ul.appendChild(li);
+    rows.forEach(([key, value]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = t(key + "_label");
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      grid.appendChild(dt);
+      grid.appendChild(dd);
     });
-    box.appendChild(ul);
+    box.appendChild(grid);
     const actions = document.createElement("div");
     actions.className = "ai-confirm-actions";
     const yes = document.createElement("button");
@@ -353,13 +387,16 @@ const Assistant = (() => {
     return box;
   }
 
-  function showToolFacts(toolResults) {
+  function showToolFacts(toolResults, reply) {
+    const said = String(reply || "");
     (toolResults || []).forEach((tr) => {
       if (!tr || !tr.ok || !tr.result) return;
       const n = tr.result.total;
       if (n == null) return;
+      const num = Number(n).toLocaleString("en-AE");
+      if (said.includes(num) || said.includes(String(n))) return;
       const key = tr.name === "data.count_unsold" ? "ai_count_unsold" : "ai_count_sold";
-      addMsg("assistant", t(key, { n: Number(n).toLocaleString("en-AE") }));
+      addMsg("assistant", t(key, { n: num }));
     });
   }
 
@@ -431,7 +468,7 @@ const Assistant = (() => {
         return;
       }
       const plan = await r.json();
-      showToolFacts(plan.tool_results);
+      showToolFacts(plan.tool_results, plan.reply || plan.ask);
       const results = await execute(plan.actions || []);
       const failed = results.find((x) => !x.ok);
       if (plan.reply) addMsg("assistant", plan.reply);

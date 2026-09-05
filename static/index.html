@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=ai3" />
+  <link rel="stylesheet" href="/static/styles.css?v=ai4" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -140,21 +140,30 @@
           <h1 data-i18n="unsold_title">Unsold plates</h1>
           <p class="sales-count" id="av-count"></p>
         </div>
-        <div class="ledger-bar">
-          <select id="av-type">
-            <option value="private" data-i18n="kind_private">Private</option>
-            <option value="classic" data-i18n="kind_classic">Classic</option>
-            <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
-          </select>
-          <select id="av-digits">
-            <option value="" data-i18n="all_lengths">All lengths</option>
-            <option value="1" data-i18n="digit_1">1 digit</option>
-            <option value="2" data-i18n="digit_2">2 digits</option>
-            <option value="3" data-i18n="digit_3">3 digits</option>
-            <option value="4" data-i18n="digit_4">4 digits</option>
-            <option value="5" data-i18n="digit_5">5 digits</option>
-          </select>
-          <input id="av-q" type="search" placeholder="Find a number" maxlength="5" data-i18n-placeholder="find_number" />
+        <div class="sales-filters is-compact">
+          <label>
+            <span data-i18n="kind">Kind</span>
+            <select id="av-type">
+              <option value="private" data-i18n="kind_private">Private</option>
+              <option value="classic" data-i18n="kind_classic">Classic</option>
+              <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="digits">Digits</span>
+            <select id="av-digits">
+              <option value="" data-i18n="all_lengths">All lengths</option>
+              <option value="1" data-i18n="digit_1">1 digit</option>
+              <option value="2" data-i18n="digit_2">2 digits</option>
+              <option value="3" data-i18n="digit_3">3 digits</option>
+              <option value="4" data-i18n="digit_4">4 digits</option>
+              <option value="5" data-i18n="digit_5">5 digits</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="plate">Plate</span>
+            <input id="av-q" type="search" placeholder="12345" maxlength="5" />
+          </label>
         </div>
       </div>
 
@@ -697,7 +706,6 @@
     </p>
     <div id="ai-log" class="ai-log" role="log" aria-live="polite"></div>
     <div id="ai-gate" class="ai-gate">
-      <p data-i18n="ai_lang_prompt">Which language should we use?</p>
       <div class="ai-langs">
         <button type="button" class="stamp" data-ai-lang="en">English</button>
         <button type="button" class="stamp" data-ai-lang="ar" lang="ar">العربية</button>
@@ -717,10 +725,10 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=ai3"></script>
-  <script src="/static/charts.js?v=ai3"></script>
-  <script src="/static/app.js?v=ai3"></script>
-  <script src="/static/strategy.js?v=ai3"></script>
-  <script src="/static/assistant.js?v=ai3"></script>
+  <script src="/static/i18n.js?v=ai4"></script>
+  <script src="/static/charts.js?v=ai4"></script>
+  <script src="/static/app.js?v=ai4"></script>
+  <script src="/static/strategy.js?v=ai4"></script>
+  <script src="/static/assistant.js?v=ai4"></script>
 </body>
 </html>

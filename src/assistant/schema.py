@@ -163,6 +163,8 @@ class MarketFilter(Frozen):
     digits: int | None = None
     year: str | None = None
     month: int | None = None
+    channel: Literal["live", "electronic"] | None = None
+    pattern: Literal["repdigit", "palindrome", "round", "paired"] | None = None
     group_by: Literal["digits", "category", "channel", "pattern", "kind"] | None = None
     metric: Literal["aed", "n"] | None = None
     reset: bool = False

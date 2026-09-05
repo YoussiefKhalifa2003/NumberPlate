@@ -690,6 +690,7 @@ const marketUi = {
   hidden: new Set(),
   focus: null,
   loading: false,
+  loadSeq: 0,
   channelPick: null,
   patternPick: null,
 };
@@ -707,6 +708,21 @@ function marketKind() {
 
 function marketDigits() {
   return $("market-digits").value;
+}
+
+function marketSliceQuery(extra) {
+  const q = new URLSearchParams({ plate_type: marketKind(), ...(extra || {}) });
+  if (marketDigits()) q.set("digits", marketDigits());
+  if (marketUi.channelPick) q.set("channel", marketUi.channelPick);
+  if (marketUi.patternPick) q.set("pattern", marketUi.patternPick);
+  return q;
+}
+
+function applyMarketSlice() {
+  marketUi.hidden = new Set();
+  marketUi.eventKey = null;
+  marketUi.events = {};
+  loadMarket({ force: true, timeline: true });
 }
 
 function openBook(opts) {
@@ -753,17 +769,27 @@ function renderHoldout(ov) {
 }
 
 function renderDigitCliff(ov) {
-  const rows = (ov.by_digits || []).map((d) => ({
-    label: I18n.digitsLabel(d.n_digits),
-    value: d.median,
-    n: d.n,
-    digits: d.n_digits,
-    weak: d.n < 25,
-  }));
+  const picked = marketDigits();
+  const rows = (ov.by_digits || []).map((d) => {
+    const id = String(d.n_digits);
+    return {
+      label: I18n.digitsLabel(d.n_digits),
+      value: d.median,
+      n: d.n,
+      digits: d.n_digits,
+      weak: d.n < 25,
+      on: picked === id,
+      off: Boolean(picked) && picked !== id,
+    };
+  });
   Charts.barList($("chart-digits"), rows, {
     log: true,
     labelWidth: "78px",
-    onClick: (row) => openBook({ plate_type: marketKind(), digits: row.digits }),
+    onClick: (row) => {
+      const next = String(row.digits);
+      $("market-digits").value = marketDigits() === next ? "" : next;
+      $("market-digits").dispatchEvent(new Event("change"));
+    },
   });
 }
 
@@ -804,14 +830,8 @@ function renderChannel(ov) {
 }
 
 function onChannelClick(id) {
-  if (marketUi.channelPick === id) {
-    marketUi.channelPick = null;
-    renderChannel(marketUi.ov || {});
-    return;
-  }
-  marketUi.channelPick = id;
-  renderChannel(marketUi.ov || {});
-  bookFromMarket({ channel: id });
+  marketUi.channelPick = marketUi.channelPick === id ? null : id;
+  applyMarketSlice();
 }
 
 function renderPatterns(ov) {
@@ -832,14 +852,8 @@ function renderPatterns(ov) {
 }
 
 function onPatternClick(id) {
-  if (marketUi.patternPick === id) {
-    marketUi.patternPick = null;
-    renderPatterns(marketUi.ov || {});
-    return;
-  }
-  marketUi.patternPick = id;
-  renderPatterns(marketUi.ov || {});
-  bookFromMarket({ pattern: id });
+  marketUi.patternPick = marketUi.patternPick === id ? null : id;
+  applyMarketSlice();
 }
 
 function setMarketKind(kind) {
@@ -993,13 +1007,11 @@ function renderUsage() {
 
 async function loadSeries() {
   if (!marketUi.year) return;
-  const q = new URLSearchParams({
-    plate_type: marketKind(),
+  const q = marketSliceQuery({
     year: String(marketUi.year),
     group_by: $("usage-group").value,
   });
   if (marketUi.year === ALL_YEARS) marketUi.month = null;
-  if (marketDigits()) q.set("digits", marketDigits());
   if (marketUi.month) q.set("month", String(marketUi.month));
   marketUi.series = await jget("/api/market/series?" + q.toString());
   renderUsage();
@@ -1111,10 +1123,9 @@ async function fillEventDrawer(year, auction) {
   drawer.innerHTML = `<p class="event-hint">${t("loading_high")}</p>`;
   try {
     if (!marketUi.events[key]) {
-      const params = new URLSearchParams({
+      const params = marketSliceQuery({
         year: String(year),
         auction: String(auction),
-        plate_type: marketKind(),
       });
       marketUi.events[key] = await jget("/api/market/auction?" + params.toString());
     }
@@ -1154,18 +1165,18 @@ async function loadMarket(opts = {}) {
   const force = Boolean(opts.force);
   const refreshTl = opts.timeline !== false && (force || !marketUi.tl);
   if (!force && marketUi.ov && marketUi.tl) return;
-  if (marketUi.loading) return;
+  const seq = ++marketUi.loadSeq;
   marketUi.loading = true;
   try {
-    const q = new URLSearchParams({ plate_type: marketKind() });
-    if (marketDigits()) q.set("digits", marketDigits());
+    const q = marketSliceQuery();
     const jobs = [jget("/api/market/overview?" + q.toString())];
     if (refreshTl) {
-      jobs.push(jget("/api/market/timeline?plate_type=" + encodeURIComponent(marketKind())));
+      jobs.push(jget("/api/market/timeline?" + q.toString()));
     } else {
       jobs.push(Promise.resolve(marketUi.tl));
     }
     const [ov, tl] = await Promise.all(jobs);
+    if (seq !== marketUi.loadSeq) return;
     marketUi.ov = ov;
     if (tl) {
       marketUi.tl = tl;
@@ -1181,10 +1192,11 @@ async function loadMarket(opts = {}) {
     syncGroupOptions();
     await loadSeries();
   } catch (err) {
+    if (seq !== marketUi.loadSeq) return;
     $("market-kpis").innerHTML = "";
     $("market-holdout").textContent = err.message || t("err_market");
   } finally {
-    marketUi.loading = false;
+    if (seq === marketUi.loadSeq) marketUi.loading = false;
   }
 }
 
@@ -1321,6 +1333,8 @@ function getUiState() {
     market: {
       plate_type: $("market-type") ? $("market-type").value : "all",
       digits: $("market-digits") && $("market-digits").value ? Number($("market-digits").value) : null,
+      channel: marketUi.channelPick,
+      pattern: marketUi.patternPick,
       year: marketUi.year === ALL_YEARS ? "all" : marketUi.year,
       month: marketUi.month,
       group_by: $("usage-group") ? $("usage-group").value : "digits",
@@ -1395,6 +1409,8 @@ async function filterMarket(opts) {
       result: {
         plate_type: marketKind(),
         digits: null,
+        channel: null,
+        pattern: null,
         year: "all",
         month: null,
         group_by: $("usage-group") ? $("usage-group").value : "digits",
@@ -1408,15 +1424,30 @@ async function filterMarket(opts) {
     marketUi.month = null;
     marketUi.eventKey = null;
     marketUi.events = {};
-    clearMarketPicks();
     syncGroupOptions();
     await loadMarket({ force: true, timeline: true });
   }
   if (o.digits != null) {
     const d = String(o.digits);
     $("market-digits").value = ["1", "2", "3", "4", "5"].includes(d) ? d : "";
-    clearMarketPicks();
-    await loadMarket({ force: true, timeline: false });
+    await loadMarket({ force: true, timeline: true });
+  }
+  const channels = ["live", "electronic"];
+  const patterns = ["repdigit", "palindrome", "round", "paired"];
+  let sliceChanged = false;
+  if (channels.includes(o.channel) && marketUi.channelPick !== o.channel) {
+    marketUi.channelPick = o.channel;
+    sliceChanged = true;
+  }
+  if (patterns.includes(o.pattern) && marketUi.patternPick !== o.pattern) {
+    marketUi.patternPick = o.pattern;
+    sliceChanged = true;
+  }
+  if (sliceChanged) {
+    marketUi.hidden = new Set();
+    marketUi.eventKey = null;
+    marketUi.events = {};
+    await loadMarket({ force: true, timeline: true });
   }
   if (o.group_by && groups.includes(o.group_by)) {
     syncGroupOptions();
@@ -1448,6 +1479,8 @@ async function filterMarket(opts) {
     result: {
       plate_type: marketKind(),
       digits: marketDigits() || null,
+      channel: marketUi.channelPick,
+      pattern: marketUi.patternPick,
       year: marketUi.year === ALL_YEARS ? "all" : marketUi.year,
       month: marketUi.month,
       group_by: $("usage-group").value,
@@ -1543,13 +1576,14 @@ async function boot() {
     marketUi.eventKey = null;
     marketUi.events = {};
     marketUi.hidden = new Set();
-    clearMarketPicks();
     syncGroupOptions();
     loadMarket({ force: true, timeline: true });
   });
   $("market-digits").addEventListener("change", () => {
-    clearMarketPicks();
-    loadMarket({ force: true, timeline: false });
+    marketUi.hidden = new Set();
+    marketUi.eventKey = null;
+    marketUi.events = {};
+    loadMarket({ force: true, timeline: true });
   });
   $("market-filters").addEventListener("submit", (e) => e.preventDefault());
   $("usage-group").addEventListener("change", () => {

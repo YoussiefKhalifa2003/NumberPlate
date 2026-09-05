@@ -328,6 +328,8 @@ const Assistant = (() => {
           digits: a.digits,
           year: a.year,
           month: a.month,
+          channel: a.channel,
+          pattern: a.pattern,
           group_by: a.group_by,
           metric: a.metric,
           reset: a.reset,

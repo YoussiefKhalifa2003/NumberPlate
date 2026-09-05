@@ -882,6 +882,12 @@ def test_market_filters():
     d = next(x for x in month.actions if x.name == "market.filter")
     assert d.month == 7
     assert d.year == "2025"
+    live = chat(_req("show live", _market_ui()), llm=FakeLLM([]))
+    e = next(x for x in live.actions if x.name == "market.filter")
+    assert e.channel == "live"
+    pal = chat(_req("show palindromes", _market_ui()), llm=FakeLLM([]))
+    f = next(x for x in pal.actions if x.name == "market.filter")
+    assert f.pattern == "palindrome"
 
 
 def test_open_market_is_plain_navigate():

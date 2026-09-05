@@ -1264,6 +1264,128 @@ function refreshLang() {
   applyTheme();
 }
 
+const APP_TABS = ["market", "pattern", "value", "book", "available"];
+
+function showTab(tab) {
+  const name = String(tab || "");
+  if (!APP_TABS.includes(name)) return { ok: false, error: "unknown tab" };
+  const btn = document.querySelector(`.tab[data-tab="${name}"]`);
+  if (!btn) return { ok: false, error: "unknown tab" };
+  btn.click();
+  return { ok: true, result: { tab: name } };
+}
+
+function getUiState() {
+  const tab = document.querySelector(".tab.is-on")?.dataset.tab || "market";
+  const est = lastEstimate
+    ? {
+        plate: lastEstimate.plate,
+        plate_type: lastEstimate.plate_type,
+        category_id: lastEstimate.category_id,
+        mid: lastEstimate.mid,
+        low: lastEstimate.low,
+        high: lastEstimate.high,
+        status: lastEstimate.status,
+      }
+    : null;
+  return {
+    tab,
+    lang: I18n.get(),
+    theme: marketNightOn() ? "night" : "paper",
+    unsold: {
+      plate_type: $("av-type") ? $("av-type").value : "private",
+      digits: $("av-digits") && $("av-digits").value ? Number($("av-digits").value) : null,
+      q: $("av-q") ? $("av-q").value.trim() : "",
+      total: avState.total,
+    },
+    book: {
+      plate_type: $("book-type") ? $("book-type").value : "private",
+      digits: $("book-digits") && $("book-digits").value ? Number($("book-digits").value) : null,
+      q: $("book-q") ? $("book-q").value.trim() : "",
+      auction: $("book-auction") ? $("book-auction").value.trim() : "",
+      year: $("book-year") ? $("book-year").value.trim() : "",
+      channel: $("book-channel") ? $("book-channel").value : "",
+      pattern: $("book-pattern") ? $("book-pattern").value : "",
+      sort: $("book-sort") ? $("book-sort").value : "date",
+      total: state.total,
+    },
+    estimate: est,
+    strategy: typeof PatternPlan !== "undefined" && PatternPlan.api ? PatternPlan.api.getState() : null,
+  };
+}
+
+async function searchUnsold(opts) {
+  const o = opts || {};
+  const kinds = ["private", "classic", "motorcycle"];
+  showTab("available");
+  if (o.plate_type && kinds.includes(o.plate_type)) $("av-type").value = o.plate_type;
+  $("av-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
+  $("av-q").value = o.q != null && o.q !== "" ? String(o.q).replace(/\D/g, "").slice(0, 5) : "";
+  avState.offset = 0;
+  await loadAvailable();
+  return { ok: true, result: { total: avState.total } };
+}
+
+async function searchSold(opts) {
+  const o = opts || {};
+  const kinds = ["private", "classic", "motorcycle"];
+  const channels = ["", "live", "electronic"];
+  const patterns = ["", "repdigit", "palindrome", "round", "paired"];
+  const sorts = ["date", "price"];
+  showTab("book");
+  if (o.plate_type && kinds.includes(o.plate_type)) $("book-type").value = o.plate_type;
+  $("book-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
+  $("book-q").value = o.q != null && o.q !== "" ? String(o.q).replace(/\D/g, "").slice(0, 5) : "";
+  $("book-auction").value = o.auction != null && o.auction !== "" ? String(o.auction).replace(/\D/g, "").slice(0, 4) : "";
+  $("book-year").value = o.year != null && o.year !== "" ? String(o.year).replace(/\D/g, "").slice(0, 4) : "";
+  $("book-channel").value = channels.includes(o.channel || "") ? o.channel || "" : "";
+  $("book-pattern").value = patterns.includes(o.pattern || "") ? o.pattern || "" : "";
+  $("book-sort").value = sorts.includes(o.sort || "") ? o.sort || "date" : "date";
+  if (o.category_id != null && o.category_id !== "") $("book-category").value = String(o.category_id);
+  state.offset = 0;
+  await loadLedger();
+  return { ok: true, result: { total: state.total } };
+}
+
+async function estimateFromApp(number, plateType, categoryId) {
+  const n = String(number || "").replace(/\D/g, "");
+  if (!n) return { ok: false, error: t("err_value") };
+  const type = plateType || "private";
+  const cat =
+    type === "classic" ? 0 : type === "motorcycle" ? 1 : categoryId != null ? Number(categoryId) : Number($("category").value);
+  showTab("value");
+  try {
+    await valuePlate(n, type, cat);
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || t("err_value") };
+  }
+  const d = lastEstimate;
+  return {
+    ok: true,
+    result: d
+      ? { plate: d.plate, plate_type: d.plate_type, category_id: d.category_id, mid: d.mid, low: d.low, high: d.high, status: d.status }
+      : {},
+  };
+}
+
+function setLanguage(lang) {
+  const next = lang === "ar" ? "ar" : "en";
+  if (I18n.get() !== next) {
+    I18n.set(next);
+    refreshLang();
+  }
+  return { ok: true, result: { lang: I18n.get() } };
+}
+
+const App = {
+  showTab,
+  getUiState,
+  searchUnsold,
+  searchSold,
+  estimate: estimateFromApp,
+  setLanguage,
+};
+
 async function boot() {
   I18n.init();
   bindLang();

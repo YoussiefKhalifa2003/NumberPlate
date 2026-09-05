@@ -1,0 +1,75 @@
+from src.assistant.normalize import (
+    ascii_digits,
+    extract_entities,
+    parse_amount,
+    parse_date,
+    parse_kind,
+    parse_lots,
+    parse_patterns,
+    wants_contains,
+)
+
+
+def test_eastern_digits():
+    assert ascii_digits("٥٠٠") == "500"
+    assert ascii_digits("١٥") == "15"
+
+
+def test_amount_en():
+    assert parse_amount("500 million") == 500_000_000
+    assert parse_amount("Set target sales to 500m") == 500_000_000
+    assert parse_amount("1.5m") == 1_500_000
+    assert parse_amount("400,000") == 400_000
+
+
+def test_amount_ar():
+    assert parse_amount("خلّي المبيعات المستهدفة ٥٠٠ مليون") == 500_000_000
+    assert parse_amount("400 ألف") == 400_000 or parse_amount("400 الف") == 400_000
+
+
+def test_kind_synonyms():
+    assert parse_kind("Private") == "private"
+    assert parse_kind("خصوصي") == "private"
+    assert parse_kind("motorcycle") == "motorcycle"
+    assert parse_kind("دراجة نارية") == "motorcycle"
+    assert parse_kind("all kinds") == "all"
+    assert parse_kind("الكل") == "all"
+
+
+def test_patterns():
+    assert parse_patterns("Prioritize palindromes") == ["palindrome"]
+    assert parse_patterns("all same digits") == ["repdigit"]
+    assert parse_patterns("I don't care about patterns") == ["any"]
+    assert parse_patterns("أرقام مكررة") == ["repdigit"]
+    assert parse_patterns("متناظر") == ["palindrome"]
+
+
+def test_lots():
+    assert parse_lots("100 plates") == 100
+    assert parse_lots("20 lots") == 20
+
+
+def test_date_month_name():
+    limits = {"date_min": "2025-01-01", "date_max": "2028-12-31"}
+    iso = parse_date("October 15th", limits)
+    assert iso is not None
+    assert iso.endswith("-10-15")
+    iso2 = parse_date("15 أكتوبر", limits)
+    assert iso2 is not None
+    assert iso2.endswith("-10-15")
+
+
+def test_contains_flag():
+    assert wants_contains("Show me unsold plates containing 333")
+    assert wants_contains("لوحات غير مباعة فيها 333")
+    ent = extract_entities("Show me unsold plates containing 333")
+    assert ent["contains"] is True
+
+
+def test_extract_strategy_turn():
+    ent = extract_entities("Private, 40 plates, target 2 million, prioritize palindromes, October 15 2026")
+    assert ent["kind"] == "private"
+    assert ent["n_lots"] == 40
+    assert ent["amount_aed"] == 2_000_000
+    assert ent["patterns"] == ["palindrome"]
+    assert ent["date"] == "2026-10-15"

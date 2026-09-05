@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=xlsx1" />
+  <link rel="stylesheet" href="/static/styles.css?v=ai1" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -655,6 +655,34 @@
     </footer>
   </div>
 
+  <button type="button" class="ai-launch" id="ai-launch" aria-expanded="false" data-i18n-aria="ai_open">
+    <span class="ai-launch-mark" aria-hidden="true">AI</span>
+    <span class="ai-launch-label" data-i18n="ai_title">Assistant</span>
+  </button>
+  <aside id="ai-panel" class="ai-panel" hidden>
+    <header class="ai-head">
+      <p class="ai-kicker" data-i18n="ai_title">Assistant</p>
+      <button type="button" class="paper-btn ai-close" id="ai-close" data-i18n="ai_close">Close</button>
+    </header>
+    <p id="ai-offline" class="ai-offline" hidden>
+      <span data-i18n="ai_offline">Assistant is offline. Ollama is not running. Manual mode still works.</span>
+      <span data-i18n="ai_offline_hint">Start Ollama, then open this panel again.</span>
+    </p>
+    <div id="ai-log" class="ai-log" role="log" aria-live="polite"></div>
+    <div id="ai-gate" class="ai-gate">
+      <p data-i18n="ai_lang_prompt">Which language should we use?</p>
+      <div class="ai-langs">
+        <button type="button" class="stamp" data-ai-lang="en">English</button>
+        <button type="button" class="stamp" data-ai-lang="ar" lang="ar">العربية</button>
+      </div>
+    </div>
+    <form id="ai-form" class="ai-form" hidden>
+      <label class="sr-only" for="ai-input" data-i18n="ai_placeholder">Tell me what to do…</label>
+      <input id="ai-input" type="text" autocomplete="off" maxlength="500" data-i18n-placeholder="ai_placeholder" placeholder="Tell me what to do…" />
+      <button type="submit" class="stamp" id="ai-send" data-i18n="ai_send">Send</button>
+    </form>
+  </aside>
+
   <div id="sale-modal" class="sale-modal" hidden>
     <div class="sale-modal-scrim" data-close-modal></div>
     <div class="sale-modal-panel" role="dialog" aria-modal="true" aria-labelledby="sale-modal-title">
@@ -662,9 +690,10 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=xlsx1"></script>
-  <script src="/static/charts.js?v=xlsx1"></script>
-  <script src="/static/app.js?v=xlsx1"></script>
-  <script src="/static/strategy.js?v=xlsx1"></script>
+  <script src="/static/i18n.js?v=ai1"></script>
+  <script src="/static/charts.js?v=ai1"></script>
+  <script src="/static/app.js?v=ai1"></script>
+  <script src="/static/strategy.js?v=ai1"></script>
+  <script src="/static/assistant.js?v=ai1"></script>
 </body>
 </html>

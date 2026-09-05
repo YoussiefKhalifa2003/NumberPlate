@@ -631,9 +631,9 @@ function createPlanner(cfg) {
     const box = el("prefer");
     if (!box) return;
     const want = new Set(list || []);
-    const useAny = want.size === 0 && mode === "pattern" && patternReady();
+    const useAny = want.has("any") || (want.size === 0 && mode === "pattern" && patternReady());
     box.querySelectorAll("[data-pat]").forEach((btn) => {
-      const on = btn.dataset.pat === "any" ? useAny : want.has(btn.dataset.pat);
+      const on = useAny ? btn.dataset.pat === "any" : want.has(btn.dataset.pat);
       btn.classList.toggle("is-on", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
     });
@@ -1069,6 +1069,7 @@ function createPlanner(cfg) {
       const data = await dataP;
       await reelP;
       render(data);
+      return data;
     } catch (err) {
       const msg = String((err && err.message) || "").trim();
       if (!msg || /^not found$/i.test(msg) || msg === t("err_value") || /\[object Object\]/i.test(msg)) {
@@ -1076,6 +1077,7 @@ function createPlanner(cfg) {
       } else {
         setErr(msg);
       }
+      return null;
     } finally {
       setBusy(false);
     }
@@ -1681,7 +1683,223 @@ function createPlanner(cfg) {
     if (pager && !inflight) paintPager();
   }
 
-  return { load, refresh };
+  const ALLOWED_PATS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "any"];
+
+  function lotsLocked() {
+    const node = el("lots");
+    return !!(node && node.disabled);
+  }
+
+  function currentKindMix() {
+    if (el("type").value !== "all") return null;
+    const keys = ["private", "classic", "motorcycle"];
+    const mix = {};
+    let any = false;
+    keys.forEach((k) => {
+      const node = $(cfg.nPrefix + k);
+      const v = String((node && node.value) || "").replace(/[^\d]/g, "");
+      if (v === "") mix[k] = null;
+      else {
+        any = true;
+        mix[k] = Number(v);
+      }
+    });
+    return any ? mix : null;
+  }
+
+  function missingFields() {
+    const missing = [];
+    if (!kindReady()) missing.push("kind");
+    if (!lotsReady()) missing.push("n_lots");
+    if (el("type").value === "all" && currentKindMix() != null && !lotsReady()) missing.push("kind_mix");
+    if (!patternReady()) missing.push("prefer");
+    if (!dateReady()) missing.push("auction_date");
+    if (!targetReady()) missing.push("target_aed");
+    return missing;
+  }
+
+  function firstIncompleteStep() {
+    if (!kindReady() || !lotsReady()) return 1;
+    if (!patternReady()) return 2;
+    if (!dateReady() || !targetReady()) return 3;
+    if (!built) return 3;
+    return 4;
+  }
+
+  function getState() {
+    const dt = selectedDate();
+    const target = parseTarget(el("target").value);
+    const lots = Number(el("lots") && el("lots").value);
+    const b = dateBounds();
+    const box = el("prefer");
+    const prefer = box
+      ? [...box.querySelectorAll("[data-pat].is-on")].map((btn) => btn.dataset.pat).filter(Boolean)
+      : [];
+    let preview = null;
+    if (lastPayload) {
+      preview = {
+        n_rows: (lastPayload.rows || []).length,
+        mid_total: lastPayload.mid_total,
+        shortfall: !!lastPayload.shortfall,
+        overshoot: !!lastPayload.overshoot,
+        target_aed: lastPayload.target_aed,
+        seed: lastPayload.seed,
+      };
+    }
+    return {
+      kind: el("type").value || null,
+      kind_mix: currentKindMix(),
+      n_lots: Number.isInteger(lots) ? lots : null,
+      lots_locked: lotsLocked(),
+      prefer,
+      target_aed: Number.isInteger(target) ? target : null,
+      auction_date: dt ? dt.iso : null,
+      step: viewStep,
+      max_step: maxStep,
+      built,
+      inflight,
+      preview,
+      limits: {
+        min_lots: MIN_LOTS,
+        max_lots: MAX_LOTS,
+        min_target: MIN_TARGET,
+        max_target: MAX_TARGET,
+        date_min: b.min,
+        date_max: b.max,
+      },
+      missing: missingFields(),
+    };
+  }
+
+  function apiOk(result) {
+    return { ok: true, result: result == null ? getState() : result };
+  }
+
+  function apiFail(error) {
+    return { ok: false, error: String(error || t("strategy_bad_input")) };
+  }
+
+  function apiSetKind(kind) {
+    const next = String(kind || "");
+    if (!KINDS.includes(next)) return apiFail(t("strategy_need_kind"));
+    setKind(next);
+    if (pager) gotoStep(1);
+    return apiOk();
+  }
+
+  function apiSetKindMix(mix) {
+    if (el("type").value !== "all") return apiFail(t("ai_split_only_all"));
+    const keys = ["private", "classic", "motorcycle"];
+    const out = {};
+    let sum = 0;
+    for (let i = 0; i < keys.length; i += 1) {
+      const n = Number(mix && mix[keys[i]]);
+      if (!Number.isInteger(n) || n < 0) return apiFail(t("strategy_split_sum", { n: String(el("lots").value || "") }));
+      out[keys[i]] = n;
+      sum += n;
+    }
+    if (sum < MIN_LOTS || sum > MAX_LOTS) return apiFail(t("strategy_bad_input"));
+    setKindMix(out);
+    syncWizard();
+    if (pager) gotoStep(1);
+    return apiOk();
+  }
+
+  function apiSetLots(n) {
+    if (lotsLocked()) return apiFail(t("ai_lots_locked"));
+    const v = Number(n);
+    if (!Number.isInteger(v) || v < MIN_LOTS || v > MAX_LOTS) return apiFail(t("ai_lot_range", { n: String(n) }));
+    setLots(v);
+    syncWizard();
+    if (pager) gotoStep(1);
+    return apiOk();
+  }
+
+  function apiSetPrefer(list) {
+    const arr = Array.isArray(list) ? list.map(String) : [];
+    if (!arr.length) return apiFail(t("pattern_need"));
+    const bad = arr.filter((p) => !ALLOWED_PATS.includes(p));
+    if (bad.length) return apiFail(t("pattern_need"));
+    if (arr.includes("any") && arr.length > 1) return apiFail(t("pattern_need"));
+    setPrefer(arr);
+    syncWizard();
+    if (pager) gotoStep(2);
+    return apiOk();
+  }
+
+  function apiSetTarget(n) {
+    const v = Number(n);
+    const msg = targetIssue(Number.isInteger(v) ? v : NaN);
+    if (msg) return apiFail(msg);
+    setTarget(v, false);
+    syncWizard();
+    if (pager) gotoStep(3);
+    return apiOk();
+  }
+
+  function apiSetDate(iso) {
+    const v = String(iso || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return apiFail(t("strategy_need_month"));
+    const b = dateBounds();
+    if (v < b.min || v > b.max) return apiFail(t("strategy_need_month"));
+    setDate(v);
+    scheduleHint();
+    syncWizard();
+    if (pager) gotoStep(3);
+    return apiOk();
+  }
+
+  function apiGoStep(n) {
+    const next = Number(n);
+    if (!Number.isInteger(next) || next < 1 || next > 4) return apiFail(t("strategy_bad_input"));
+    gotoStep(next);
+    if (viewStep !== next) return apiFail(nextIssue() || t("strategy_bad_input"));
+    return apiOk();
+  }
+
+  function apiAdvance() {
+    const issue = nextIssue();
+    if (issue) return apiFail(issue);
+    advance();
+    return apiOk();
+  }
+
+  async function apiBuild() {
+    const data = await build(null);
+    if (!data) return apiFail((el("err") && el("err").textContent) || t("strategy_bad_input"));
+    return apiOk({
+      n_rows: (data.rows || []).length,
+      mid_total: data.mid_total,
+      target_aed: data.target_aed,
+      shortfall: !!data.shortfall,
+      overshoot: !!data.overshoot,
+    });
+  }
+
+  function apiExport() {
+    if (!lastPayload || !(lastPayload.rows || []).length) return apiFail(t("strategy_export_empty"));
+    exportList();
+    const note = $("pattern-export-note");
+    if (note && !note.hidden && note.textContent) return apiFail(note.textContent);
+    return apiOk({ filename: exportFilename(lastPayload) });
+  }
+
+  const api = {
+    getState,
+    setKind: apiSetKind,
+    setKindMix: apiSetKindMix,
+    setLots: apiSetLots,
+    setPrefer: apiSetPrefer,
+    setTarget: apiSetTarget,
+    setDate: apiSetDate,
+    gotoStep: apiGoStep,
+    advance: apiAdvance,
+    build: apiBuild,
+    exportList: apiExport,
+    firstIncompleteStep,
+  };
+
+  return { load, refresh, api };
 }
 
 const PatternPlan = createPlanner({

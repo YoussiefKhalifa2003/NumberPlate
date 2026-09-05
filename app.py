@@ -18,12 +18,12 @@ from src.clean import CATEGORY_TITLES, DATA_DIR
 from src.inventory import EXAMPLES_PATH
 from src.dashboard import (
     auction_event,
-    filter_sales,
     overview as market_overview,
     series as market_series,
     timeline as market_timeline,
 )
 from src.predict import load_artifacts, predict_plate, _auction_label, _safe_auction_no, _safe_str
+from src.queries import QueryError, available_query, sold_query
 from src.strategy import StrategyError, export_csv, historic_hint, plan_lots, typical_sold_map
 
 mimetypes.add_type("font/ttf", ".ttf")
@@ -179,29 +179,22 @@ def sold(
     offset: int = 0,
     limit: int = Query(default=40, le=100),
 ):
-    if channel and channel not in ("live", "electronic"):
-        raise HTTPException(400, "Channel must be live or electronic")
-    if pattern and pattern not in ("repdigit", "palindrome", "round", "paired"):
-        raise HTTPException(400, "Unknown pattern")
     _, df, _ = load_artifacts()
-    view = df[df["plate_type"] == plate_type]
-    if digits:
-        view = view[view["n_digits"] == digits]
-    if category_id is not None and plate_type == "private":
-        view = view[view["category_id"] == category_id]
-    if channel or pattern:
-        view = filter_sales(view, channel=channel or None, pattern=pattern or None)
-    if q.strip().isdigit():
-        view = view[view["plate_number"] == int(q.strip())]
-    if auction.strip().isdigit() and "auction_number" in view.columns:
-        view = view[view["auction_number"] == int(auction.strip())]
-    year_s = year.strip()
-    if len(year_s) == 4 and year_s.isdigit():
-        view = view[view["sale_date"].dt.year == int(year_s)]
-    if sort == "price":
-        view = view.sort_values("sale_value", ascending=False)
-    else:
-        view = view.sort_values("sale_date", ascending=False)
+    try:
+        view = sold_query(
+            df,
+            plate_type=plate_type,
+            digits=digits,
+            category_id=category_id,
+            channel=channel,
+            pattern=pattern,
+            q=q,
+            auction=auction,
+            year=year,
+            sort=sort,
+        )
+    except QueryError as exc:
+        raise HTTPException(400, str(exc)) from exc
     total = int(len(view))
     page = view.iloc[offset : offset + limit]
     rows = []
@@ -360,15 +353,16 @@ def available(
     limit: int = Query(default=40, le=100),
 ):
     _, _, inv = load_artifacts()
-    view = inv[inv["plate_type"] == plate_type].copy()
-    if digits:
-        view = view[view["n_digits"] == digits]
-    if category_id is not None and plate_type == "private":
-        view = view[view["category_id"] == category_id]
-    if q.strip().isdigit():
-        view = view[view["plate_number"] == int(q.strip())]
-    view = view[view["available_for_sale"] == 1]
-    view = view.sort_values(["n_digits", "plate_number"])
+    try:
+        view = available_query(
+            inv,
+            plate_type=plate_type,
+            digits=digits,
+            category_id=category_id,
+            q=q,
+        )
+    except QueryError as exc:
+        raise HTTPException(400, str(exc)) from exc
     total = int(len(view))
     page = view.iloc[offset : offset + limit]
     typical = typical_sold_map()
@@ -387,6 +381,42 @@ def available(
             }
         )
     return {"total": total, "rows": rows}
+
+
+@app.get("/api/assistant/health")
+def assistant_health():
+    from src.assistant.llm import OllamaClient
+
+    status = OllamaClient().health()
+    if not status.get("ok"):
+        raise HTTPException(503, "assistant_offline")
+    return status
+
+
+@app.get("/api/assistant/tools")
+def assistant_tools():
+    from src.assistant.registry import public_tools
+
+    return {"tools": public_tools()}
+
+
+@app.post("/api/assistant/chat")
+def assistant_chat(body: dict):
+    from src.assistant.llm import OllamaError
+    from src.assistant.schema import ChatIn
+    from src.assistant.service import chat as assistant_turn
+
+    try:
+        req = ChatIn.model_validate(body)
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        plan = assistant_turn(req)
+    except OllamaError:
+        raise HTTPException(503, "assistant_offline")
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return plan.model_dump()
 
 
 if __name__ == "__main__":

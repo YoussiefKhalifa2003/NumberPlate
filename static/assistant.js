@@ -254,6 +254,7 @@ const Assistant = (() => {
   }
 
   function failCopy(a, err) {
+    if (err) return String(err);
     if (a && a.name === "strategy.set_lots") return t("ai_err_lots");
     if (a && a.name === "strategy.set_kind_mix") return t("ai_err_split");
     if (a && (a.name === "unsold.search" || a.name === "sold.search")) return t("ai_err_search");
@@ -350,8 +351,10 @@ const Assistant = (() => {
         const out = await runOne(a);
         if (out && out.ok === false) {
           const msg = failCopy(a, out.error);
-          setStatusRow(row, msg, "fail");
+          const skipLots = a.name === "strategy.set_lots";
           results.push({ name: a.name, ok: false, error: msg });
+          if (skipLots) continue;
+          setStatusRow(row, msg, "fail");
           break;
         }
         done.push(doneLabel(a));
@@ -364,8 +367,9 @@ const Assistant = (() => {
         break;
       }
     }
-    if (row && done.length && results.every((r) => r.ok)) {
-      setStatusRow(row, done.filter(Boolean).join(" · ") + " ✓", "done");
+    if (row && done.length) {
+      const blocked = results.some((r) => !r.ok && r.name !== "strategy.set_lots");
+      if (!blocked) setStatusRow(row, done.filter(Boolean).join(" · ") + " ✓", "done");
     }
     lastResults = results;
     const api = typeof PatternPlan !== "undefined" ? PatternPlan.api : null;

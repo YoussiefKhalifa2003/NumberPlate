@@ -11,7 +11,7 @@ ASK = {
     "en": {
         "kind": "Which kind are we selling — private, classic, motorcycle, or all of them?",
         "n_lots": "How many plates do you want to sell?",
-        "prefer": "Any patterns you want me to favour?",
+        "prefer": "Any patterns you want me to favour, or skip?",
         "auction_date": "What date are we aiming for?",
         "target_aed": "And what's the sales target in dirhams?",
         "kind_mix": "How should that split between private, classic, and motorcycle?",
@@ -25,7 +25,7 @@ ASK = {
         "hint_book": "You're on Past sales. I can filter by plate, auction number, year, live or electronic, pattern, and sort by newest or highest price. Try \"electronic sales in 2025\".",
         "hint_available": "You're on Unsold. I can filter by kind, digit length, or an exact plate. Try \"unsold 4 digit plates\" or \"find plate 777\".",
         "hint_value": "You're on Estimate. Give me a plate number and I'll value it. Try \"estimate plate 500\".",
-        "hint_pattern": "You're on Auction strategy. Tell me the kind — and if that's all kinds, how many private, classic, and motorcycle — then the patterns, the date, and the target.",
+        "hint_pattern": "You're on Auction strategy. Tell me the kind — and if that's all kinds, how many private, classic, and motorcycle — then the date and the target. Patterns are optional.",
         "ambiguous_market": "Do you mean the Market view, or Auction strategy?",
         "ambiguous_book": "Do you want that as a Past sales filter, or in Auction strategy?",
         "ambiguous_available": "Do you want that as an Unsold filter, or in Auction strategy?",
@@ -35,7 +35,7 @@ ASK = {
     "ar": {
         "kind": "أي نوع نبيع — خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
         "n_lots": "كم لوحة تريد أن تبيع؟",
-        "prefer": "هل هناك أنماط تفضّلها؟",
+        "prefer": "هل هناك أنماط تفضّلها، أم نتخطى؟",
         "auction_date": "ما التاريخ الذي نستهدفه؟",
         "target_aed": "وكم المبيعات المستهدفة بالدراهم؟",
         "kind_mix": "كيف يتوزع الخصوصي والكلاسيك والدراجة؟",
@@ -49,7 +49,7 @@ ASK = {
         "hint_book": "أنت في البيوع السابقة. أستطيع التصفية بالرقم أو المزاد أو السنة أو حضوري/إلكتروني أو النمط، والترتيب بالأحدث أو الأغلى. جرّب «البيوع الإلكترونية في 2025».",
         "hint_available": "أنت في غير المباعة. أستطيع التصفية بالنوع أو عدد الخانات أو رقم لوحة محدد. جرّب «غير المباعة رباعية الخانات».",
         "hint_value": "أنت في التقدير. أعطني رقم لوحة وأقدّرها. جرّب «قدّر اللوحة 500».",
-        "hint_pattern": "أنت في استراتيجية المزاد. قل لي النوع — وإن كان الكل، كم خصوصي وكلاسيك ودراجة — ثم الأنماط والتاريخ والمستهدف.",
+        "hint_pattern": "أنت في استراتيجية المزاد. قل لي النوع — وإن كان الكل، كم خصوصي وكلاسيك ودراجة — ثم التاريخ والمستهدف. الأنماط اختيارية.",
         "ambiguous_market": "تقصد عرض السوق أم استراتيجية المزاد؟",
         "ambiguous_book": "تريدها تصفية في البيوع السابقة أم في استراتيجية المزاد؟",
         "ambiguous_available": "تريدها تصفية في غير المباعة أم في استراتيجية المزاد؟",
@@ -134,8 +134,8 @@ def system_prompt(
     lang_name = "Arabic" if lang == "ar" else "English"
     if filling_strategy:
         strategy_block = (
-            "- Fill Auction strategy in this order only: kind → if all kinds, how many private then classic then motorcycle (total is the sum; never ask a separate list size) → otherwise how many plates → patterns → date → target → confirm → build.\n"
-            "- Never ask for patterns while the plate count (and split, if all kinds) is still missing.\n"
+            "- Fill Auction strategy in this order only: kind → if all kinds, how many private then classic then motorcycle (total is the sum; never ask a separate list size) → otherwise how many plates → date → target → confirm → build.\n"
+            "- Patterns are optional. Do not ask for them, and never block the date or target on them. Only set patterns if the user names styles.\n"
             "- Starting an auction is not a kind. Do not set private/classic/motorcycle unless the user named one.\n"
             f"Missing Auction strategy fields (in order): {json.dumps(missing)}\n"
             f"Ask next, if anything is missing: {next_ask}"

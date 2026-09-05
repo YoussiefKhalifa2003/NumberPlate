@@ -28,8 +28,8 @@ def test_missing_kind():
     assert missing_fields({"kind": "all", "kind_mix": {"private": 10}})[0] == "mix_classic"
     assert missing_fields({"kind": "all", "kind_mix": {"private": 10, "classic": 10}})[0] == "mix_motorcycle"
     all_split = {"kind": "all", "kind_mix": {"private": 10, "classic": 10, "motorcycle": 5}, "n_lots": 25, "lots_committed": True}
-    assert missing_fields(all_split)[0] == "auction_date"
-    assert "prefer" not in missing_fields(all_split)
+    assert missing_fields(all_split)[0] == "prefer"
+    assert "auction_date" in missing_fields(all_split)
 
 
 def test_simulate_set_kind():
@@ -288,7 +288,7 @@ def test_classic_and_motorcycle_ask_lots():
         assert "pattern" not in (plan.ask or "").lower()
 
 
-def test_quantity_then_date_skips_patterns():
+def test_quantity_then_asks_patterns():
     ui = _empty_ui()
     ui["strategy"]["kind"] = "private"
     ui["tab"] = "pattern"
@@ -296,8 +296,7 @@ def test_quantity_then_date_skips_patterns():
     assert any(a.name == "strategy.set_lots" and a.n == 20 for a in plan.actions)
     assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
     assert plan.ask
-    assert "pattern" not in plan.ask.lower()
-    assert "date" in plan.ask.lower() or "aiming" in plan.ask.lower()
+    assert "pattern" in plan.ask.lower() or "favour" in plan.ask.lower() or "skip" in plan.ask.lower()
 
 
 def test_no_skips_patterns_and_asks_date():
@@ -524,8 +523,7 @@ def test_all_kinds_split_three_turns():
     mix3 = next(a for a in third.actions if a.name == "strategy.set_kind_mix")
     assert mix3.private == 10 and mix3.classic == 10 and mix3.motorcycle == 5
     assert not any(a.name == "strategy.set_lots" for a in third.actions)
-    assert "pattern" not in (third.ask or "").lower()
-    assert "date" in (third.ask or "").lower() or "aiming" in (third.ask or "").lower()
+    assert "pattern" in (third.ask or "").lower() or "favour" in (third.ask or "").lower() or "skip" in (third.ask or "").lower()
     assert "how many plates do you want to sell" not in (third.ask or "").lower()
 
 
@@ -549,7 +547,7 @@ def test_motorcycle_five_completes_split_without_set_lots():
     mix = next(a for a in plan.actions if a.name == "strategy.set_kind_mix")
     assert mix.private == 10 and mix.classic == 10 and mix.motorcycle == 5
     assert not any(a.name == "strategy.set_lots" for a in plan.actions)
-    assert "date" in (plan.ask or "").lower() or "aiming" in (plan.ask or "").lower()
+    assert "pattern" in (plan.ask or "").lower() or "favour" in (plan.ask or "").lower() or "skip" in (plan.ask or "").lower()
 
 
 def test_arabic_all_of_them_asks_split():
@@ -570,8 +568,7 @@ def test_all_kinds_split_one_turn():
     assert mix.private == 15 and mix.classic == 10 and mix.motorcycle == 5
     assert not any(a.name == "strategy.set_lots" for a in plan.actions)
     assert plan.ask
-    assert "pattern" not in plan.ask.lower()
-    assert "date" in plan.ask.lower() or "aiming" in plan.ask.lower()
+    assert "pattern" in plan.ask.lower() or "favour" in plan.ask.lower() or "skip" in plan.ask.lower()
 
 
 def test_invalid_split_mismatch():

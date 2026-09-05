@@ -253,8 +253,9 @@ function createPlanner(cfg) {
     if (next === viewStep) return;
     if (next > viewStep) {
       if (next === 4 && !built) return;
-      if (next > maxStep && next !== viewStep + 1) return;
-      if (next === viewStep + 1 && !stepReady(viewStep)) return;
+      for (let s = 1; s < next; s += 1) {
+        if (!stepReady(s)) return;
+      }
       maxStep = Math.max(maxStep, next === 4 ? 3 : next);
     }
     viewStep = next;
@@ -1725,7 +1726,6 @@ function createPlanner(cfg) {
 
   function firstIncompleteStep() {
     if (!kindReady()) return 1;
-    if (!lotsCommitted || !lotsReady()) return 1;
     if (el("type").value === "all") {
       const mix = currentKindMix();
       const keys = ["private", "classic", "motorcycle"];
@@ -1735,7 +1735,11 @@ function createPlanner(cfg) {
         keys.reduce((s, k) => s + mix[k], 0) >= MIN_LOTS &&
         keys.reduce((s, k) => s + mix[k], 0) <= MAX_LOTS;
       if (!ok) return 1;
+    } else if (!lotsCommitted || !lotsReady()) {
+      return 1;
     }
+    const prefer = readPrefer();
+    if (!prefer.length && !dateReady() && !targetReady()) return 2;
     if (!dateReady() || !targetReady()) return 3;
     if (!built) return 3;
     return 4;
@@ -1826,7 +1830,7 @@ function createPlanner(cfg) {
       if (sum < MIN_LOTS || sum > MAX_LOTS) return apiFail(t("strategy_bad_input"));
     }
     syncWizard();
-    if (pager) gotoStep(1);
+    if (pager) gotoStep(allIn ? 2 : 1);
     return apiOk();
   }
 
@@ -1840,7 +1844,7 @@ function createPlanner(cfg) {
     if (!Number.isInteger(v) || v < MIN_LOTS || v > MAX_LOTS) return apiFail(t("ai_lot_range", { n: String(n) }));
     setLots(v);
     syncWizard();
-    if (pager) gotoStep(1);
+    if (pager) gotoStep(2);
     return apiOk();
   }
 

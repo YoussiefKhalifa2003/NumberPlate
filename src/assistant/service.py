@@ -148,7 +148,7 @@ def _next_mix_field(mix: Any) -> str | None:
 
 
 def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
-    """Same order as the planner: kind → lots or all-kinds split → date → target. Patterns are optional."""
+    """Same order as the planner: kind → lots or all-kinds split → patterns (optional) → date → target."""
     s = strategy or {}
     missing: list[str] = []
     kind = s.get("kind")
@@ -169,6 +169,8 @@ def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
             missing.append("n_lots")
             return missing
 
+    if not s.get("prefer") and not s.get("auction_date") and not s.get("target_aed"):
+        missing.append("prefer")
     if not s.get("auction_date"):
         missing.append("auction_date")
     if not s.get("target_aed"):

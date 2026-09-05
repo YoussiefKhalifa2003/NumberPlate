@@ -20,6 +20,8 @@ from src.assistant.service import chat
 
 CASES = [
     ("en", "I want to make an auction strategy.", ["navigate"], None),
+    ("en", "I'd like to place an auction.", ["navigate"], "pattern"),
+    ("en", "all of them", ["strategy.set_kind"], "all"),
     ("en", "Private.", ["strategy.set_kind"], "private"),
     ("en", "Classic.", ["strategy.set_kind"], "classic"),
     ("en", "Motorcycle.", ["strategy.set_kind"], "motorcycle"),
@@ -63,6 +65,7 @@ CASES = [
     ("ar", "كلاسيك", ["strategy.set_kind"], "classic"),
     ("ar", "دراجة نارية", ["strategy.set_kind"], "motorcycle"),
     ("ar", "الكل", ["strategy.set_kind"], "all"),
+    ("ar", "كلهم", ["strategy.set_kind"], "all"),
     ("ar", "٤٠ لوحة", ["strategy.set_lots"], 40),
     ("ar", "٢٠ لوحة", ["strategy.set_lots"], 20),
     ("ar", "٥٠٠ لوحة", [], None),

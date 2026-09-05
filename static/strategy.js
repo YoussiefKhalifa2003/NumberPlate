@@ -1714,8 +1714,15 @@ function createPlanner(cfg) {
   function missingFields() {
     const missing = [];
     if (!kindReady()) missing.push("kind");
-    if (!lotsReady()) missing.push("n_lots");
-    if (el("type").value === "all" && currentKindMix() != null && !lotsReady()) missing.push("kind_mix");
+    if (el("type").value === "all") {
+      const mix = currentKindMix() || {};
+      if (!Number.isInteger(mix.private)) missing.push("mix_private");
+      else if (!Number.isInteger(mix.classic)) missing.push("mix_classic");
+      else if (!Number.isInteger(mix.motorcycle)) missing.push("mix_motorcycle");
+      else if (!lotsReady()) missing.push("kind_mix");
+    } else if (!lotsReady()) {
+      missing.push("n_lots");
+    }
     if (!patternReady()) missing.push("prefer");
     if (!dateReady()) missing.push("auction_date");
     if (!targetReady()) missing.push("target_aed");
@@ -1806,16 +1813,25 @@ function createPlanner(cfg) {
   function apiSetKindMix(mix) {
     if (el("type").value !== "all") return apiFail(t("ai_split_only_all"));
     const keys = ["private", "classic", "motorcycle"];
-    const out = {};
-    let sum = 0;
-    for (let i = 0; i < keys.length; i += 1) {
-      const n = Number(mix && mix[keys[i]]);
-      if (!Number.isInteger(n) || n < 0) return apiFail(t("strategy_split_sum", { n: String(el("lots").value || "") }));
-      out[keys[i]] = n;
-      sum += n;
+    let wrote = false;
+    keys.forEach((k) => {
+      if (mix == null || mix[k] == null || mix[k] === "") return;
+      const n = Number(mix[k]);
+      if (!Number.isInteger(n) || n < 0) return;
+      const node = $(cfg.nPrefix + k);
+      if (node) node.value = String(n);
+      wrote = true;
+    });
+    if (!wrote) return apiFail(t("strategy_split_sum", { n: String(el("lots").value || "") }));
+    applySplitToLots();
+    const complete = currentKindMix();
+    const allIn =
+      complete &&
+      keys.every((k) => Number.isInteger(complete[k]) && complete[k] >= 0);
+    if (allIn) {
+      const sum = keys.reduce((s, k) => s + complete[k], 0);
+      if (sum < MIN_LOTS || sum > MAX_LOTS) return apiFail(t("strategy_bad_input"));
     }
-    if (sum < MIN_LOTS || sum > MAX_LOTS) return apiFail(t("strategy_bad_input"));
-    setKindMix(out);
     syncWizard();
     if (pager) gotoStep(1);
     return apiOk();

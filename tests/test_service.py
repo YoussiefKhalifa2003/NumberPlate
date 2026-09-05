@@ -23,6 +23,12 @@ def test_missing_kind():
     }
     assert "kind" not in missing_fields(complete)
     assert missing_fields(complete) == []
+    assert missing_fields({"kind": "all"})[0] == "mix_private"
+    assert "n_lots" not in missing_fields({"kind": "all"})
+    assert missing_fields({"kind": "all", "kind_mix": {"private": 10}})[0] == "mix_classic"
+    assert missing_fields({"kind": "all", "kind_mix": {"private": 10, "classic": 10}})[0] == "mix_motorcycle"
+    all_split = {"kind": "all", "kind_mix": {"private": 10, "classic": 10, "motorcycle": 5}, "n_lots": 25, "lots_committed": True}
+    assert missing_fields(all_split)[0] == "prefer"
 
 
 def test_simulate_set_kind():
@@ -430,12 +436,100 @@ def test_arabic_change_kind_opens_step_one():
     assert plan.confirm is False
 
 
-def test_all_kinds_asks_quantity():
+def test_all_kinds_asks_private_split():
     plan = chat(_req("I want all kinds.", _empty_ui()), llm=FakeLLM([]))
     assert any(a.name == "strategy.set_kind" and a.kind == "all" for a in plan.actions)
+    assert not any(a.name == "strategy.set_lots" for a in plan.actions)
     assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
     assert plan.ask
     assert "pattern" not in plan.ask.lower()
+    assert "private" in plan.ask.lower()
+    assert "how many plates do you want to sell" not in plan.ask.lower()
+
+
+def test_all_of_them_asks_private_split():
+    plan = chat(_req("all of them", _empty_ui()), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_kind" and a.kind == "all" for a in plan.actions)
+    assert not any(a.name == "strategy.set_lots" for a in plan.actions)
+    assert "private" in (plan.ask or "").lower()
+
+
+def test_place_auction_does_not_set_kind():
+    llm = FakeLLM(
+        [
+            {
+                "reply": "Which kind?",
+                "actions": [{"name": "strategy.set_kind", "kind": "private"}],
+                "ask": "Which kind?",
+                "confirm": False,
+                "lang": "en",
+            }
+        ]
+    )
+    plan = chat(_req("id like to place an auction", _empty_ui()), llm=llm)
+    assert any(a.name == "navigate" and a.tab == "pattern" for a in plan.actions)
+    assert not any(a.name == "strategy.set_kind" for a in plan.actions)
+    assert "kind" in (plan.ask or "").lower() or "private" in (plan.ask or "").lower()
+
+
+def test_all_kinds_split_three_turns():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"]["kind"] = "all"
+    first = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "mix_private")},
+                {"role": "user", "content": "10"},
+            ],
+            ui,
+        ),
+        llm=FakeLLM([]),
+    )
+    mix1 = next(a for a in first.actions if a.name == "strategy.set_kind_mix")
+    assert mix1.private == 10
+    assert mix1.classic is None and mix1.motorcycle is None
+    assert not any(a.name == "strategy.set_lots" for a in first.actions)
+    assert "classic" in (first.ask or "").lower()
+
+    ui["strategy"]["kind_mix"] = {"private": 10, "classic": None, "motorcycle": None}
+    second = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "mix_classic")},
+                {"role": "user", "content": "10"},
+            ],
+            ui,
+        ),
+        llm=FakeLLM([]),
+    )
+    mix2 = next(a for a in second.actions if a.name == "strategy.set_kind_mix")
+    assert mix2.classic == 10
+    assert "motorcycle" in (second.ask or "").lower() or "دراجة" in (second.ask or "")
+
+    ui["strategy"]["kind_mix"] = {"private": 10, "classic": 10, "motorcycle": None}
+    third = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "mix_motorcycle")},
+                {"role": "user", "content": "5"},
+            ],
+            ui,
+        ),
+        llm=FakeLLM([]),
+    )
+    mix3 = next(a for a in third.actions if a.name == "strategy.set_kind_mix")
+    assert mix3.private == 10 and mix3.classic == 10 and mix3.motorcycle == 5
+    assert any(a.name == "strategy.set_lots" and a.n == 25 for a in third.actions)
+    assert "pattern" in (third.ask or "").lower()
+    assert "how many plates do you want to sell" not in (third.ask or "").lower()
+
+
+def test_arabic_all_of_them_asks_split():
+    plan = chat(_req("كلهم", _empty_ui(), lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_kind" and a.kind == "all" for a in plan.actions)
+    assert not any(a.name == "strategy.set_lots" for a in plan.actions)
+    assert "خصوصي" in (plan.ask or "")
 
 
 def test_all_kinds_split_one_turn():
@@ -457,10 +551,11 @@ def test_invalid_split_mismatch():
     ui["strategy"]["kind"] = "all"
     ui["tab"] = "pattern"
     plan = chat(_req("40 plates, 15 private, 10 classic and 5 motorcycles.", ui), llm=FakeLLM([]))
-    assert any(a.name == "strategy.set_lots" and a.n == 40 for a in plan.actions)
+    assert not any(a.name == "strategy.set_lots" for a in plan.actions)
     assert not any(a.name == "strategy.set_kind_mix" for a in plan.actions)
     assert plan.ask
     assert "pattern" not in plan.ask.lower()
+    assert "private" in plan.ask.lower() or "split" in plan.ask.lower()
 
 
 def test_correction_quantity():

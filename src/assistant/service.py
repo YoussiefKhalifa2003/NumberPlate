@@ -10,7 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
-from .normalize import _fold, extract_entities
+from .normalize import _fold, extract_entities, parse_mix_count
 from .prompt import ack_text, ask_text, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
@@ -99,15 +99,32 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]]) -> str:
     return ""
 
 
+_MIX_KINDS = ("private", "classic", "motorcycle")
+_MIX_ASK = {
+    "private": "mix_private",
+    "classic": "mix_classic",
+    "motorcycle": "mix_motorcycle",
+}
+
+
+def _mix_ints(mix: Any) -> dict[str, int]:
+    if not isinstance(mix, dict):
+        return {}
+    out: dict[str, int] = {}
+    for key in _MIX_KINDS:
+        v = mix.get(key)
+        if isinstance(v, int) and v >= 0:
+            out[key] = v
+    return out
+
+
 def _mix_ok(kind: str | None, mix: Any, n_lots: Any) -> bool:
     if kind != "all":
         return True
-    if not isinstance(mix, dict):
+    vals = _mix_ints(mix)
+    if len(vals) != 3:
         return False
-    vals = [mix.get("private"), mix.get("classic"), mix.get("motorcycle")]
-    if not all(isinstance(v, int) and v >= 0 for v in vals):
-        return False
-    total = int(vals[0]) + int(vals[1]) + int(vals[2])
+    total = vals["private"] + vals["classic"] + vals["motorcycle"]
     if total < MIN_LOTS or total > MAX_LOTS:
         return False
     if isinstance(n_lots, int) and total != n_lots:
@@ -115,8 +132,23 @@ def _mix_ok(kind: str | None, mix: Any, n_lots: Any) -> bool:
     return True
 
 
+def _next_mix_field(mix: Any) -> str | None:
+    """Next all-kinds split prompt. Total is the sum — never a separate list-size ask."""
+    vals = mix if isinstance(mix, dict) else {}
+    for key, field in _MIX_ASK.items():
+        v = vals.get(key)
+        if v is None or v == "":
+            return field
+        if not isinstance(v, int) or v < 0:
+            return field
+    total = int(vals["private"]) + int(vals["classic"]) + int(vals["motorcycle"])
+    if total < MIN_LOTS or total > MAX_LOTS:
+        return "lot_range"
+    return None
+
+
 def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
-    """Same order as the planner: kind → lots (and split if all) → pattern → date → target."""
+    """Same order as the planner: kind → lots or all-kinds split → pattern → date → target."""
     s = strategy or {}
     missing: list[str] = []
     kind = s.get("kind")
@@ -124,22 +156,18 @@ def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
         missing.append("kind")
         return missing
 
-    n = s.get("n_lots")
-    committed = bool(s.get("lots_committed"))
-    n_ok = committed and isinstance(n, int) and MIN_LOTS <= n <= MAX_LOTS
-    if not n_ok:
-        missing.append("n_lots")
-
     if kind == "all":
-        mix = s.get("kind_mix")
-        if n_ok:
-            if not _mix_ok(kind, mix, n):
-                missing.append("kind_mix")
-        elif isinstance(mix, dict) and not _mix_ok(kind, mix, None):
-            missing.append("kind_mix")
-
-    if missing:
-        return missing
+        slot = _next_mix_field(s.get("kind_mix"))
+        if slot:
+            missing.append(slot)
+            return missing
+    else:
+        n = s.get("n_lots")
+        committed = bool(s.get("lots_committed"))
+        n_ok = committed and isinstance(n, int) and MIN_LOTS <= n <= MAX_LOTS
+        if not n_ok:
+            missing.append("n_lots")
+            return missing
 
     prefer = s.get("prefer") or []
     if not prefer:
@@ -166,14 +194,15 @@ def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[st
                 strat["kind_mix"] = None
         elif name == "strategy.set_kind_mix":
             strat["kind"] = "all"
-            strat["kind_mix"] = {
-                "private": raw.get("private"),
-                "classic": raw.get("classic"),
-                "motorcycle": raw.get("motorcycle"),
-            }
-            total = int(raw.get("private") or 0) + int(raw.get("classic") or 0) + int(raw.get("motorcycle") or 0)
-            strat["n_lots"] = total
-            strat["lots_committed"] = True
+            prev = dict(strat.get("kind_mix") or {})
+            for key in _MIX_KINDS:
+                if raw.get(key) is not None:
+                    prev[key] = raw.get(key)
+            strat["kind_mix"] = prev
+            if _mix_ok("all", prev, None):
+                total = int(prev["private"]) + int(prev["classic"]) + int(prev["motorcycle"])
+                strat["n_lots"] = total
+                strat["lots_committed"] = True
         elif name == "strategy.set_lots":
             strat["n_lots"] = raw.get("n")
             strat["lots_committed"] = True
@@ -320,6 +349,37 @@ def _picked_filter(text: str) -> bool:
 
 def _asked_prefer(last_assistant: str) -> bool:
     return (last_assistant or "") in {ask_text("en", "prefer"), ask_text("ar", "prefer")}
+
+
+def _asked_mix_slot(last_assistant: str, missing: list[str] | None = None) -> str | None:
+    last = (last_assistant or "").strip()
+    for key in ("mix_private", "mix_classic", "mix_motorcycle"):
+        if last in {ask_text("en", key), ask_text("ar", key)}:
+            return key
+    if last in {ask_text("en", "kind_mix"), ask_text("ar", "kind_mix")}:
+        return "mix_private"
+    if missing and missing[0] in ("mix_private", "mix_classic", "mix_motorcycle"):
+        return missing[0]
+    return None
+
+
+def _apply_mix_answer(entities: dict[str, Any], user_text: str, last_assistant: str, missing: list[str]) -> None:
+    """A bare 0–80 after a split prompt fills that kind, not the list size."""
+    slot = _asked_mix_slot(last_assistant, missing)
+    if not slot:
+        return
+    if entities.get("kind_mix") and len(_mix_ints(entities.get("kind_mix"))) == 3:
+        return
+    n = parse_mix_count(user_text)
+    if n is None:
+        return
+    key = slot.replace("mix_", "")
+    if key not in _MIX_KINDS:
+        return
+    entities["kind_mix"] = {key: n}
+    entities["kind"] = "all"
+    entities["n_lots"] = None
+    entities["q"] = None
 
 
 def _tab_intent(tab: str | None) -> str | None:
@@ -486,35 +546,47 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         actions.append({"name": "estimate.value", "number": q, "plate_type": plate_kind})
         return actions
 
+    ui_strat = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
+    mix_new = _mix_ints(mix)
+    merged_mix = dict(_mix_ints(ui_strat.get("kind_mix")))
+    merged_mix.update(mix_new)
+    if mix_new:
+        kind = "all"
+
     if tab and not lookup:
         actions.append({"name": "navigate", "tab": tab})
-    if mix and _mix_ok("all", mix, None):
-        kind = "all"
     if kind:
         actions.append({"name": "strategy.set_kind", "kind": kind})
         if tab is None:
             actions.append({"name": "navigate", "tab": "pattern"})
     lots = entities.get("n_lots")
-    if mix:
-        total = int(mix.get("private") or 0) + int(mix.get("classic") or 0) + int(mix.get("motorcycle") or 0)
-        if MIN_LOTS <= total <= MAX_LOTS:
-            if isinstance(lots, int) and lots != total:
-                pass
-            else:
-                if not (isinstance(lots, int) and MIN_LOTS <= lots <= MAX_LOTS):
-                    lots = total
-                actions.append(
-                    {
-                        "name": "strategy.set_kind_mix",
-                        "private": int(mix["private"]),
-                        "classic": int(mix["classic"]),
-                        "motorcycle": int(mix["motorcycle"]),
-                    }
-                )
+    mix_applied = False
+    if mix_new and _mix_ok("all", merged_mix, None):
+        total = merged_mix["private"] + merged_mix["classic"] + merged_mix["motorcycle"]
+        if isinstance(lots, int) and lots != total:
+            pass
+        else:
+            lots = total
+            actions.append(
+                {
+                    "name": "strategy.set_kind_mix",
+                    "private": merged_mix["private"],
+                    "classic": merged_mix["classic"],
+                    "motorcycle": merged_mix["motorcycle"],
+                }
+            )
+            mix_applied = True
+    elif mix_new:
+        actions.append({"name": "strategy.set_kind_mix", **mix_new})
+        mix_applied = True
+    all_mode = kind == "all" or ui_strat.get("kind") == "all" or bool(mix_new)
     if isinstance(lots, int) and MIN_LOTS <= lots <= MAX_LOTS:
-        actions.append({"name": "strategy.set_lots", "n": lots})
-        if tab is None and not kind and not any(x.get("name") == "navigate" for x in actions):
-            actions.append({"name": "navigate", "tab": "pattern"})
+        if all_mode and not (mix_applied and _mix_ok("all", merged_mix, None)):
+            pass
+        else:
+            actions.append({"name": "strategy.set_lots", "n": lots})
+            if tab is None and not kind and not any(x.get("name") == "navigate" for x in actions):
+                actions.append({"name": "navigate", "tab": "pattern"})
     pats = entities.get("patterns")
     if pats:
         actions.append({"name": "strategy.set_patterns", "patterns": pats})
@@ -529,7 +601,17 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     if dt:
         actions.append({"name": "strategy.set_date", "date": dt})
     section = entities.get("revise") or entities.get("section")
-    step = {"kind": 1, "n_lots": 1, "prefer": 2, "target_aed": 3, "auction_date": 3}.get(section or "")
+    step = {
+        "kind": 1,
+        "n_lots": 1,
+        "kind_mix": 1,
+        "mix_private": 1,
+        "mix_classic": 1,
+        "mix_motorcycle": 1,
+        "prefer": 2,
+        "target_aed": 3,
+        "auction_date": 3,
+    }.get(section or "")
     if step and (entities.get("revise") or entities.get("change")):
         if not any(a.get("name") == "strategy.go_step" for a in actions):
             actions.append({"name": "strategy.go_step", "n": step})
@@ -566,13 +648,14 @@ def prune_strategy_actions(actions: list[dict[str, Any]], ui_state: dict[str, An
         sim = simulate(ui_state, kept)
         miss = missing_fields(sim.get("strategy") if isinstance(sim.get("strategy"), dict) else {})
         kind_now = (sim.get("strategy") or {}).get("kind")
+        size_miss = ("kind", "n_lots", "kind_mix", "mix_private", "mix_classic", "mix_motorcycle", "lot_range")
         if name == "strategy.set_kind_mix" and kind_now != "all":
             continue
-        if name == "strategy.set_patterns" and any(k in miss for k in ("kind", "n_lots", "kind_mix")):
+        if name == "strategy.set_patterns" and any(k in miss for k in size_miss):
             continue
-        if name == "strategy.set_date" and any(k in miss for k in ("kind", "n_lots", "kind_mix", "prefer")):
+        if name == "strategy.set_date" and any(k in miss for k in (*size_miss, "prefer")):
             continue
-        if name == "strategy.set_target" and any(k in miss for k in ("kind", "n_lots", "kind_mix", "prefer")):
+        if name == "strategy.set_target" and any(k in miss for k in (*size_miss, "prefer")):
             continue
         kept.append(a)
     return kept
@@ -590,6 +673,18 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     missing = missing_fields(strategy)
     tab_now = str(ui_state.get("tab") or "")
     last_assistant = _last_assistant_text(req.messages)
+    _apply_mix_answer(entities, user_text, last_assistant, missing)
+    preview_mix = dict(_mix_ints(strategy.get("kind_mix")))
+    preview_mix.update(_mix_ints(entities.get("kind_mix")))
+    if len(preview_mix) == 3:
+        mix_total = preview_mix["private"] + preview_mix["classic"] + preview_mix["motorcycle"]
+        if mix_total < MIN_LOTS or mix_total > MAX_LOTS:
+            return PlanOut(
+                reply=ask_text(lang, "lot_range"),
+                ask=ask_text(lang, "lot_range"),
+                confirm=False,
+                lang=lang,
+            )
 
     # "yes" answers whatever was last asked. It must not wake the wizard on its own.
     if entities.get("yes") and not _awaiting_yes(ui_state, strategy, last_assistant, lang):
@@ -714,6 +809,8 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
 
     model_actions, _errs = validate_actions(raw_plan.get("actions"))
     merged = prune_strategy_actions(merge_actions(rule_actions, model_actions), ui_state)
+    if entities.get("kind") is None:
+        merged = [a for a in merged if a.get("name") != "strategy.set_kind"]
     if not strategy_flow:
         keep = {a.get("name") for a in rule_actions} | {"set_language"} | set(SERVER_NAMES)
         if entities.get("tab") or any(a.get("name") == "navigate" for a in rule_actions):
@@ -758,7 +855,17 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     confirm = False
     wizard_questions = {
         ask_text(lang, k)
-        for k in ("kind", "n_lots", "prefer", "auction_date", "target_aed", "kind_mix")
+        for k in (
+            "kind",
+            "n_lots",
+            "prefer",
+            "auction_date",
+            "target_aed",
+            "kind_mix",
+            "mix_private",
+            "mix_classic",
+            "mix_motorcycle",
+        )
     }
     if not strategy_flow:
         if ask in wizard_questions:
@@ -832,6 +939,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         ask_key = {
             "kind": "kind",
             "n_lots": "n_lots",
+            "kind_mix": "mix_private",
             "prefer": "prefer",
             "target_aed": "change_target",
             "auction_date": "auction_date",

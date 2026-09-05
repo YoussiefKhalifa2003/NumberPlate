@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TABS = ("market", "pattern", "value", "book", "available")
 KINDS = ("all", "private", "classic", "motorcycle")
@@ -40,16 +40,24 @@ class StrategySetKind(Frozen):
 
 class StrategySetKindMix(Frozen):
     name: Literal["strategy.set_kind_mix"] = "strategy.set_kind_mix"
-    private: int
-    classic: int
-    motorcycle: int
+    private: int | None = None
+    classic: int | None = None
+    motorcycle: int | None = None
 
     @field_validator("private", "classic", "motorcycle")
     @classmethod
-    def _nonneg(cls, v: int) -> int:
+    def _nonneg(cls, v: int | None) -> int | None:
+        if v is None:
+            return v
         if v < 0:
             raise ValueError("kind split cannot be negative")
         return v
+
+    @model_validator(mode="after")
+    def _one_count(self) -> "StrategySetKindMix":
+        if self.private is None and self.classic is None and self.motorcycle is None:
+            raise ValueError("kind split needs a number")
+        return self
 
 
 class StrategySetLots(Frozen):

@@ -17,6 +17,7 @@ Typical price in this project always means the **median** of real sales on file.
 | **Estimate** | Type a plate. Distinctive numbers are priced from the premium book. Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams. |
 | **Past sales** | The sold book. Search is an **exact** plate number. |
 | **Unsold** | Distinctive plates still listed. Search is an **exact** plate number, filtered as you type. |
+| **Assistant** | Bottom-right copilot. Speaks English and Arabic. It fills Auction strategy and can open the other tabs. It does not invent plates or prices. |
 
 ---
 
@@ -32,6 +33,20 @@ py -3.12 -m uvicorn app:app --host 127.0.0.1 --port 8766
 Open [http://127.0.0.1:8766/](http://127.0.0.1:8766/).
 
 `python app.py` is the same app on port **8765**.
+
+### Assistant (optional)
+
+The copilot talks to **Ollama on this machine**. Nothing is sent to a cloud API.
+
+```bash
+ollama pull qwen3:8b
+```
+
+If that model is missing, it falls back to `qwen3-vl:8b` when that is already installed. Start Ollama, then open the **Assistant** button (bottom right). If Ollama is down, the rest of the site still works.
+
+Optional env: `OLLAMA_URL` (default `http://127.0.0.1:11434`), `ASSISTANT_MODEL` (default `qwen3:8b`).
+
+The assistant search is the same **exact** plate match as the tabs. “Containing 333” is refused. Auction strategy still allows **8 to 80** lots.
 
 If estimates fail with a missing-model error:
 
@@ -81,6 +96,8 @@ src/
   predict.py           Estimate, comps, trend
   dashboard.py         Market charts (real aggregates)
   strategy.py          Auction list builder
+  assistant/           Copilot: schema, tools, Ollama, chat
+  queries.py           Shared sold / unsold filters
   train.py             Quantile models and time split
 data/                  sold / unsold parquet, market snapshot
 models/                fitted model and holdout metrics
@@ -107,6 +124,9 @@ The UI is static files from disk. Hard-refresh after a pull if the browser keeps
 | `POST` | `/api/strategy` | Build the lot list |
 | `POST` | `/api/strategy/progress` | Same build, NDJSON stages |
 | `GET` | `/api/strategy/export` | CSV of that list |
+| `GET` | `/api/assistant/health` | Ollama reachability |
+| `GET` | `/api/assistant/tools` | Typed action catalogue |
+| `POST` | `/api/assistant/chat` | Copilot turn (local Ollama) |
 
 ---
 

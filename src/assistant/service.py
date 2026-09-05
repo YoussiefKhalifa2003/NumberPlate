@@ -1,0 +1,441 @@
+"""Orchestrate NLU → validated actions → server data tools. Stateless per request."""
+
+from __future__ import annotations
+
+import copy
+import re
+from typing import Any
+
+from pydantic import TypeAdapter, ValidationError
+
+from .data_tools import run_data_tool
+from .llm import FakeLLM, LLM, OllamaError
+from .normalize import extract_entities
+from .prompt import ask_text, system_prompt
+from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
+from .schema import (
+    MAX_LOTS,
+    MIN_LOTS,
+    Action,
+    ChatIn,
+    PlanOut,
+    action_from_dict,
+    plan_json_schema,
+)
+
+_ACTION_ADAPTER = TypeAdapter(list[Action])
+_NUMBER_RE = re.compile(r"\d[\d,]{2,}")
+
+
+def missing_fields(strategy: dict[str, Any] | None) -> list[str]:
+    s = strategy or {}
+    missing: list[str] = []
+    kind = s.get("kind")
+    if kind not in ("all", "private", "classic", "motorcycle"):
+        missing.append("kind")
+    n = s.get("n_lots")
+    try:
+        n_ok = isinstance(n, int) and MIN_LOTS <= n <= MAX_LOTS
+    except TypeError:
+        n_ok = False
+    if not n_ok:
+        missing.append("n_lots")
+    prefer = s.get("prefer") or []
+    if not prefer:
+        missing.append("prefer")
+    if not s.get("auction_date"):
+        missing.append("auction_date")
+    if not s.get("target_aed"):
+        missing.append("target_aed")
+    if kind == "all" and s.get("kind_mix") is not None:
+        mix = s.get("kind_mix") or {}
+        vals = [mix.get("private"), mix.get("classic"), mix.get("motorcycle")]
+        if any(v is None for v in vals):
+            missing.append("kind_mix")
+    # server may also receive planner missing[]
+    extra = [m for m in (s.get("missing") or []) if m not in missing]
+    return missing + extra
+
+
+def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[str, Any]:
+    state = copy.deepcopy(ui_state)
+    strat = dict(state.get("strategy") or {})
+    for raw in actions:
+        name = raw.get("name")
+        if name == "navigate":
+            state["tab"] = raw.get("tab")
+        elif name == "set_language":
+            state["lang"] = raw.get("lang")
+        elif name == "strategy.set_kind":
+            strat["kind"] = raw.get("kind")
+        elif name == "strategy.set_kind_mix":
+            strat["kind_mix"] = {
+                "private": raw.get("private"),
+                "classic": raw.get("classic"),
+                "motorcycle": raw.get("motorcycle"),
+            }
+            total = int(raw.get("private") or 0) + int(raw.get("classic") or 0) + int(raw.get("motorcycle") or 0)
+            strat["n_lots"] = total
+        elif name == "strategy.set_lots":
+            strat["n_lots"] = raw.get("n")
+        elif name == "strategy.set_patterns":
+            strat["prefer"] = list(raw.get("patterns") or [])
+        elif name == "strategy.set_target":
+            strat["target_aed"] = raw.get("amount_aed")
+        elif name == "strategy.set_date":
+            strat["auction_date"] = raw.get("date")
+        elif name == "unsold.search":
+            state["tab"] = "available"
+        elif name == "sold.search":
+            state["tab"] = "book"
+        elif name == "estimate.value":
+            state["tab"] = "value"
+    state["strategy"] = strat
+    return state
+
+
+def _dump_action(a: Action) -> dict[str, Any]:
+    return a.model_dump()
+
+
+def validate_actions(raw_list: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    if not raw_list:
+        return [], []
+    if not isinstance(raw_list, list):
+        return [], ["actions must be a list"]
+    out: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for item in raw_list:
+        if not isinstance(item, dict):
+            errors.append("action must be an object")
+            continue
+        try:
+            act = action_from_dict(item)
+        except (ValidationError, ValueError) as exc:
+            errors.append(str(exc))
+            continue
+        out.append(_dump_action(act))
+    return out, errors
+
+
+def _numbers_in(text: str) -> set[str]:
+    found = set()
+    for m in _NUMBER_RE.findall(text or ""):
+        found.add(re.sub(r"[^\d]", "", m))
+    return {n for n in found if n}
+
+
+def allowed_numbers(user_text: str, ui_state: dict[str, Any], entities: dict[str, Any], tool_results: list[dict]) -> set[str]:
+    pool = _numbers_in(user_text)
+    pool |= _numbers_in(entities.get("normalized_text") or "")
+    for v in (entities.get("q"), entities.get("date"), entities.get("amount_aed"), entities.get("n_lots")):
+        if v is not None:
+            pool |= _numbers_in(str(v).replace("-", ""))
+    strat = ui_state.get("strategy") or {}
+    for v in (strat.get("n_lots"), strat.get("target_aed"), strat.get("auction_date"), strat.get("kind")):
+        if v is not None:
+            pool |= _numbers_in(str(v).replace("-", ""))
+    for tr in tool_results:
+        pool |= _numbers_in(str(tr))
+    pool |= _numbers_in(str(ui_state.get("unsold")))
+    pool |= _numbers_in(str(ui_state.get("book")))
+    return pool
+
+
+def grounding_ok(reply: str, allowed: set[str]) -> bool:
+    for n in _numbers_in(reply):
+        if n not in allowed and n.lstrip("0") not in allowed:
+            return False
+    return True
+
+
+def _user_text(messages: list[dict[str, Any]]) -> str:
+    for m in reversed(messages or []):
+        if m.get("role") == "user":
+            return str(m.get("content") or "")
+    return ""
+
+
+def _fallback_plan(lang: str, missing: list[str], entities: dict[str, Any]) -> PlanOut:
+    if entities.get("contains"):
+        return PlanOut(reply=ask_text(lang, "exact_only"), ask=ask_text(lang, "exact_only"), confirm=False, lang=lang)
+    key = missing[0] if missing else "offline_ask"
+    q = ask_text(lang, key)
+    return PlanOut(reply=q, ask=q, confirm=False, lang=lang)
+
+
+def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Safe rule-based actions from extractors. LLM may add more; these are never guesses."""
+    actions: list[dict[str, Any]] = []
+    intent = entities.get("intent")
+    lookup = intent in ("count_unsold", "count_sold", "search_unsold", "search_sold", "estimate")
+    kind = entities.get("kind")
+    q = entities.get("q")
+    tab = entities.get("tab")
+    plate_kind = kind if kind in ("private", "classic", "motorcycle") else "private"
+
+    if intent == "count_unsold":
+        a: dict[str, Any] = {"name": "data.count_unsold", "plate_type": plate_kind}
+        if q:
+            a["q"] = q
+        actions.append(a)
+        return actions
+    if intent == "count_sold":
+        a = {"name": "data.count_sold", "plate_type": plate_kind}
+        if q:
+            a["q"] = q
+        actions.append(a)
+        return actions
+    if intent == "search_unsold":
+        a = {"name": "unsold.search", "plate_type": plate_kind}
+        if q:
+            a["q"] = q
+        actions.append(a)
+        return actions
+    if intent == "search_sold":
+        a = {"name": "sold.search", "plate_type": plate_kind}
+        if q:
+            a["q"] = q
+        actions.append(a)
+        return actions
+    if intent == "estimate" and q:
+        actions.append({"name": "estimate.value", "number": q, "plate_type": plate_kind})
+        return actions
+
+    if tab and not lookup:
+        actions.append({"name": "navigate", "tab": tab})
+    if kind:
+        actions.append({"name": "strategy.set_kind", "kind": kind})
+        if tab is None:
+            actions.append({"name": "navigate", "tab": "pattern"})
+    lots = entities.get("n_lots")
+    if isinstance(lots, int) and MIN_LOTS <= lots <= MAX_LOTS:
+        actions.append({"name": "strategy.set_lots", "n": lots})
+    pats = entities.get("patterns")
+    if pats:
+        actions.append({"name": "strategy.set_patterns", "patterns": pats})
+    if entities.get("proceed") and not pats:
+        strat = ui_state.get("strategy") or {}
+        if not (strat.get("prefer") or []):
+            actions.append({"name": "strategy.set_patterns", "patterns": ["any"]})
+    amount = entities.get("amount_aed")
+    if isinstance(amount, int) and amount >= 50_000:
+        actions.append({"name": "strategy.set_target", "amount_aed": amount})
+    dt = entities.get("date")
+    if dt:
+        actions.append({"name": "strategy.set_date", "date": dt})
+    return actions
+
+
+def merge_actions(base: list[dict[str, Any]], extra: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Later extra wins per name (except navigate which we keep first)."""
+    by_name: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for a in base + extra:
+        n = a.get("name")
+        if not n:
+            continue
+        if n not in by_name:
+            order.append(n)
+        by_name[n] = a
+    return [by_name[n] for n in order]
+
+
+def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
+    llm = llm or _default_llm()
+    lang = "ar" if req.lang == "ar" else "en"
+    ui_state = req.ui_state or {}
+    user_text = _user_text(req.messages)
+    entities = extract_entities(user_text, ui_state)
+    strategy = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
+    missing = missing_fields(strategy)
+
+    if entities.get("contains") and not entities.get("q"):
+        return _fallback_plan(lang, missing, entities)
+    if entities.get("contains"):
+        # they named a number but asked for contains — refuse, do not search-as-contains
+        return PlanOut(
+            reply=ask_text(lang, "exact_only"),
+            ask=ask_text(lang, "exact_only"),
+            confirm=False,
+            lang=lang,
+        )
+
+    lots = entities.get("n_lots")
+    if isinstance(lots, int) and (lots < MIN_LOTS or lots > MAX_LOTS):
+        return PlanOut(
+            reply=ask_text(lang, "lot_range"),
+            ask=ask_text(lang, "lot_range"),
+            confirm=False,
+            lang=lang,
+        )
+
+    rule_actions = _entities_to_actions(entities, ui_state)
+    schema = plan_json_schema()
+    sys = system_prompt(ui_state, entities, lang, missing)
+    messages = [{"role": "system", "content": sys}]
+    for m in req.messages[-12:]:
+        role = m.get("role")
+        if role in ("user", "assistant") and m.get("content"):
+            messages.append({"role": role, "content": str(m.get("content"))})
+    if req.last_results:
+        messages.append({"role": "user", "content": "Last action results (facts): " + str(req.last_results)[:2000]})
+
+    raw_plan: dict[str, Any] | None = None
+    parse_error = None
+    for attempt in range(2):
+        try:
+            raw_plan = llm.plan(messages, schema)
+        except OllamaError:
+            raise
+        except Exception as exc:
+            parse_error = str(exc)
+            raw_plan = None
+        if raw_plan is not None and not isinstance(raw_plan.get("actions"), list) and "actions" in raw_plan:
+            parse_error = "actions must be a list"
+            raw_plan = None
+        if raw_plan is not None:
+            break
+        messages.append(
+            {
+                "role": "user",
+                "content": f"Your last output was invalid ({parse_error}). Return JSON matching the schema only.",
+            }
+        )
+    if raw_plan is None:
+        plan = _fallback_plan(lang, missing, entities)
+        plan.actions = [action_from_dict(a) for a in rule_actions] if rule_actions else []
+        return _finalize(plan, lang, ui_state, entities, user_text, [], missing)
+
+    model_actions, _errs = validate_actions(raw_plan.get("actions"))
+    merged = merge_actions(rule_actions, model_actions)
+
+    tool_results: list[dict[str, Any]] = []
+    client_actions: list[dict[str, Any]] = []
+    rounds = 0
+    pending = list(merged)
+    while pending and rounds < 3:
+        rounds += 1
+        next_pending: list[dict[str, Any]] = []
+        for a in pending:
+            name = a.get("name")
+            if name in SERVER_NAMES:
+                result = run_data_tool(name, a)
+                tool_results.append(result)
+            elif name in CLIENT_NAMES:
+                client_actions.append(a)
+            else:
+                continue
+        if any(a.get("name") in SERVER_NAMES for a in pending) and rounds < 2:
+            messages.append({"role": "assistant", "content": json_dumps({"tool_results": tool_results})})
+            messages.append({"role": "user", "content": "Use only these tool_results for numbers. Return any remaining client actions."})
+            try:
+                follow = llm.plan(messages, schema)
+            except Exception:
+                break
+            more, _ = validate_actions(follow.get("actions"))
+            pending = [a for a in more if a.get("name") not in {x.get("name") for x in client_actions}]
+            raw_plan.setdefault("reply", follow.get("reply") or raw_plan.get("reply"))
+            continue
+        break
+
+    reply = str(raw_plan.get("reply") or "")
+    ask = raw_plan.get("ask")
+    confirm = bool(raw_plan.get("confirm"))
+
+    user_confirmed = bool(entities.get("yes"))
+    stripped: list[dict[str, Any]] = []
+    had_confirm_action = False
+    for a in client_actions:
+        if a.get("name") in CONFIRM_NAMES:
+            had_confirm_action = True
+            if user_confirmed:
+                stripped.append(a)
+            else:
+                confirm = True
+        else:
+            stripped.append(a)
+    client_actions = stripped
+
+    sim = simulate(ui_state, client_actions)
+    missing_after = missing_fields(sim.get("strategy") if isinstance(sim.get("strategy"), dict) else {})
+    if not missing_after and client_actions and not user_confirmed:
+        # strategy looks complete — ask to confirm before build
+        has_strategy = any(str(a.get("name")).startswith("strategy.set_") for a in client_actions)
+        if has_strategy or (not missing and strategy):
+            confirm = True
+
+    if user_confirmed and not missing_after:
+        if not any(a.get("name") == "strategy.build_list" for a in client_actions):
+            if not (strategy or {}).get("built"):
+                client_actions.append({"name": "strategy.build_list"})
+                confirm = False
+
+    if entities.get("proceed") and "prefer" in missing_after:
+        if not any(a.get("name") == "strategy.set_patterns" for a in client_actions):
+            client_actions.append({"name": "strategy.set_patterns", "patterns": ["any"]})
+            sim = simulate(ui_state, client_actions)
+            missing_after = missing_fields(sim.get("strategy") if isinstance(sim.get("strategy"), dict) else {})
+
+    typed: list[Action] = []
+    for a in client_actions:
+        try:
+            typed.append(action_from_dict(a))
+        except (ValidationError, ValueError):
+            continue
+
+    if not ask and missing_after and not confirm:
+        ask = ask_text(lang, missing_after[0])
+        if not reply:
+            reply = ask
+
+    plan = PlanOut(
+        reply=reply or (ask or ""),
+        actions=typed,
+        ask=ask,
+        confirm=confirm,
+        lang=lang,  # type: ignore[arg-type]
+        tool_results=tool_results or None,
+    )
+    return _finalize(plan, lang, ui_state, entities, user_text, tool_results, missing_after)
+
+
+def json_dumps(obj: Any) -> str:
+    import json
+
+    return json.dumps(obj, ensure_ascii=False, default=str)
+
+
+def _finalize(
+    plan: PlanOut,
+    lang: str,
+    ui_state: dict[str, Any],
+    entities: dict[str, Any],
+    user_text: str,
+    tool_results: list[dict[str, Any]],
+    missing: list[str],
+) -> PlanOut:
+    allowed = allowed_numbers(user_text, ui_state, entities, tool_results)
+    if plan.reply and not grounding_ok(plan.reply, allowed):
+        key = missing[0] if missing else "offline_ask"
+        plan.reply = ask_text(lang, key)
+        plan.ask = plan.ask or plan.reply
+    plan.lang = lang  # type: ignore[assignment]
+    return plan
+
+
+_LLM: LLM | None = None
+
+
+def _default_llm() -> LLM:
+    global _LLM
+    if _LLM is None:
+        from .llm import OllamaClient
+
+        _LLM = OllamaClient()
+    return _LLM
+
+
+def set_llm(llm: LLM | None) -> None:
+    global _LLM
+    _LLM = llm

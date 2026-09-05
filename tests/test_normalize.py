@@ -9,9 +9,11 @@ from src.assistant.normalize import (
     parse_kind_mix,
     parse_lots,
     parse_mix_count,
+    parse_section,
     parse_year,
     wants_start_strategy,
     parse_patterns,
+    is_keep,
     is_no,
     wants_contains,
     wants_reset,
@@ -145,3 +147,28 @@ def test_year_on_market():
     assert parse_year("i wanna look at 2025", "market") == "2025"
     assert parse_year("plate 5000", "market") is None
     assert parse_year("show me 2025", "pattern") is None
+
+
+def test_parse_section_change_menu():
+    assert parse_section("Kind") == "kind"
+    assert parse_section("How many plates") == "n_lots"
+    assert parse_section("i wanna change the number of plates") == "n_lots"
+    assert parse_section("Pattern") == "prefer"
+    assert parse_section("Date") == "auction_date"
+    assert parse_section("Target sales") == "target_aed"
+    assert parse_section("change the price") == "target_aed"
+    assert parse_section("عدد اللوحات") == "n_lots"
+    assert parse_section("motorcycle plates") is None
+    assert parse_section("Plates") == "n_lots"
+    assert parse_section("اللوحات") == "n_lots"
+    assert parse_section("change the plates") == "n_lots"
+    assert parse_section("change the kind and how many") == "kind"
+    assert parse_section("Split") == "kind_mix"
+    assert parse_section("Patterns") == "prefer"
+
+
+def test_is_keep_whole_utterance():
+    assert is_keep("keep it")
+    assert is_keep("keep the date")
+    assert is_keep("نفس التاريخ")
+    assert not is_keep("all the same digits")

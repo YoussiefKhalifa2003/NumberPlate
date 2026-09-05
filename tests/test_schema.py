@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.assistant.schema import (
+    StrategyGoStep,
     StrategySetKind,
     StrategySetKindMix,
     StrategySetLots,
@@ -57,3 +58,13 @@ def test_action_from_dict_ok():
     a = action_from_dict({"name": "strategy.set_kind", "kind": "private"})
     assert a.name == "strategy.set_kind"
     assert a.kind == "private"
+
+
+def test_go_step_section_optional():
+    bare = action_from_dict({"name": "strategy.go_step", "n": 1})
+    assert bare.n == 1
+    assert bare.section is None
+    tagged = action_from_dict({"name": "strategy.go_step", "n": 3, "section": "target_aed"})
+    assert tagged.section == "target_aed"
+    with pytest.raises(ValidationError):
+        StrategyGoStep(n=1, section="nope")

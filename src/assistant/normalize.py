@@ -28,12 +28,45 @@ KIND_WORDS: dict[str, str] = {
     "all kinds": "all",
     "all kind": "all",
     "all types": "all",
+    "all of them": "all",
+    "all of it": "all",
     "every kind": "all",
+    "every type": "all",
     "الكل": "all",
+    "كلهم": "all",
+    "جميع الأنواع": "all",
+    "جميع الانواع": "all",
     "كل الأنواع": "all",
     "كل الانواع": "all",
     "كل الأنواع": "all",
 }
+
+# Starting the wizard is not a kind. Do not match a lone "auction" — that is often a past-sale number.
+START_STRATEGY_PHRASES = (
+    "place an auction",
+    "place a auction",
+    "start an auction",
+    "start a auction",
+    "make an auction",
+    "hold an auction",
+    "create an auction",
+    "run an auction",
+    "put on auction",
+    "like to auction",
+    "want to auction",
+    "want an auction",
+    "sell at auction",
+    "place auction",
+    "سوي مزاد",
+    "اسوي مزاد",
+    "نسوي مزاد",
+    "اريد مزاد",
+    "ابي مزاد",
+    "ابغى مزاد",
+    "ابدا مزاد",
+    "نبدا مزاد",
+    "حط مزاد",
+)
 
 PATTERN_WORDS: dict[str, str] = {
     "palindrome": "palindrome",
@@ -436,6 +469,20 @@ def parse_kind(text: str) -> str | None:
     return None
 
 
+def wants_start_strategy(text: str) -> bool:
+    """User wants to open Auction strategy, without naming a kind."""
+    fold = _fold(text)
+    if re.search(r"\bauction\s*#?\s*\d", fold) or re.search(r"\bمزاد\s*#?\s*\d", fold):
+        return False
+    if any(_fold(p) in fold for p in START_STRATEGY_PHRASES):
+        return True
+    if re.search(r"\b(place|start|make|hold|create|run)\b.{0,24}\bauction\b", fold):
+        return True
+    if re.search(r"(سوي|اسوي|نسوي|ابدا|نبدا|حط).{0,16}مزاد", fold):
+        return True
+    return False
+
+
 def parse_patterns(text: str) -> list[str] | None:
     fold = _fold(text)
     if any(_fold(p) in fold for p in ANY_PHRASES):
@@ -505,7 +552,7 @@ def parse_auction_no(text: str) -> str | None:
     return None
 
 
-def parse_kind_mix(text: str) -> dict[str, int] | None:
+def parse_kind_mix(text: str, *, partial: bool = False) -> dict[str, int] | None:
     fold = _fold(text)
     found: dict[str, int] = {}
     groups = {
@@ -522,8 +569,24 @@ def parse_kind_mix(text: str) -> dict[str, int] | None:
             if m:
                 found[kind] = int(m.group(1) or m.group(2))
                 break
-    if len(found) == 3:
+    if len(found) == 3 or (partial and found):
         return found
+    return None
+
+
+def parse_mix_count(text: str) -> int | None:
+    """A single 0–80 answer to 'how many private/classic/motorcycle?'."""
+    fold = _fold(text)
+    token = fold.strip()
+    if re.fullmatch(r"\d{1,2}", token):
+        n = int(token)
+        if 0 <= n <= 80:
+            return n
+    m = re.fullmatch(r"(\d{1,2})\s+(?:plates?|lots?|لوحة|لوحه|لوحات)", token)
+    if m:
+        n = int(m.group(1))
+        if 0 <= n <= 80:
+            return n
     return None
 
 
@@ -576,6 +639,8 @@ def parse_section(text: str) -> str | None:
         return "auction_date"
     if any(p in fold for p in ("pattern", "style", "نمط", "انماط")):
         return "prefer"
+    if any(p in fold for p in ("split", "توزيع", "kind mix")):
+        return "kind_mix"
     if any(p in fold for p in ("how many", "lots", "list size", "عدد اللوح", "كم لوح")):
         return "n_lots"
     if any(p in fold for p in ("kind", "type", "نوع")):
@@ -935,6 +1000,10 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
     if lots is not None and q == str(lots):
         q = None
     kind = parse_kind(raw)
+    strat = (ui_state or {}).get("strategy") if isinstance((ui_state or {}).get("strategy"), dict) else {}
+    filling_all = kind == "all" or strat.get("kind") == "all"
+    if not mix and filling_all:
+        mix = parse_kind_mix(raw, partial=True)
     if mix:
         kind = "all"
     contains = wants_contains(raw)
@@ -943,6 +1012,8 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         q = None
     current_tab = str((ui_state or {}).get("tab") or "") or None
     tab = parse_tab(raw)
+    if not tab and wants_start_strategy(raw):
+        tab = "pattern"
     intent = parse_intent(raw, tab or current_tab)
     out: dict[str, Any] = {
         "kind": kind,

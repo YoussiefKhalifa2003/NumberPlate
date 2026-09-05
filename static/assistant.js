@@ -140,16 +140,22 @@ const Assistant = (() => {
       a.q ||
       (a.patterns && a.patterns.join(", ")) ||
       "";
+    const mixBits = ["private", "classic", "motorcycle"]
+      .filter((k) => a && Number.isInteger(a[k]))
+      .map((k) => `${I18n.kind(k)} ${a[k]}`)
+      .join(" · ");
     const pretty =
-      name === "strategy.set_kind" || name === "navigate"
-        ? name === "strategy.set_kind"
-          ? I18n.kind(String(val))
-          : tabName(val)
-        : val === ""
-          ? ""
-          : typeof val === "number"
-            ? val.toLocaleString("en-AE")
-            : String(val);
+      name === "strategy.set_kind_mix" && mixBits
+        ? mixBits
+        : name === "strategy.set_kind" || name === "navigate"
+          ? name === "strategy.set_kind"
+            ? I18n.kind(String(val))
+            : tabName(val)
+          : val === ""
+            ? ""
+            : typeof val === "number"
+              ? val.toLocaleString("en-AE")
+              : String(val);
     const keys = {
       navigate: "ai_act_navigate",
       set_language: "ai_act_set_language",
@@ -196,7 +202,12 @@ const Assistant = (() => {
     let value = "";
     if (name === "navigate") value = tabName(a.tab);
     else if (name === "strategy.set_kind") value = I18n.kind(String(a.kind || ""));
-    else if (name === "strategy.set_lots") value = String(a.n || "");
+    else if (name === "strategy.set_kind_mix") {
+      value = ["private", "classic", "motorcycle"]
+        .filter((k) => Number.isInteger(a[k]))
+        .map((k) => `${I18n.kind(k)} ${a[k]}`)
+        .join(" · ");
+    } else if (name === "strategy.set_lots") value = String(a.n || "");
     else if (name === "strategy.set_target") value = money(a.amount_aed);
     else if (name === "strategy.set_date") value = formatConfirmDate(a.date);
     else if (name === "strategy.go_step") value = String(a.n || "");

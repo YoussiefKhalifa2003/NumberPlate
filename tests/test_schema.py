@@ -44,6 +44,15 @@ def test_kind_mix_negative():
         StrategySetKindMix(private=-1, classic=0, motorcycle=0)
 
 
+def test_kind_mix_partial_ok():
+    a = StrategySetKindMix(private=10)
+    assert a.private == 10
+    assert a.classic is None
+    assert a.motorcycle is None
+    with pytest.raises(ValidationError):
+        StrategySetKindMix()
+
+
 def test_action_from_dict_ok():
     a = action_from_dict({"name": "strategy.set_kind", "kind": "private"})
     assert a.name == "strategy.set_kind"

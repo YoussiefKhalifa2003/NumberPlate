@@ -8,6 +8,8 @@ from src.assistant.normalize import (
     parse_kind,
     parse_kind_mix,
     parse_lots,
+    parse_mix_count,
+    wants_start_strategy,
     parse_patterns,
     is_no,
     wants_contains,
@@ -38,7 +40,13 @@ def test_kind_synonyms():
     assert parse_kind("motorcycle") == "motorcycle"
     assert parse_kind("دراجة نارية") == "motorcycle"
     assert parse_kind("all kinds") == "all"
+    assert parse_kind("all of them") == "all"
     assert parse_kind("الكل") == "all"
+    assert parse_kind("كلهم") == "all"
+    assert parse_kind("id like to place an auction") is None
+    assert wants_start_strategy("id like to place an auction")
+    assert wants_start_strategy("I want to place an auction")
+    assert not wants_start_strategy("Show me auction 12")
 
 
 def test_patterns():
@@ -121,5 +129,10 @@ def test_auction_number():
 def test_kind_mix_and_bare_lots():
     mix = parse_kind_mix("15 private, 10 classic and 5 motorcycles")
     assert mix == {"private": 15, "classic": 10, "motorcycle": 5}
+    assert parse_kind_mix("10 private") is None
+    assert parse_kind_mix("10 private", partial=True) == {"private": 10}
     assert parse_lots("20") == 20
+    assert parse_lots("5") is None
+    assert parse_mix_count("5") == 5
+    assert parse_mix_count("10") == 10
     assert parse_lots("Actually make it 40.") == 40

@@ -1602,6 +1602,7 @@ function createPlanner(cfg) {
         const btn = ev.target.closest(".sk-pick");
         if (!btn) return;
         setKind(btn.dataset.kind);
+        lotsCommitted = false;
         scheduleHint();
       });
     }
@@ -1802,7 +1803,12 @@ function createPlanner(cfg) {
   function apiSetKind(kind) {
     const next = String(kind || "");
     if (!KINDS.includes(next)) return apiFail(t("strategy_need_kind"));
+    ["private", "classic", "motorcycle"].forEach((k) => {
+      const node = $(cfg.nPrefix + k);
+      if (node && next !== "all") node.value = "";
+    });
     setKind(next);
+    lotsCommitted = false;
     if (pager) gotoStep(1);
     return apiOk();
   }
@@ -1881,9 +1887,24 @@ function createPlanner(cfg) {
     return apiOk();
   }
 
-  function apiGoStep(n) {
+  function beginRevise(section) {
+    const sec = String(section || "");
+    if (sec === "kind" || sec === "n_lots" || sec === "kind_mix" || sec === "mix_private" || sec === "mix_classic" || sec === "mix_motorcycle") {
+      lotsCommitted = false;
+    }
+    if (sec === "kind" || sec === "kind_mix" || sec === "mix_private" || sec === "mix_classic" || sec === "mix_motorcycle") {
+      ["private", "classic", "motorcycle"].forEach((k) => {
+        const node = $(cfg.nPrefix + k);
+        if (node) node.value = "";
+      });
+      applySplitToLots();
+    }
+  }
+
+  function apiGoStep(n, section) {
     const next = Number(n);
     if (!Number.isInteger(next) || next < 1 || next > 4) return apiFail(t("strategy_bad_input"));
+    beginRevise(section);
     if (viewStep !== next) gotoStep(next);
     if (viewStep !== next) return apiFail(nextIssue() || t("strategy_bad_input"));
     return apiOk();

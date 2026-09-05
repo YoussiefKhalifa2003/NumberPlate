@@ -120,6 +120,20 @@ class StrategySetDate(Frozen):
 class StrategyGoStep(Frozen):
     name: Literal["strategy.go_step"] = "strategy.go_step"
     n: int
+    section: (
+        Literal[
+            "kind",
+            "n_lots",
+            "kind_mix",
+            "mix_private",
+            "mix_classic",
+            "mix_motorcycle",
+            "prefer",
+            "target_aed",
+            "auction_date",
+        ]
+        | None
+    ) = None
 
     @field_validator("n")
     @classmethod

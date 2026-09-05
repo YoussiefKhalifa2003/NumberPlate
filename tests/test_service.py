@@ -1,5 +1,5 @@
 from src.assistant.llm import FakeLLM
-from src.assistant.prompt import ask_text
+from src.assistant.prompt import ack_text, ask_text
 from src.assistant.schema import ChatIn
 from src.assistant.service import chat, grounding_ok, missing_fields, simulate
 
@@ -35,6 +35,24 @@ def test_missing_kind():
 def test_simulate_set_kind():
     state = simulate({}, [{"name": "strategy.set_kind", "kind": "private"}])
     assert state["strategy"]["kind"] == "private"
+    assert state["strategy"]["lots_committed"] is False
+    assert state["strategy"]["kind_mix"] is None
+
+
+def test_simulate_go_step_uncommits_lots():
+    ui = {
+        "strategy": {
+            "kind": "private",
+            "n_lots": 25,
+            "lots_committed": True,
+            "prefer": ["any"],
+            "auction_date": "2026-10-15",
+            "target_aed": 1_000_000,
+        }
+    }
+    state = simulate(ui, [{"name": "strategy.go_step", "n": 1, "section": "n_lots"}])
+    assert state["strategy"]["lots_committed"] is False
+    assert missing_fields(state["strategy"])[0] == "n_lots"
 
 
 def test_extract_private_without_llm_schema():
@@ -378,7 +396,9 @@ def test_change_asks_which_section():
     plan = chat(_req("I want to change something", _ready_ui()), llm=FakeLLM([]))
     assert not plan.actions
     assert plan.confirm is False
-    assert "kind" in plan.reply.lower() and "pattern" in plan.reply.lower() and "target" in plan.reply.lower()
+    low = plan.reply.lower()
+    assert "kind" in low and "pattern" in low and "target" in low
+    assert "plates" in low and "date" in low
 
 
 def test_change_pattern_opens_that_step():
@@ -394,6 +414,7 @@ def test_change_pattern_opens_that_step():
         llm=FakeLLM([]),
     )
     assert any(a.name == "strategy.go_step" and a.n == 2 for a in plan.actions)
+    assert getattr(next(a for a in plan.actions if a.name == "strategy.go_step"), "section", None) == "prefer"
     assert plan.confirm is False
     assert "pattern" in (plan.reply or "").lower()
 
@@ -435,7 +456,268 @@ def test_arabic_change_kind_opens_step_one():
         llm=FakeLLM([]),
     )
     assert any(a.name == "strategy.go_step" and a.n == 1 for a in plan.actions)
+    assert getattr(next(a for a in plan.actions if a.name == "strategy.go_step"), "section", None) == "kind"
     assert plan.confirm is False
+    assert plan.reply == ask_text("ar", "kind")
+
+
+def test_change_number_of_plates_opens_lots():
+    plan = chat(_req("i wanna change the number of plates", _ready_ui()), llm=FakeLLM([]))
+    step = next(a for a in plan.actions if a.name == "strategy.go_step")
+    assert step.n == 1
+    assert step.section == "n_lots"
+    assert plan.confirm is False
+    assert plan.reply == ask_text("en", "change_lots")
+
+
+def test_change_how_many_plates_chip_opens_lots():
+    q = ask_text("en", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "How many plates"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    step = next(a for a in plan.actions if a.name == "strategy.go_step")
+    assert step.n == 1
+    assert step.section == "n_lots"
+    assert plan.reply == ask_text("en", "change_lots")
+
+
+def test_change_kind_then_asks_how_many():
+    q = ask_text("en", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "Kind"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    step = next(a for a in plan.actions if a.name == "strategy.go_step")
+    assert step.n == 1
+    assert step.section == "kind"
+    assert plan.reply == ask_text("en", "kind")
+
+    plan2 = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "kind")},
+                {"role": "user", "content": "private"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.set_kind" and a.kind == "private" for a in plan2.actions)
+    assert plan2.confirm is False
+    assert plan2.reply == ask_text("en", "change_lots")
+
+
+def test_change_kind_to_all_asks_split():
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "kind")},
+                {"role": "user", "content": "all of them"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.set_kind" and a.kind == "all" for a in plan.actions)
+    assert plan.confirm is False
+    assert "private" in (plan.reply or "").lower()
+
+
+def test_change_target_asks_date_then_price():
+    q = ask_text("en", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "Target sales"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    step = next(a for a in plan.actions if a.name == "strategy.go_step")
+    assert step.n == 3
+    assert step.section == "target_aed"
+    assert plan.reply == ask_text("en", "change_date")
+    assert plan.confirm is False
+
+    date_q = ask_text("en", "change_date")
+    kept = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": date_q},
+                {"role": "user", "content": "keep the date"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert kept.reply == ask_text("en", "change_price")
+    assert kept.confirm is False
+    assert not any(a.name == "strategy.set_target" for a in kept.actions)
+
+    dated = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": date_q},
+                {"role": "user", "content": "15 October 2026"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.set_date" and a.date == "2026-10-15" for a in dated.actions)
+    assert dated.reply == ask_text("en", "change_price")
+    assert dated.confirm is False
+
+    price_q = ask_text("en", "change_price")
+    same_price = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": price_q},
+                {"role": "user", "content": "keep it"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert same_price.confirm is True
+    assert same_price.reply == ack_text("en", "confirm_again")
+
+    new_price = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": price_q},
+                {"role": "user", "content": "80 million"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.set_target" and a.amount_aed == 80_000_000 for a in new_price.actions)
+    assert new_price.confirm is True
+
+
+def test_change_date_chip_does_not_ask_price():
+    q = ask_text("en", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "Date"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    step = next(a for a in plan.actions if a.name == "strategy.go_step")
+    assert step.n == 3
+    assert step.section == "auction_date"
+    assert plan.reply == ask_text("en", "auction_date")
+    assert plan.confirm is False
+
+
+def test_change_plates_label_opens_lots():
+    q = ask_text("en", "change_what")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "Plates"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert next(a for a in plan.actions if a.name == "strategy.go_step").section == "n_lots"
+    assert plan.reply == ask_text("en", "change_lots")
+
+
+def test_change_all_kinds_how_many_asks_split():
+    ui = _ready_ui()
+    ui["strategy"]["kind"] = "all"
+    ui["strategy"]["kind_mix"] = {"private": 10, "classic": 10, "motorcycle": 5}
+    ui["strategy"]["n_lots"] = 25
+    plan = chat(_req("How many plates", ui), llm=FakeLLM([]))
+    step = next(a for a in plan.actions if a.name == "strategy.go_step")
+    assert step.section == "kind_mix"
+    assert plan.reply == ask_text("en", "mix_private")
+    assert missing_fields(simulate(ui, [a.model_dump() for a in plan.actions])["strategy"])[0] == "mix_private"
+
+
+def test_keep_kind_asks_how_many():
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "kind")},
+                {"role": "user", "content": "keep it"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert plan.reply == ask_text("en", "change_lots")
+    assert plan.confirm is False
+
+
+def test_keep_lots_returns_to_confirm():
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "change_lots")},
+                {"role": "user", "content": "keep the count"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.set_lots" and a.n == 45 for a in plan.actions)
+    assert plan.confirm is True
+
+
+def test_keep_date_only_returns_to_confirm():
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "auction_date")},
+                {"role": "user", "content": "keep the date"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert plan.confirm is True
+    assert not any(a.name == "strategy.set_date" for a in plan.actions)
+
+
+def test_keep_patterns_returns_to_confirm():
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("en", "prefer")},
+                {"role": "user", "content": "keep them"},
+            ],
+            _ready_ui(),
+        ),
+        llm=FakeLLM([]),
+    )
+    assert plan.confirm is True
+    assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
+
+
 
 
 def test_all_kinds_asks_private_split():
@@ -973,6 +1255,7 @@ def test_arabic_change_asks_which_section():
     plan = chat(_req("أريد تعديل شيء", _ready_ui(), lang="ar"), llm=FakeLLM([]))
     assert not plan.actions
     assert "النوع" in plan.reply and "الأنماط" in plan.reply
+    assert "عدد اللوحات" in plan.reply and "التاريخ" in plan.reply
 
 
 def test_arabic_every_turn_answers():

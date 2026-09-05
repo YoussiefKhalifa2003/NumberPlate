@@ -10,7 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
-from .normalize import _fold, extract_entities, parse_mix_count
+from .normalize import _fold, extract_entities, is_keep, parse_mix_count
 from .prompt import ack_text, ask_text, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
@@ -44,7 +44,7 @@ def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool
     """True only when this turn is actually filling Auction strategy."""
     if entities.get("intent") in LOOKUP_INTENTS:
         return False
-    if entities.get("change") or entities.get("section") or entities.get("revise"):
+    if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
         return True
     tab = entities.get("tab")
     if tab and tab != "pattern" and not any(entities.get(k) for k in STRATEGY_KEYS):
@@ -62,7 +62,7 @@ def rules_cover_turn(
     """Skip the GPU when extractors already produced the actions."""
     if entities.get("intent") in LOOKUP_INTENTS and rule_actions:
         return True
-    if entities.get("change") or entities.get("section") or entities.get("revise"):
+    if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
         return True
     if not rule_actions:
         return False
@@ -189,7 +189,14 @@ def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[st
             state["lang"] = raw.get("lang")
         elif name == "strategy.set_kind":
             strat["kind"] = raw.get("kind")
+            strat["lots_committed"] = False
             if raw.get("kind") != "all":
+                strat["kind_mix"] = None
+        elif name == "strategy.go_step":
+            sec = raw.get("section")
+            if sec in ("kind", "n_lots", "kind_mix", "mix_private", "mix_classic", "mix_motorcycle"):
+                strat["lots_committed"] = False
+            if sec in ("kind", "kind_mix", "mix_private", "mix_classic", "mix_motorcycle"):
                 strat["kind_mix"] = None
         elif name == "strategy.set_kind_mix":
             strat["kind"] = "all"
@@ -615,7 +622,10 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     }.get(section or "")
     if step and (entities.get("revise") or entities.get("change")):
         if not any(a.get("name") == "strategy.go_step" for a in actions):
-            actions.append({"name": "strategy.go_step", "n": step})
+            row = {"name": "strategy.go_step", "n": step}
+            if section:
+                row["section"] = section
+            actions.append(row)
     return actions
 
 
@@ -662,6 +672,14 @@ def prune_strategy_actions(actions: list[dict[str, Any]], ui_state: dict[str, An
     return kept
 
 
+def _ask_set(*keys: str) -> set[str]:
+    out: set[str] = set()
+    for key in keys:
+        out.add(ask_text("en", key))
+        out.add(ask_text("ar", key))
+    return out
+
+
 def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     llm = llm or _default_llm()
     lang = "ar" if req.lang == "ar" else "en"
@@ -674,6 +692,16 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     missing = missing_fields(strategy)
     tab_now = str(ui_state.get("tab") or "")
     last_assistant = _last_assistant_text(req.messages)
+    kind_asks = _ask_set("kind")
+    lots_asks = _ask_set("n_lots", "change_lots")
+    date_only_asks = _ask_set("auction_date")
+    prefer_asks = _ask_set("prefer")
+    sale_date_asks = _ask_set("change_date")
+    sale_price_asks = _ask_set("change_price")
+    if last_assistant in sale_date_asks | sale_price_asks:
+        entities["revise_followup"] = True
+    elif is_keep(user_text) and last_assistant in kind_asks | lots_asks | date_only_asks | prefer_asks:
+        entities["revise_followup"] = True
     _apply_mix_answer(entities, user_text, last_assistant, missing)
     preview_mix = dict(_mix_ints(strategy.get("kind_mix")))
     preview_mix.update(_mix_ints(entities.get("kind_mix")))
@@ -688,6 +716,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             )
 
     # "yes" answers whatever was last asked. It must not wake the wizard on its own.
+    kept_yes = bool(entities.get("yes"))
     if entities.get("yes") and not _awaiting_yes(ui_state, strategy, last_assistant, lang):
         entities["yes"] = False
 
@@ -700,8 +729,20 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     def _new_vals() -> bool:
         return any(entities.get(k) for k in ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date"))
 
+    keeping = is_keep(user_text) or kept_yes
+    if keeping and not _new_vals():
+        if last_assistant in kind_asks and strategy.get("kind"):
+            entities["revise"] = "kind_mix" if strategy.get("kind") == "all" else "n_lots"
+        elif last_assistant in lots_asks:
+            n = strategy.get("n_lots")
+            if isinstance(n, int) and MIN_LOTS <= n <= MAX_LOTS:
+                entities["n_lots"] = n
+
     change_asks = {ask_text("en", "change_what"), ask_text("ar", "change_what")}
     section = entities.get("section")
+    if section == "n_lots" and strategy.get("kind") == "all":
+        section = "kind_mix"
+        entities["section"] = section
     if last_assistant in change_asks and entities.get("no") and not _new_vals() and not section:
         return PlanOut(reply=ack_text(lang, "confirm_again"), confirm=True, lang=lang)
     if (
@@ -711,10 +752,13 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         and not section
         and not entities.get("yes")
         and not entities.get("no")
+        and not keeping
     ):
         q = ask_text(lang, "change_what")
         return PlanOut(reply=q, ask=q, confirm=False, lang=lang)
-    if section and not _new_vals() and (last_assistant in change_asks or entities.get("change")):
+    if section and not _new_vals() and (
+        last_assistant in change_asks or entities.get("change") or not missing_fields(strategy)
+    ):
         entities["revise"] = section
 
     # Answering "Past sales filter, or Auction strategy?": re-apply the earlier request.
@@ -914,7 +958,10 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             continue
 
     if strategy_flow and not ask and missing_after and not confirm:
-        ask = ask_text(lang, missing_after[0])
+        key = missing_after[0]
+        if key == "n_lots" and strategy.get("lots_committed") and isinstance(strategy.get("n_lots"), int):
+            key = "change_lots"
+        ask = ask_text(lang, key)
         if not reply:
             reply = ask
 
@@ -939,14 +986,34 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         confirm = False
         ask_key = {
             "kind": "kind",
-            "n_lots": "n_lots",
+            "n_lots": "change_lots",
             "kind_mix": "mix_private",
             "prefer": "prefer",
-            "target_aed": "change_target",
+            "target_aed": "change_date",
             "auction_date": "auction_date",
         }.get(revise, "kind")
         ask = ask_text(lang, ask_key)
         reply = ask
+
+    date_revise_asks = sale_date_asks
+    price_revise_asks = sale_price_asks
+    if last in date_revise_asks and not entities.get("amount_aed"):
+        confirm = False
+        q = ask_text(lang, "change_price")
+        ask = q
+        reply = q
+    elif last in price_revise_asks and not entities.get("amount_aed") and not missing_after:
+        confirm = True
+        reply = ack_text(lang, "confirm_again")
+        ask = None
+    elif keeping and not entities.get("date") and last in date_only_asks and not missing_after:
+        confirm = True
+        reply = ack_text(lang, "confirm_again")
+        ask = None
+    elif keeping and not entities.get("patterns") and last in prefer_asks and not missing_after:
+        confirm = True
+        reply = ack_text(lang, "confirm_again")
+        ask = None
 
     plan = PlanOut(
         reply=reply or (ask or ""),

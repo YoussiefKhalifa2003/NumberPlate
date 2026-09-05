@@ -318,7 +318,7 @@ const Assistant = (() => {
       case "strategy.set_date":
         return strat() ? strat().setDate(a.date) : { ok: false, error: t("ai_unsupported") };
       case "strategy.go_step":
-        return strat() ? strat().gotoStep(a.n) : { ok: false, error: t("ai_unsupported") };
+        return strat() ? strat().gotoStep(a.n, a.section) : { ok: false, error: t("ai_unsupported") };
       case "strategy.build_list":
         return strat() ? await strat().build() : { ok: false, error: t("ai_unsupported") };
       case "strategy.export_list":
@@ -407,7 +407,7 @@ const Assistant = (() => {
     if (!bubble) return;
     const row = document.createElement("div");
     row.className = "ai-change-picks";
-    ["ai_change_pick_kind", "ai_change_pick_pattern", "ai_change_pick_target"].forEach((key) => {
+    ["ai_change_pick_kind", "ai_change_pick_lots", "ai_change_pick_pattern", "ai_change_pick_date", "ai_change_pick_target"].forEach((key) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ai-tip";

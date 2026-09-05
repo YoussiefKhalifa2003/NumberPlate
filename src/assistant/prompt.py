@@ -29,8 +29,11 @@ ASK = {
         "ambiguous_market": "Do you mean the Market view, or Auction strategy?",
         "ambiguous_book": "Do you want that as a Past sales filter, or in Auction strategy?",
         "ambiguous_available": "Do you want that as an Unsold filter, or in Auction strategy?",
-        "change_what": "What would you like to change — kind, pattern, or target sales?",
+        "change_what": "What would you like to change — kind, how many plates, pattern, date, or target sales?",
         "change_target": "Tell me the new target in dirhams, or the new auction date.",
+        "change_date": "Want a different auction date, or keep the one we have?",
+        "change_price": "And the target in dirhams — keep it, or set a new amount?",
+        "change_lots": "How many plates — keep the current count, or a new number?",
     },
     "ar": {
         "kind": "أي نوع نبيع — خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
@@ -53,8 +56,11 @@ ASK = {
         "ambiguous_market": "تقصد عرض السوق أم استراتيجية المزاد؟",
         "ambiguous_book": "تريدها تصفية في البيوع السابقة أم في استراتيجية المزاد؟",
         "ambiguous_available": "تريدها تصفية في غير المباعة أم في استراتيجية المزاد؟",
-        "change_what": "ماذا تريد أن تعدّل — النوع، الأنماط، أم المبيعات المستهدفة؟",
+        "change_what": "ماذا تريد أن تعدّل — النوع، عدد اللوحات، الأنماط، التاريخ، أم المبيعات المستهدفة؟",
         "change_target": "قل لي المستهدف الجديد بالدراهم، أو تاريخ المزاد الجديد.",
+        "change_date": "هل تريد تاريخ مزاد مختلف، أم نبقي التاريخ الحالي؟",
+        "change_price": "والمبيعات المستهدفة بالدراهم — نبقيها، أم رقم جديد؟",
+        "change_lots": "كم لوحة — نبقي العدد الحالي، أم رقم جديد؟",
     },
 }
 

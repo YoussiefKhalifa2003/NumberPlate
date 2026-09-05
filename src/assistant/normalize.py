@@ -238,6 +238,47 @@ CHANGE_PHRASES = (
     "عدل شيء",
 )
 
+KEEP_PHRASES = (
+    "keep",
+    "keep it",
+    "keep them",
+    "keep that",
+    "keep this",
+    "keep the date",
+    "keep the price",
+    "keep the kind",
+    "keep the number",
+    "keep the count",
+    "same",
+    "the same",
+    "same date",
+    "same amount",
+    "same target",
+    "same kind",
+    "same number",
+    "leave it",
+    "leave them",
+    "as is",
+    "unchanged",
+    "no change",
+    "don't change",
+    "dont change",
+    "that's fine",
+    "thats fine",
+    "this is fine",
+    "نفس",
+    "نفسه",
+    "نفسها",
+    "خليه",
+    "خليها",
+    "نبقي",
+    "كما هي",
+    "نفس التاريخ",
+    "نفس المبلغ",
+    "نفس العدد",
+)
+
+
 CONTAIN_PHRASES = (
     "containing",
     "contains",
@@ -625,25 +666,51 @@ def is_no(text: str) -> bool:
     return fold in {_fold(p) for p in NO_PHRASES}
 
 
+def is_keep(text: str) -> bool:
+    """Keep the current value. Whole utterance, so 'all the same digits' is not a keep."""
+    fold = _fold(text)
+    return fold in {_fold(p) for p in KEEP_PHRASES}
+
+
 def is_change(text: str) -> bool:
     fold = _fold(text)
     return any(_fold(p) in fold for p in CHANGE_PHRASES)
 
 
 def parse_section(text: str) -> str | None:
-    """Which Auction strategy block the user wants to edit: kind, patterns, or target sales."""
+    """Which confirm-card field the user wants to edit."""
     fold = _fold(text)
-    if any(p in fold for p in ("target", "مستهدف", "المبيعات المستهدفه", "target sales")):
+    if any(p in fold for p in ("target", "مستهدف", "المبيعات المستهدفه", "target sales", "the price", "السعر")):
         return "target_aed"
     if any(p in fold for p in ("date", "when", "تاريخ", "موعد", "اليوم")):
         return "auction_date"
     if any(p in fold for p in ("pattern", "style", "نمط", "انماط")):
         return "prefer"
-    if any(p in fold for p in ("split", "توزيع", "kind mix")):
+    if any(p in fold for p in ("split", "the split", "توزيع", "kind mix")):
         return "kind_mix"
-    if any(p in fold for p in ("how many", "lots", "list size", "عدد اللوح", "كم لوح")):
+    kindish = any(p in fold for p in ("kind", "type", "نوع"))
+    lotsish = any(
+        p in fold
+        for p in (
+            "number of plates",
+            "how many plates",
+            "how many plate",
+            "the plates",
+            "plate count",
+            "how many",
+            "lots",
+            "list size",
+            "عدد اللوحات",
+            "عدد اللوح",
+            "كم لوح",
+            "كم لوحة",
+        )
+    ) or fold in {_fold(p) for p in ("plates", "اللوحات", "لوحات")}
+    if kindish and lotsish:
+        return "kind"
+    if lotsish:
         return "n_lots"
-    if any(p in fold for p in ("kind", "type", "نوع")):
+    if kindish:
         return "kind"
     return None
 

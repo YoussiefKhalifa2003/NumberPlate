@@ -33,6 +33,19 @@ const Assistant = (() => {
     return $("ai-log");
   }
 
+  function pinLog() {
+    const log = logEl();
+    if (!log) return;
+    const go = () => {
+      log.scrollTop = log.scrollHeight;
+    };
+    go();
+    requestAnimationFrame(() => {
+      go();
+      requestAnimationFrame(go);
+    });
+  }
+
   const AVATAR_SVG =
     '<svg viewBox="0 0 32 32" role="img" aria-hidden="true" focusable="false">' +
     '<rect width="32" height="32" class="av-tile" />' +
@@ -64,7 +77,7 @@ const Assistant = (() => {
     if (extra) body.appendChild(extra);
     wrap.appendChild(body);
     log.appendChild(wrap);
-    log.scrollTop = log.scrollHeight;
+    pinLog();
     return wrap;
   }
 
@@ -76,7 +89,7 @@ const Assistant = (() => {
     row.setAttribute("aria-live", "polite");
     row.textContent = label;
     log.appendChild(row);
-    log.scrollTop = log.scrollHeight;
+    pinLog();
     return row;
   }
 
@@ -104,7 +117,7 @@ const Assistant = (() => {
     body.appendChild(bar);
     wrap.appendChild(body);
     log.appendChild(wrap);
-    log.scrollTop = log.scrollHeight;
+    pinLog();
 
     let i = 0;
     let timer = 0;
@@ -716,6 +729,7 @@ const Assistant = (() => {
       if (!logEl() || !logEl().childElementCount) greet();
       else onTab(currentTab());
       renderTips();
+      pinLog();
       const input = $("ai-input");
       if (input && gated && online) input.focus();
     }

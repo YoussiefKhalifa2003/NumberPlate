@@ -396,6 +396,92 @@ def _market_ui():
     return ui
 
 
+def _chat_req(turns, ui=None, lang="en"):
+    return ChatIn(messages=list(turns), ui_state=ui or {}, lang=lang)
+
+
+def test_bare_yes_does_not_start_strategy():
+    ui = _empty_ui()
+    ui["tab"] = "available"
+    turns = [
+        {"role": "user", "content": "how many unsold plates are there"},
+        {"role": "assistant", "content": "There are 337,796 unsold plates available."},
+        {"role": "user", "content": "where is this number being fetched from"},
+        {"role": "assistant", "content": "Are you asking where the unsold count comes from?"},
+        {"role": "user", "content": "yes"},
+    ]
+    plan = chat(
+        _chat_req(turns, ui),
+        llm=FakeLLM([{"reply": "", "actions": [{"name": "strategy.set_kind", "kind": "private"}], "lang": "en"}]),
+    )
+    assert not any(a.name.startswith("strategy.") for a in plan.actions)
+    assert not any(a.name == "navigate" and a.tab == "pattern" for a in plan.actions)
+    assert plan.reply
+
+
+def test_yes_still_confirms_a_ready_strategy():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "private",
+        "n_lots": 20,
+        "lots_committed": True,
+        "prefer": ["any"],
+        "auction_date": "2026-10-15",
+        "target_aed": 1_000_000,
+    }
+    plan = chat(_req("yes", ui), llm=FakeLLM([]))
+    assert any(a.name == "strategy.build_list" for a in plan.actions)
+
+
+def test_kind_change_refines_the_current_view():
+    ui = _book_ui()
+    ui["book"] = {"plate_type": "private", "year": "2025", "channel": "live"}
+    plan = chat(_req("now put for kind make it classic", ui), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "sold.search")
+    assert a.plate_type == "classic"
+    assert a.year == "2025"  # earlier filters survive
+    assert a.channel == "live"
+    assert not any(x.name.startswith("strategy.") for x in plan.actions)
+
+
+def test_kind_change_mid_strategy_asks_which_one():
+    ui = _book_ui()
+    ui["strategy"] = {"kind": "private", "n_lots": 20, "lots_committed": True}
+    plan = chat(_req("now make it classic", ui), llm=FakeLLM([]))
+    assert not plan.actions
+    assert "Past sales" in plan.reply and "Auction strategy" in plan.reply
+
+
+def test_ambiguity_answer_applies_the_earlier_request():
+    ui = _book_ui()
+    ui["book"] = {"plate_type": "private", "year": "2025"}
+    ui["strategy"] = {"kind": "private", "n_lots": 20, "lots_committed": True}
+    turns = [
+        {"role": "user", "content": "now make it classic"},
+        {"role": "assistant", "content": "Do you want that as a Past sales filter, or in Auction strategy?"},
+        {"role": "user", "content": "past sales filter"},
+    ]
+    plan = chat(_chat_req(turns, ui), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "sold.search")
+    assert a.plate_type == "classic"
+    assert a.year == "2025"
+
+    turns[-1] = {"role": "user", "content": "auction strategy"}
+    plan2 = chat(_chat_req(turns, ui), llm=FakeLLM([]))
+    assert any(x.name == "strategy.set_kind" and x.kind == "classic" for x in plan2.actions)
+
+
+def test_clear_drops_existing_filters():
+    ui = _book_ui()
+    ui["book"] = {"plate_type": "private", "year": "2025", "channel": "live"}
+    plan = chat(_req("clear the filters and show me classic", ui), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "sold.search")
+    assert a.plate_type == "classic"
+    assert not a.year
+    assert not a.channel
+
+
 def test_sold_multi_filter_one_turn():
     plan = chat(
         _req("show me plate 500, auction year 2025 and sorted from highest price", _book_ui()),

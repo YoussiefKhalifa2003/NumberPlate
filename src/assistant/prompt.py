@@ -18,6 +18,14 @@ ASK = {
         "exact_only": "Search is an exact plate number. 333 finds plate 333, not plates that contain 333.",
         "lot_range": "The list can hold 8 to 80 plates.",
         "offline_ask": "Tell me what you want to do on Auction strategy, or which tab to open.",
+        "hint_market": "You're on Market. I can change the year, the month, the kind, the digit length, the grouping, or switch between money and number of sales. Try \"show me 2025\" or \"group by category\".",
+        "hint_book": "You're on Past sales. I can filter by plate, auction number, year, live or electronic, pattern, and sort by newest or highest price. Try \"electronic sales in 2025\".",
+        "hint_available": "You're on Unsold. I can filter by kind, digit length, or an exact plate. Try \"unsold 4 digit plates\" or \"find plate 777\".",
+        "hint_value": "You're on Estimate. Give me a plate number and I'll value it. Try \"estimate plate 500\".",
+        "hint_pattern": "You're on Auction strategy. Tell me the kind, how many plates, the patterns, the date, and the target, and I'll fill it in as we go.",
+        "ambiguous_market": "Do you mean the Market view, or Auction strategy?",
+        "ambiguous_book": "Do you want that as a Past sales filter, or in Auction strategy?",
+        "ambiguous_available": "Do you want that as an Unsold filter, or in Auction strategy?",
     },
     "ar": {
         "kind": "أي نوع نبيع — خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
@@ -29,6 +37,14 @@ ASK = {
         "exact_only": "البحث رقم لوحة مطابق بالكامل. ٣٣٣ يجد اللوحة ٣٣٣، لا اللوحات التي تحتوي ٣٣٣.",
         "lot_range": "القائمة تتسع من ٨ إلى ٨٠ لوحة.",
         "offline_ask": "قل ماذا تريد في استراتيجية المزاد، أو أي تبويب نفتح.",
+        "hint_market": "أنت في السوق. أستطيع تغيير السنة أو الشهر أو النوع أو عدد الخانات أو التجميع، أو التبديل بين المال وعدد البيوع. جرّب «اعرض 2025» أو «اجمع حسب الفئة».",
+        "hint_book": "أنت في البيوع السابقة. أستطيع التصفية بالرقم أو المزاد أو السنة أو حضوري/إلكتروني أو النمط، والترتيب بالأحدث أو الأغلى. جرّب «البيوع الإلكترونية في 2025».",
+        "hint_available": "أنت في غير المباعة. أستطيع التصفية بالنوع أو عدد الخانات أو رقم لوحة محدد. جرّب «غير المباعة رباعية الخانات».",
+        "hint_value": "أنت في التقدير. أعطني رقم لوحة وأقدّرها. جرّب «قدّر اللوحة 500».",
+        "hint_pattern": "أنت في استراتيجية المزاد. قل لي النوع وعدد اللوحات والأنماط والتاريخ والمستهدف، وأعبّئها معك.",
+        "ambiguous_market": "تقصد عرض السوق أم استراتيجية المزاد؟",
+        "ambiguous_book": "تريدها تصفية في البيوع السابقة أم في استراتيجية المزاد؟",
+        "ambiguous_available": "تريدها تصفية في غير المباعة أم في استراتيجية المزاد؟",
     },
 }
 
@@ -63,6 +79,16 @@ def ask_text(lang: str, key: str) -> str:
 def ack_text(lang: str, key: str) -> str:
     pack = ACK["ar" if lang == "ar" else "en"]
     return pack.get(key, pack["done"])
+
+
+def hint_text(lang: str, tab: str | None) -> str:
+    """What the user can say on the screen they are looking at."""
+    return ask_text(lang, f"hint_{tab or ''}")
+
+
+def wizard_asks(lang: str) -> set[str]:
+    pack = ASK["ar" if lang == "ar" else "en"]
+    return {pack[k] for k in ("kind", "n_lots", "prefer", "auction_date", "target_aed", "kind_mix")}
 
 
 def catalogue() -> str:

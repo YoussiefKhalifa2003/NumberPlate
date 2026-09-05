@@ -675,6 +675,27 @@ def parse_market_metric(text: str) -> str | None:
     return None
 
 
+def wants_reset(text: str) -> bool:
+    """'clear the filters', 'start over' — drop what is on screen instead of adding to it."""
+    fold = _fold(text)
+    return any(
+        p in fold
+        for p in (
+            "clear",
+            "reset",
+            "remove the filter",
+            "remove filters",
+            "no filter",
+            "start over",
+            "from scratch",
+            "امسح",
+            "الغ الفلتر",
+            "بدون فلتر",
+            "من البدايه",
+        )
+    )
+
+
 def parse_language(text: str) -> str | None:
     """Explicit language switch only. 'in arabic', 'switch to english', 'بالعربي'."""
     fold = _fold(text)
@@ -742,6 +763,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "metric": parse_market_metric(raw),
         "tab": tab,
         "current_tab": current_tab,
+        "reset": wants_reset(raw),
         "set_lang": parse_language(raw),
         "intent": intent,
         "contains": contains,

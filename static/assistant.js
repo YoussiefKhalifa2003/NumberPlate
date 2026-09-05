@@ -513,16 +513,19 @@ const Assistant = (() => {
       showToolFacts(plan.tool_results, plan.reply || plan.ask);
       const results = await execute(plan.actions || []);
       const failed = results.find((x) => !x.ok);
-      if (plan.reply) say(plan.reply);
-      else if (plan.ask) say(plan.ask);
-      else if (!failed) say(searchCopy(results));
+      const lastAsst = [...history].reverse().find((m) => m.role === "assistant");
+      const line = String(plan.reply || plan.ask || "").trim();
+      const repeat = lastAsst && line && line === String(lastAsst.content || "").trim();
+      if (line && !repeat) {
+        if (plan.reply) say(plan.reply);
+        else say(plan.ask);
+      } else if (!line && !failed) say(searchCopy(results));
       if (failed) say(failed.error || t("ai_err_generic"));
       if (plan.confirm && !failed) {
         confirmPending = true;
         addMsg("assistant", "", confirmCard());
       }
-      if (plan.reply) history.push({ role: "assistant", content: plan.reply });
-      else if (plan.ask) history.push({ role: "assistant", content: plan.ask });
+      if (line && !repeat) history.push({ role: "assistant", content: line });
     } catch (err) {
       think.stop();
       say(t("ai_err_generic"));

@@ -9,6 +9,7 @@ from src.assistant.normalize import (
     parse_kind_mix,
     parse_lots,
     parse_patterns,
+    is_no,
     wants_contains,
 )
 
@@ -45,6 +46,12 @@ def test_patterns():
     assert parse_patterns("I don't care about patterns") == ["any"]
     assert parse_patterns("أرقام مكررة") == ["repdigit"]
     assert parse_patterns("متناظر") == ["palindrome"]
+    assert parse_patterns("no") is None
+    assert parse_patterns("no patterns") == ["any"]
+    assert is_no("no")
+    assert is_no("لا")
+    assert not is_no("now")
+    assert not is_no("know")
 
 
 def test_lots():

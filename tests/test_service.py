@@ -290,6 +290,67 @@ def test_quantity_then_patterns():
     assert "pattern" in plan.ask.lower()
 
 
+def test_no_skips_patterns_and_asks_date():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "private",
+        "n_lots": 45,
+        "lots_committed": True,
+        "prefer": [],
+        "auction_date": None,
+        "target_aed": None,
+    }
+    prefer = "Any patterns you want me to favour?"
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": prefer},
+                {"role": "user", "content": "no"},
+            ],
+            ui,
+        ),
+        llm=FakeLLM([]),
+    )
+    a = next(x for x in plan.actions if x.name == "strategy.set_patterns")
+    assert a.patterns == ["any"]
+    assert prefer not in (plan.reply or "")
+    assert "date" in (plan.reply or "").lower() or "aiming" in (plan.reply or "").lower()
+
+
+def test_arabic_no_skips_patterns():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "private",
+        "n_lots": 45,
+        "lots_committed": True,
+        "prefer": [],
+        "auction_date": None,
+        "target_aed": None,
+    }
+    prefer = "هل هناك أنماط تفضّلها؟"
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": prefer},
+                {"role": "user", "content": "لا"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    a = next(x for x in plan.actions if x.name == "strategy.set_patterns")
+    assert a.patterns == ["any"]
+    assert prefer not in (plan.reply or "")
+
+
+def test_no_on_past_sales_does_not_set_patterns():
+    plan = chat(_req("no", _book_ui()), llm=FakeLLM([{"reply": "Okay.", "actions": [], "lang": "en"}]))
+    assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
+
+
 def test_all_kinds_asks_quantity():
     plan = chat(_req("I want all kinds.", _empty_ui()), llm=FakeLLM([]))
     assert any(a.name == "strategy.set_kind" and a.kind == "all" for a in plan.actions)

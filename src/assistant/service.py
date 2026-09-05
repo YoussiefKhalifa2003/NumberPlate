@@ -312,6 +312,10 @@ def _picked_filter(text: str) -> bool:
     )
 
 
+def _asked_prefer(last_assistant: str) -> bool:
+    return (last_assistant or "") in {ask_text("en", "prefer"), ask_text("ar", "prefer")}
+
+
 def _tab_intent(tab: str | None) -> str | None:
     return {"book": "search_sold", "available": "search_unsold", "market": "market_filter"}.get(tab or "")
 
@@ -566,6 +570,12 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if entities.get("yes") and not _awaiting_yes(ui_state, strategy, last_assistant, lang):
         entities["yes"] = False
 
+    # "No" to "any patterns you want to favour?" means no preference — not a loop.
+    if not entities.get("patterns") and (entities.get("no") or entities.get("proceed")):
+        if _asked_prefer(last_assistant) or (entities.get("no") and missing[:1] == ["prefer"]):
+            entities["patterns"] = ["any"]
+            entities["proceed"] = True
+
     # Answering "Past sales filter, or Auction strategy?": re-apply the earlier request.
     if last_assistant in _ambiguous_asks(lang):
         earlier = extract_entities(_prev_user_text(req.messages), ui_state)
@@ -754,6 +764,21 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         ask = ask_text(lang, missing_after[0])
         if not reply:
             reply = ask
+
+    # Never parrot the last question. If we filled something, ask the next field.
+    last = (last_assistant or "").strip()
+    if last and str(reply or "").strip() == last:
+        if missing_after:
+            nxt = ask_text(lang, missing_after[0])
+            if nxt != last:
+                reply = nxt
+                ask = nxt
+            elif client_actions:
+                reply = ack_text(lang, "strategy")
+                ask = nxt
+        else:
+            reply = ack_text(lang, "strategy")
+            ask = None
 
     plan = PlanOut(
         reply=reply or (ask or ""),

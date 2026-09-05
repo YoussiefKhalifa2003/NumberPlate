@@ -445,6 +445,17 @@ def test_kind_change_refines_the_current_view():
     assert not any(x.name.startswith("strategy.") for x in plan.actions)
 
 
+def test_arabic_kind_change_refines_the_current_view():
+    ui = _book_ui()
+    ui["book"] = {"plate_type": "private", "year": "2025", "channel": "live"}
+    plan = chat(_req("اجعل النوع كلاسيك", ui, lang="ar"), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "sold.search")
+    assert a.plate_type == "classic"
+    assert a.year == "2025"
+    assert a.channel == "live"
+    assert not any(x.name.startswith("strategy.") for x in plan.actions)
+
+
 def test_kind_change_mid_strategy_asks_which_one():
     ui = _book_ui()
     ui["strategy"] = {"kind": "private", "n_lots": 20, "lots_committed": True}
@@ -470,6 +481,35 @@ def test_ambiguity_answer_applies_the_earlier_request():
     turns[-1] = {"role": "user", "content": "auction strategy"}
     plan2 = chat(_chat_req(turns, ui), llm=FakeLLM([]))
     assert any(x.name == "strategy.set_kind" and x.kind == "classic" for x in plan2.actions)
+
+
+def test_arabic_kind_change_asks_and_answers():
+    ui = _book_ui()
+    ui["book"] = {"plate_type": "private", "year": "2025"}
+    ui["strategy"] = {"kind": "private", "n_lots": 20, "lots_committed": True}
+    plan = chat(_req("اجعلها كلاسيك", ui, lang="ar"), llm=FakeLLM([]))
+    assert not plan.actions
+    assert "البيوع السابقة" in plan.reply and "استراتيجية المزاد" in plan.reply
+
+    turns = [
+        {"role": "user", "content": "اجعلها كلاسيك"},
+        {"role": "assistant", "content": plan.reply},
+        {"role": "user", "content": "تصفية البيوع السابقة"},
+    ]
+    filtered = chat(_chat_req(turns, ui, lang="ar"), llm=FakeLLM([]))
+    a = next(x for x in filtered.actions if x.name == "sold.search")
+    assert a.plate_type == "classic"
+    assert a.year == "2025"
+
+    turns[-1] = {"role": "user", "content": "استراتيجية المزاد"}
+    wizard = chat(_chat_req(turns, ui, lang="ar"), llm=FakeLLM([]))
+    assert any(x.name == "strategy.set_kind" and x.kind == "classic" for x in wizard.actions)
+
+
+def test_arabic_empty_turn_hints_in_arabic():
+    ui = _book_ui()
+    plan = chat(_req("مرحبا", ui, lang="ar"), llm=FakeLLM([{"reply": "", "actions": [], "lang": "ar"}]))
+    assert "البيوع السابقة" in plan.reply
 
 
 def test_clear_drops_existing_filters():
@@ -578,3 +618,18 @@ def test_arabic_private_asks_lots():
     assert any(a.name == "strategy.set_kind" and a.kind == "private" for a in plan.actions)
     assert plan.ask
     assert "نمط" not in plan.ask
+
+
+def test_prompt_packs_match():
+    from src.assistant.prompt import ACK, ASK
+
+    assert set(ASK["en"]) == set(ASK["ar"])
+    assert set(ACK["en"]) == set(ACK["ar"])
+
+
+def test_arabic_every_turn_answers():
+    searchy = {"unsold.search", "sold.search", "market.filter"}
+    for text in ("افتح البيوع السابقة", "خصوصي", "مرحبا", "شكرا"):
+        plan = chat(_req(text, _empty_ui(), lang="ar"), llm=FakeLLM([]))
+        names = {a.name for a in plan.actions}
+        assert plan.reply or (names & searchy), text

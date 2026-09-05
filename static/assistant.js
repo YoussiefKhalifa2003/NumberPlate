@@ -9,6 +9,7 @@ const Assistant = (() => {
   let history = [];
   let lastResults = [];
   let confirmPending = false;
+  let announcedTab = "";
 
   const t = (k, v) => I18n.t(k, v);
 
@@ -536,7 +537,7 @@ const Assistant = (() => {
     }
   }
 
-  // Beginners get real prompts for the page they are on — until they start talking.
+  // Beginners get real prompts for the page they are on, and they follow the tab live.
   const TIPS = {
     market: ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"],
     pattern: ["ai_tip_strategy_1", "ai_tip_strategy_2", "ai_tip_strategy_3"],
@@ -550,21 +551,27 @@ const Assistant = (() => {
     return TIPS[tab] ? tab : "market";
   }
 
-  // Say what this screen can do, so the opener is useful instead of generic.
-  function hereCopy() {
-    const key = "ai_here_" + currentTab();
+  function tabCopy(kind) {
+    const tab = currentTab();
+    const key = (kind === "now" ? "ai_now_" : "ai_here_") + tab;
     const line = t(key);
     return line && line !== key ? line : t("ai_greeting");
+  }
+
+  function hereCopy() {
+    return tabCopy("here");
+  }
+
+  function nowCopy() {
+    return tabCopy("now");
   }
 
   function renderTips() {
     const box = $("ai-tips");
     const row = $("ai-tips-row");
     if (!box || !row) return;
-    const talking = history.some((m) => m.role === "user");
-    if (!gated || !online || sending || talking) {
+    if (!gated || !online || sending) {
       box.hidden = true;
-      row.innerHTML = "";
       return;
     }
     const tab = currentTab();
@@ -582,6 +589,33 @@ const Assistant = (() => {
     box.hidden = false;
   }
 
+  function sayHere(text) {
+    if (!text) return;
+    if (addMsg("assistant", text)) history.push({ role: "assistant", content: text });
+  }
+
+  // User (or the copilot) landed on another screen: say so, and refresh the chips.
+  function onTab(tab) {
+    const name = TIPS[tab] ? tab : currentTab();
+    renderTips();
+    if (!open || !gated) return;
+    if (sending) {
+      announcedTab = name;
+      return;
+    }
+    if (name === announcedTab) return;
+    announcedTab = name;
+    sayHere(nowCopy());
+  }
+
+  function onLang(lang) {
+    renderTips();
+    const chip = $("ai-presence");
+    if (chip) chip.textContent = online ? t("ai_online") : t("ai_offline_chip");
+    if (!open || !gated || sending) return;
+    if (history.some((m) => m.role === "user")) sayHere(t("ai_lang_switched"));
+  }
+
   function paintGate() {
     const gate = $("ai-gate");
     const form = $("ai-form");
@@ -596,6 +630,7 @@ const Assistant = (() => {
     if (log) log.innerHTML = "";
     history = [];
     lastResults = [];
+    announcedTab = currentTab();
     addMsg("assistant", t("ai_hello"));
     addMsg("assistant", gated ? hereCopy() : t("ai_lang_prompt"));
   }
@@ -627,6 +662,8 @@ const Assistant = (() => {
       I18n.applyDom();
       ping();
       if (!logEl() || !logEl().childElementCount) greet();
+      else onTab(currentTab());
+      renderTips();
       const input = $("ai-input");
       if (input && gated && online) input.focus();
     }
@@ -656,9 +693,15 @@ const Assistant = (() => {
     // Language is always asked before the first message, every page load.
     gated = false;
     paintGate();
+    if (typeof I18n.onChange === "function") I18n.onChange(onLang);
   }
 
-  return { init: bind, open: () => setOpen(true), close: () => setOpen(false) };
+  return {
+    init: bind,
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    onTab,
+  };
 })();
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => Assistant.init());

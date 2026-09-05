@@ -531,6 +531,12 @@ const I18n = (() => {
     ai_here_value: "You're on Estimate. Give me a plate number and I'll value it.",
     ai_here_book: "You're on Past sales. I can filter by plate, auction, year, live or electronic, and sort the results.",
     ai_here_available: "You're on Unsold. I can filter by kind, digit length, or an exact plate number.",
+    ai_now_market: "You're on Market now. Ask me for a year, a month, a kind, or a different grouping.",
+    ai_now_pattern: "You're on Auction strategy now. Tell me the kind, how many plates, the patterns, the date, and the target.",
+    ai_now_value: "You're on Estimate now. Give me a plate number and I'll value it.",
+    ai_now_book: "You're on Past sales now. I can filter by plate, auction, year, live or electronic, and sort the results.",
+    ai_now_available: "You're on Unsold now. I can filter by kind, digit length, or an exact plate number.",
+    ai_lang_switched: "I'll keep going in English.",
     ai_lang_prompt: "Before we start — English or Arabic?",
     ai_placeholder: "Tell me what to do…",
     ai_send: "Send",
@@ -1144,6 +1150,12 @@ const I18n = (() => {
     ai_here_value: "أنت في التقدير. أعطني رقم لوحة وأقدّر قيمتها.",
     ai_here_book: "أنت في البيوع السابقة. أستطيع التصفية بالرقم أو المزاد أو السنة أو حضوري/إلكتروني، وترتيب النتائج.",
     ai_here_available: "أنت في غير المباعة. أستطيع التصفية بالنوع أو عدد الخانات أو رقم لوحة محدد.",
+    ai_now_market: "أنت في السوق الآن. اطلب سنة أو شهرًا أو نوعًا أو تجميعًا مختلفًا.",
+    ai_now_pattern: "أنت في استراتيجية المزاد الآن. قل لي النوع وعدد اللوحات والأنماط والتاريخ والمستهدف.",
+    ai_now_value: "أنت في التقدير الآن. أعطني رقم لوحة وأقدّر قيمتها.",
+    ai_now_book: "أنت في البيوع السابقة الآن. أستطيع التصفية بالرقم أو المزاد أو السنة أو حضوري/إلكتروني، وترتيب النتائج.",
+    ai_now_available: "أنت في غير المباعة الآن. أستطيع التصفية بالنوع أو عدد الخانات أو رقم لوحة محدد.",
+    ai_lang_switched: "سأكمل بالعربي.",
     ai_lang_prompt: "قبل أن نبدأ — إنجليزي أم عربي؟",
     ai_placeholder: "قل ماذا تريد…",
     ai_send: "إرسال",
@@ -1614,7 +1626,10 @@ const I18n = (() => {
     return lang;
   }
 
+  const listeners = [];
+
   function set(next) {
+    const prev = lang;
     lang = next === "ar" ? "ar" : "en";
     try {
       localStorage.setItem(STORAGE, lang);
@@ -1623,6 +1638,18 @@ const I18n = (() => {
     }
     applyDir();
     applyDom();
+    if (prev === lang) return;
+    listeners.forEach((fn) => {
+      try {
+        fn(lang);
+      } catch (e) {
+        /* ignore */
+      }
+    });
+  }
+
+  function onChange(fn) {
+    if (typeof fn === "function") listeners.push(fn);
   }
 
   function init() {
@@ -1656,6 +1683,7 @@ const I18n = (() => {
     applyDir,
     get,
     set,
+    onChange,
     init,
     isAr,
     MONTH_EN,

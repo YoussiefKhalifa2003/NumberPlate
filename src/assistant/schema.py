@@ -204,9 +204,19 @@ class MarketFilter(Frozen):
 
 class EstimateValue(Frozen):
     name: Literal["estimate.value"] = "estimate.value"
-    number: str
-    plate_type: Literal["private", "classic", "motorcycle"] = "private"
+    number: str | None = None
+    plate_type: Literal["private", "classic", "motorcycle"] | None = None
     category_id: int | None = None
+
+    @field_validator("number")
+    @classmethod
+    def _number(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return None
+        s = "".join(ch for ch in str(v) if ch.isdigit())
+        if not s or len(s) > 5:
+            raise ValueError("plate number must be 1 to 5 digits")
+        return s
 
 
 class DataCountUnsold(Frozen):

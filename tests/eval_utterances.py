@@ -45,6 +45,8 @@ CASES = [
     ("en", "show sales", ["market.filter"], "n"),
     ("en", "in market put the digits as 4", ["market.filter"], 4),
     ("en", "Estimate plate 777.", ["estimate.value"], "777"),
+    ("en", "take me to estimate now", ["estimate.value"], None),
+    ("en", "estimate 7777 private category 17", ["estimate.value"], 17),
     ("en", "Sequences please.", ["strategy.set_patterns"], "sequence"),
     ("en", "Round numbers.", ["strategy.set_patterns"], "round"),
     ("en", "Yes.", [], None),

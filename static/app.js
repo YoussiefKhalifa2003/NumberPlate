@@ -264,8 +264,19 @@ function syncDigitClass() {
   const el = $("plate-number");
   if (!el) return;
   const n = el.value.replace(/\D/g, "");
+  el.value = n;
+  const box = $("estimate-number");
+  if (box && box.value !== n) box.value = n;
   const ar = $("plate-digits-ar");
   if (ar) ar.textContent = n ? toSpacedEastern(n) : "";
+}
+
+function setEstimateNumber(raw) {
+  const n = String(raw || "").replace(/\D/g, "").slice(0, 5);
+  if ($("plate-number")) $("plate-number").value = n;
+  if ($("estimate-number")) $("estimate-number").value = n;
+  syncDigitClass();
+  return n;
 }
 
 function fillCategories(cats) {
@@ -308,7 +319,7 @@ function bindTabs() {
 }
 
 async function valuePlate(number, type, categoryId) {
-  $("plate-number").value = number;
+  setEstimateNumber(number);
   $("plate-type").value = type;
   setSkin(type);
   if (type === "private") {
@@ -1376,7 +1387,12 @@ function getUiState() {
       metric: $("usage-metric") ? $("usage-metric").value : "aed",
       years: ((marketUi.tl && marketUi.tl.years) || []).map((y) => y.year),
     },
-    estimate: est,
+    estimate: {
+      plate: $("plate-number") ? $("plate-number").value.trim() : "",
+      plate_type: $("plate-type") ? $("plate-type").value : "private",
+      category_id: $("category") && $("category").value ? Number($("category").value) : null,
+      last: est,
+    },
     strategy: typeof PatternPlan !== "undefined" && PatternPlan.api ? PatternPlan.api.getState() : null,
   };
 }
@@ -1525,12 +1541,33 @@ async function filterMarket(opts) {
 }
 
 async function estimateFromApp(number, plateType, categoryId) {
-  const n = String(number || "").replace(/\D/g, "");
-  if (!n) return { ok: false, error: t("err_value") };
-  const type = plateType || "private";
+  const kinds = ["private", "classic", "motorcycle"];
+  const type = kinds.includes(plateType) ? plateType : $("plate-type") ? $("plate-type").value : "private";
+  showTab("value");
+  $("plate-type").value = type;
+  setSkin(type);
+  if (type === "private" && categoryId != null && categoryId !== "") {
+    $("category").value = String(categoryId);
+    $("plate-cat-chip").textContent = String(categoryId);
+  }
+  const typed = String(number == null ? "" : number).replace(/\D/g, "").slice(0, 5);
+  const n = typed
+    ? setEstimateNumber(typed)
+    : String(($("plate-number") && $("plate-number").value) || "").replace(/\D/g, "").slice(0, 5);
+  if (!n) {
+    const focus = $("estimate-number") || $("plate-number");
+    if (focus) focus.focus();
+    return {
+      ok: true,
+      result: {
+        opened: true,
+        plate_type: type,
+        category_id: type === "private" && $("category") ? Number($("category").value) : null,
+      },
+    };
+  }
   const cat =
     type === "classic" ? 0 : type === "motorcycle" ? 1 : categoryId != null ? Number(categoryId) : Number($("category").value);
-  showTab("value");
   try {
     await valuePlate(n, type, cat);
   } catch (err) {
@@ -1587,9 +1624,14 @@ async function boot() {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
     syncDigitClass();
   });
+  if ($("estimate-number")) {
+    $("estimate-number").addEventListener("input", (e) => {
+      setEstimateNumber(e.target.value);
+    });
+  }
   $("value-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const n = $("plate-number").value.trim();
+    const n = ($("estimate-number") && $("estimate-number").value.trim()) || $("plate-number").value.trim();
     if (!n) return;
     const type = $("plate-type").value;
     const cat = type === "classic" ? 0 : type === "motorcycle" ? 1 : $("category").value;

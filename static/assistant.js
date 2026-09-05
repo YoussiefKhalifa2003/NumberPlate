@@ -101,7 +101,6 @@ const Assistant = (() => {
   function startThinking() {
     const log = logEl();
     if (!log) return { setLine() {}, stop() {} };
-    const steps = ["ai_think_1", "ai_think_2", "ai_think_3", "ai_think_4"];
     const wrap = document.createElement("div");
     wrap.className = "ai-msg is-assistant is-thinking";
     wrap.setAttribute("aria-live", "polite");
@@ -116,7 +115,7 @@ const Assistant = (() => {
     kicker.textContent = t("ai_thinking");
     const line = document.createElement("p");
     line.className = "ai-think-line";
-    line.textContent = t(steps[0]);
+    line.hidden = true;
     const dots = document.createElement("span");
     dots.className = "ai-think-dots";
     dots.setAttribute("aria-hidden", "true");
@@ -128,22 +127,15 @@ const Assistant = (() => {
     wrap.appendChild(host);
     log.appendChild(wrap);
     pinLog();
-    let tick = 0;
-    const timer = setInterval(() => {
-      tick = (tick + 1) % steps.length;
-      line.textContent = t(steps[tick]);
-      pinLog();
-    }, 1100);
     return {
       setLine(text) {
         const next = String(text || "").trim();
         if (!next) return;
-        clearInterval(timer);
+        line.hidden = false;
         line.textContent = next;
         pinLog();
       },
       stop() {
-        clearInterval(timer);
         if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
       },
     };
@@ -556,6 +548,14 @@ const Assistant = (() => {
       if (wrap) spoke = true;
       return wrap;
     };
+    const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const watchdog = setTimeout(() => {
+      try {
+        if (ac) ac.abort();
+      } catch (e) {
+        /* ignore */
+      }
+    }, 55000);
     try {
       const ui = typeof App !== "undefined" ? App.getUiState() : {};
       const r = await fetch("/api/assistant/chat", {
@@ -567,7 +567,9 @@ const Assistant = (() => {
           lang: I18n.get(),
           last_results: lastResults,
         }),
+        signal: ac ? ac.signal : undefined,
       });
+      clearTimeout(watchdog);
       if (r.status === 503) {
         think.stop();
         say(t("ai_offline"));
@@ -602,8 +604,9 @@ const Assistant = (() => {
       if (line && !repeat) history.push({ role: "assistant", content: line });
     } catch (err) {
       think.stop();
-      say(t("ai_err_generic"));
+      say(err && err.name === "AbortError" ? t("ai_err_slow") : t("ai_err_generic"));
     } finally {
+      clearTimeout(watchdog);
       think.stop();
       // Every prompt gets an answer, even when the planner returned nothing to say.
       if (!spoke) say(t("ai_ack_done"));

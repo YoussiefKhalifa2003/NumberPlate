@@ -1,4 +1,4 @@
-"""Read-only data tools. Facts only — never free-text answers."""
+"""Read-only data tools. Facts only, never free-text answers."""
 
 from __future__ import annotations
 

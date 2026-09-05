@@ -48,7 +48,7 @@ def test_category_private_only(sold):
     if len(filtered):
         assert (filtered["category_id"] == 17).all()
     classic = sold_query(sold, plate_type="classic", category_id=17)
-    # category filter skipped for classic — still all classic rows (or same as no category)
+    # category filter skipped for classic: still all classic rows (or same as no category)
     unfiltered = sold_query(sold, plate_type="classic")
     assert len(classic) == len(unfiltered)
 

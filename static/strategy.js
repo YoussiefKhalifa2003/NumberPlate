@@ -109,7 +109,7 @@ function createPlanner(cfg) {
     const yearEl = el("dateYear");
     if (!dayEl || !monthEl || !yearEl) return;
     if (!dt) {
-      dayEl.textContent = "—";
+      dayEl.textContent = "-";
       monthEl.textContent = t("strategy_pick_date");
       yearEl.textContent = "";
       return;
@@ -715,9 +715,9 @@ function createPlanner(cfg) {
   }
 
   function categoryCell(r) {
-    if (r.plate_type !== "private") return "—";
+    if (r.plate_type !== "private") return "-";
     const id = r.category_id;
-    return id == null || id === "" ? "—" : String(id);
+    return id == null || id === "" ? "-" : String(id);
   }
 
   function renderMix(mix) {

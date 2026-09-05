@@ -191,16 +191,31 @@ def _empty_ui():
     }
 
 
+def test_take_me_to_estimate_opens_without_llm():
+    plan = chat(_req("take me to estimate now", _empty_ui()), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "estimate.value")
+    assert not a.number
+    assert plan.reply
+
+
+def test_estimate_sets_kind_number_and_category():
+    plan = chat(_req("estimate 7777 private category 17", _empty_ui()), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "estimate.value")
+    assert a.number == "7777"
+    assert a.plate_type == "private"
+    assert a.category_id == 17
+
+
 def test_estimate_does_not_ask_strategy_kind():
     llm = FakeLLM(
         [
             {
-                "reply": "Which kind — private, classic, motorcycle, or all?",
+                "reply": "Which kind: private, classic, motorcycle, or all?",
                 "actions": [
                     {"name": "estimate.value", "number": "777", "plate_type": "private"},
                     {"name": "unsold.search", "q": "777", "plate_type": "private"},
                 ],
-                "ask": "Which kind — private, classic, motorcycle, or all?",
+                "ask": "Which kind: private, classic, motorcycle, or all?",
                 "confirm": True,
                 "lang": "en",
             }
@@ -1146,6 +1161,61 @@ def test_sold_channel_and_year():
     assert a.year == "2025"
 
 
+def test_screen_followups_do_not_need_the_model():
+    unsold = _empty_ui()
+    unsold["tab"] = "available"
+    unsold["unsold"] = {"plate_type": "private", "q": "500"}
+    kind = chat(_req("classic", unsold), llm=FakeLLM([]))
+    a = next(x for x in kind.actions if x.name == "unsold.search")
+    assert a.plate_type == "classic"
+    assert a.q == "500"
+    digits = chat(_req("make it 4 digits", unsold), llm=FakeLLM([]))
+    b = next(x for x in digits.actions if x.name == "unsold.search")
+    assert b.digits == 4
+    how = chat(_req("how many are there", unsold), llm=FakeLLM([]))
+    assert any(tr.get("name") == "data.count_unsold" for tr in how.tool_results)
+
+    book = _book_ui()
+    book["book"] = {"plate_type": "private", "year": "2025"}
+    sold = chat(_req("highest price", book), llm=FakeLLM([]))
+    c = next(x for x in sold.actions if x.name == "sold.search")
+    assert c.sort == "price"
+    assert c.year == "2025"
+
+    market = _market_ui()
+    market["market"]["year"] = "2025"
+    this_year = chat(_req("this year", _market_ui()), llm=FakeLLM([]))
+    d = next(x for x in this_year.actions if x.name == "market.filter")
+    assert d.year == "2026"
+    only = chat(_req("only classic", market), llm=FakeLLM([]))
+    e = next(x for x in only.actions if x.name == "market.filter")
+    assert e.plate_type == "classic"
+    home = chat(_req("Private.", _empty_ui()), llm=FakeLLM([]))
+    assert any(x.name == "strategy.set_kind" and x.kind == "private" for x in home.actions)
+
+    est_ui = _empty_ui()
+    est_ui["tab"] = "value"
+    est_ui["estimate"] = {"plate": "500", "plate_type": "private", "category_id": 17}
+    est = chat(_req("classic", est_ui), llm=FakeLLM([]))
+    f = next(x for x in est.actions if x.name == "estimate.value")
+    assert f.plate_type == "classic"
+    assert f.number == "500"
+
+
+def test_unsold_put_plate_number():
+    ui = _empty_ui()
+    ui["tab"] = "available"
+    ui["unsold"] = {"plate_type": "classic", "q": "500"}
+    first = chat(_req("now put the plate to 500", ui), llm=FakeLLM([]))
+    a = next(x for x in first.actions if x.name == "unsold.search")
+    assert a.q == "500"
+    assert a.plate_type == "classic"
+    second = chat(_req("try putting 555", ui), llm=FakeLLM([]))
+    b = next(x for x in second.actions if x.name == "unsold.search")
+    assert b.q == "555"
+    assert b.plate_type == "classic"
+
+
 def test_search_stays_on_current_tab():
     on_book = chat(_req("show me plate 500", _book_ui()), llm=FakeLLM([]))
     assert any(a.name == "sold.search" for a in on_book.actions)
@@ -1254,7 +1324,7 @@ def test_filler_is_stripped():
             }
         ]
     )
-    plan = chat(_req("use private", {"tab": "market"}), llm=llm)
+    plan = chat(_req("is the market hot right now", {"tab": "market"}), llm=llm)
     assert "Certainly" not in plan.reply
     assert "Let me know" not in plan.reply
     assert "!" not in plan.reply

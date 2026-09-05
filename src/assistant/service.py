@@ -10,7 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
-from .normalize import extract_entities
+from .normalize import _fold, extract_entities
 from .prompt import ack_text, ask_text, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
@@ -276,16 +276,40 @@ def _awaiting_yes(ui_state: dict[str, Any], strategy: dict[str, Any], last_assis
         return True
     if strategy and not missing_fields(strategy) and not strategy.get("built"):
         return True
-    return last_assistant in wizard_asks(lang)
+    return last_assistant in wizard_asks("en") | wizard_asks("ar")
 
 
 def _ambiguous_asks(lang: str) -> set[str]:
-    return {ask_text(lang, f"ambiguous_{tab}") for tab in DATA_TABS}
+    keys = [f"ambiguous_{tab}" for tab in DATA_TABS]
+    return {ask_text(pack, k) for pack in ("en", "ar") for k in keys}
 
 
 def _picked_strategy(text: str) -> bool:
-    fold = str(text or "").lower()
+    fold = _fold(text)
     return any(p in fold for p in ("strateg", "wizard", "استراتيج", "المزاد القادم"))
+
+
+def _picked_filter(text: str) -> bool:
+    fold = _fold(text)
+    return any(
+        p in fold
+        for p in (
+            "filter",
+            "past sales",
+            "unsold",
+            "market",
+            "this tab",
+            "this page",
+            "current",
+            "فلتر",
+            "تصفيه",
+            "البيوع",
+            "غير المباع",
+            "السوق",
+            "هذه الصفحه",
+            "هذا التبويب",
+        )
+    )
 
 
 def _tab_intent(tab: str | None) -> str | None:
@@ -309,6 +333,8 @@ _REFINE_CUES = (
     "صفي",
     "فقط",
     "بدل",
+    "خلي",
+    "النوع",
 )
 _SELL_CUES = ("sell", "selling", "auction list", "بيع", "نبيع", "ابيع")
 
@@ -323,7 +349,7 @@ def _kind_only_on_data_tab(entities: dict[str, Any], tab_now: str, text: str) ->
         return False
     if any(entities.get(k) for k in ("n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")):
         return False
-    fold = str(text or "").lower()
+    fold = _fold(text)
     if any(p in fold for p in _SELL_CUES):
         return False
     return any(p in fold for p in _REFINE_CUES)
@@ -546,7 +572,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         for key in ("kind", "digits", "q", "year", "sort", "channel", "sold_pattern", "month", "group_by", "metric"):
             if not entities.get(key) and earlier.get(key):
                 entities[key] = earlier[key]
-        if _picked_strategy(user_text):
+        if _picked_strategy(user_text) and not _picked_filter(user_text):
             entities["intent"] = None
             entities["tab"] = "pattern"
         else:
@@ -796,6 +822,11 @@ _OPENERS = (
     "no problem",
     "understood",
     "alright",
+    "بالطبع",
+    "بالتأكيد",
+    "حتما",
+    "حسنا",
+    "تمام",
 )
 
 

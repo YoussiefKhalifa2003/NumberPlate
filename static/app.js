@@ -302,6 +302,7 @@ function bindTabs() {
       if (btn.dataset.tab === "available") loadAvailable();
       if (btn.dataset.tab === "market") loadMarket();
       if (btn.dataset.tab === "pattern" && typeof PatternPlan !== "undefined") PatternPlan.load();
+      if (typeof Assistant !== "undefined" && Assistant.onTab) Assistant.onTab(btn.dataset.tab);
     });
   });
 }

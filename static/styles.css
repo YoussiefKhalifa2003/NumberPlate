@@ -3924,25 +3924,20 @@ body.is-ar .ai-launch {
 .ai-panel {
   position: fixed;
   z-index: 61;
-  inset: 0 0 0 auto;
-  width: min(390px, 100vw);
+  right: 18px;
+  bottom: 74px;
+  width: min(370px, calc(100vw - 24px));
+  max-height: min(70vh, 580px);
   display: flex;
   flex-direction: column;
   background: var(--paper);
   color: var(--ink);
-  border: 0;
-  border-inline-start: 1px solid var(--rule);
-  box-shadow: -18px 0 40px -30px rgba(28, 20, 12, 0.55);
+  border: 1px solid var(--rule);
+  box-shadow: 6px 6px 0 var(--rule);
 }
 body.is-ar .ai-panel {
-  inset: 0 auto 0 0;
-  border-inline-start: 0;
-  border-inline-end: 1px solid var(--rule);
-  box-shadow: 18px 0 40px -30px rgba(28, 20, 12, 0.55);
-}
-body.ai-open .ai-launch { display: none; }
-@media (min-width: 1000px) {
-  body.ai-open { padding-inline-end: 406px; }
+  right: auto;
+  left: 18px;
 }
 .ai-panel[hidden] { display: none !important; }
 .ai-head {
@@ -3950,7 +3945,7 @@ body.ai-open .ai-launch { display: none; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 16px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--rule);
 }
 .ai-brand {
@@ -4009,8 +4004,8 @@ body.ai-open .ai-launch { display: none; }
 .ai-log {
   flex: 1;
   overflow: auto;
-  padding: 16px;
-  min-height: 160px;
+  padding: 12px;
+  min-height: 120px;
 }
 .ai-msg {
   display: flex;
@@ -4083,14 +4078,14 @@ body.ai-open .ai-launch { display: none; }
 .ai-status.is-done { color: var(--up); }
 .ai-status.is-fail { color: var(--red); }
 .ai-gate {
-  padding: 14px 16px;
+  padding: 10px 12px;
   border-top: 1px solid var(--rule);
 }
 .ai-langs { display: flex; gap: 8px; }
 .ai-form {
   display: flex;
   gap: 8px;
-  padding: 14px 16px;
+  padding: 10px 12px;
   border-top: 1px solid var(--rule);
 }
 .ai-form input {
@@ -4145,17 +4140,15 @@ body.ai-open .ai-launch { display: none; }
   clip: rect(0, 0, 0, 0);
   border: 0;
 }
-html.market-night .ai-launch { box-shadow: 4px 4px 0 #1e3a5f; }
-html.market-night .ai-panel { box-shadow: -18px 0 40px -30px rgba(0, 0, 0, 0.8); }
-html.market-night body.is-ar .ai-panel { box-shadow: 18px 0 40px -30px rgba(0, 0, 0, 0.8); }
-@media (max-width: 700px) {
+html.market-night .ai-launch,
+html.market-night .ai-panel {
+  box-shadow: 4px 4px 0 #1e3a5f;
+}
+@media (max-width: 460px) {
   .ai-panel {
     inset: 0;
     width: 100%;
     max-height: none;
-    right: 0;
-    left: 0;
-    bottom: 0;
     box-shadow: none;
   }
   body.is-ar .ai-panel { left: 0; right: 0; }

@@ -45,9 +45,26 @@ def catalogue() -> str:
     return "\n".join(lines)
 
 
-def system_prompt(ui_state: dict[str, Any], entities: dict[str, Any], lang: str, missing: list[str]) -> str:
+def system_prompt(
+    ui_state: dict[str, Any],
+    entities: dict[str, Any],
+    lang: str,
+    missing: list[str],
+    filling_strategy: bool = True,
+) -> str:
     next_ask = ask_text(lang, missing[0]) if missing else ""
     lang_name = "Arabic" if lang == "ar" else "English"
+    if filling_strategy:
+        strategy_block = (
+            "- If a strategy field is missing, set `ask` to the next needed question and do not skip ahead.\n"
+            f"Missing Auction strategy fields (in order): {json.dumps(missing)}\n"
+            f"Ask next, if anything is missing: {next_ask}"
+        )
+    else:
+        strategy_block = (
+            "- This turn is not filling Auction strategy. Do not ask kind, lot count, date, target, or patterns.\n"
+            "- Set confirm=false. Only emit actions for this request (navigate, search, estimate, or data tools)."
+        )
     return f"""You operate the NumberPlate website through typed JSON actions only.
 
 Reply language: {lang_name}. JSON field `lang` must be "{"ar" if lang == "ar" else "en"}".
@@ -61,9 +78,9 @@ Rules:
 - Do not call strategy.build_list or strategy.export_list unless the user clearly confirmed (yes / نعم).
 - For "how many" questions call a data.* tool, do not guess a number in reply.
 - Never put a number in `reply` unless it appeared in the user text, ui_state, extracted entities, or a tool result.
-- If a field is missing, set `ask` to the next needed question and do not skip ahead.
 - If the user says they don't care about patterns, use strategy.set_patterns with ["any"].
 - If unsure, emit no actions and set ask.
+{strategy_block}
 
 Actions:
 {catalogue()}
@@ -73,7 +90,4 @@ Current UI state:
 
 Extracted from this user turn (rules, not guesses):
 {json.dumps(entities, ensure_ascii=False, default=str)}
-
-Missing Auction strategy fields (in order): {json.dumps(missing)}
-Ask next, if anything is missing: {next_ask}
 """

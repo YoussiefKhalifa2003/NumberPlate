@@ -3859,6 +3859,13 @@ html[dir="rtl"] .sk-build-figure {
   .sk-build-steps li.is-on span { animation: none; }
 }
 
+@keyframes ai-ellipsis {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+
 .ai-launch {
   position: fixed;
   z-index: 60;
@@ -3884,15 +3891,30 @@ body.is-ar .ai-launch {
 }
 .ai-launch:hover,
 .ai-launch.is-on { background: var(--paper-2); }
-.ai-launch-mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  background: var(--red);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
+.ai-avatar {
+  display: block;
+  flex: 0 0 auto;
+  width: 26px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  line-height: 0;
+}
+.ai-avatar.is-lg { width: 34px; }
+.ai-avatar svg { display: block; width: 100%; height: auto; }
+.ai-avatar .av-plate { fill: var(--paper); stroke: none; }
+.ai-avatar .av-band { fill: var(--red); }
+.ai-avatar .av-dot { fill: #fff; }
+.ai-avatar .av-stroke {
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  fill: none;
+}
+.ai-avatar .av-ink {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  fill: none;
 }
 .ai-panel {
   position: fixed;
@@ -3921,12 +3943,49 @@ body.is-ar .ai-panel {
   padding: 10px 12px;
   border-bottom: 1px solid var(--rule);
 }
+.ai-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ai-brand-text { min-width: 0; }
 .ai-kicker {
   margin: 0;
   font-family: "IBM Plex Mono", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+.ai-role {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ai-head-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.ai-presence {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ai-presence.is-on { color: var(--up); }
+.ai-presence.is-off { color: var(--muted); }
+.ai-presence::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
 }
 .ai-close { padding: 4px 10px; }
 .ai-offline {
@@ -3943,21 +4002,69 @@ body.is-ar .ai-panel {
   padding: 12px;
   min-height: 160px;
 }
-.ai-msg { margin: 0 0 10px; }
+.ai-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.ai-msg .ai-bubble { min-width: 0; flex: 1; }
 .ai-msg p { margin: 0; font-size: 16px; line-height: 1.45; }
+.ai-msg.is-user {
+  justify-content: flex-end;
+  padding-inline-start: 34px;
+}
+.ai-msg.is-user .ai-bubble { flex: 0 1 auto; }
 .ai-msg.is-user p {
   font-family: "IBM Plex Mono", monospace;
   font-size: 13px;
   color: var(--muted);
+  text-align: end;
+}
+.ai-think-label {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px !important;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ai-think-bar {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  height: 4px;
+  margin-top: 6px;
+  max-width: 190px;
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+}
+.ai-think-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: var(--red);
+  animation: ai-sweep 1.15s ease-in-out infinite;
+}
+@keyframes ai-sweep {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(255%); }
 }
 .ai-status {
   font-family: "IBM Plex Mono", monospace;
   font-size: 11px;
   letter-spacing: 0.04em;
   margin: 0 0 8px;
+  padding-inline-start: 34px;
   color: var(--muted);
 }
 .ai-status.is-run { color: var(--red); }
+.ai-status.is-think::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  margin-inline-start: 2px;
+  animation: ai-ellipsis 1.2s steps(4, end) infinite;
+}
 .ai-status.is-done { color: var(--up); }
 .ai-status.is-fail { color: var(--red); }
 .ai-gate {
@@ -4017,4 +4124,6 @@ html.market-night .ai-panel {
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-launch, .ai-panel { transition: none; }
+  .ai-status.is-think::after { animation: none; }
+  .ai-think-bar i { animation: none; width: 100%; opacity: 0.5; }
 }

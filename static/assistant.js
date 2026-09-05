@@ -20,14 +20,6 @@ const Assistant = (() => {
     return new Promise((r) => setTimeout(r, ms));
   }
 
-  function storedLang() {
-    try {
-      return localStorage.getItem(LANG_KEY) || "";
-    } catch (e) {
-      return "";
-    }
-  }
-
   function storeLang(lang) {
     try {
       localStorage.setItem(LANG_KEY, lang);
@@ -40,17 +32,38 @@ const Assistant = (() => {
     return $("ai-log");
   }
 
+  const AVATAR_SVG =
+    '<svg viewBox="0 0 40 28" role="img" aria-hidden="true" focusable="false">' +
+    '<rect x="0.5" y="0.5" width="39" height="27" rx="3" class="av-plate" />' +
+    '<rect x="0.5" y="0.5" width="11" height="27" rx="3" class="av-band" />' +
+    '<circle cx="6" cy="9" r="1.6" class="av-dot" />' +
+    '<path d="M4 20h4M6 12v6" class="av-stroke" />' +
+    '<path d="M17 20l3.5-11 3.5 11M18.2 16.5h4.6" class="av-ink" />' +
+    '<path d="M29.5 9v11" class="av-ink" />' +
+    "</svg>";
+
+  function avatarNode() {
+    const span = document.createElement("span");
+    span.className = "ai-avatar";
+    span.innerHTML = AVATAR_SVG;
+    return span;
+  }
+
   function addMsg(role, text, extra) {
     const log = logEl();
     if (!log) return null;
     const wrap = document.createElement("div");
     wrap.className = `ai-msg is-${role}`;
+    if (role === "assistant") wrap.appendChild(avatarNode());
+    const body = document.createElement("div");
+    body.className = "ai-bubble";
     if (text) {
       const p = document.createElement("p");
       p.textContent = text;
-      wrap.appendChild(p);
+      body.appendChild(p);
     }
-    if (extra) wrap.appendChild(extra);
+    if (extra) body.appendChild(extra);
+    wrap.appendChild(body);
     log.appendChild(wrap);
     log.scrollTop = log.scrollHeight;
     return wrap;
@@ -66,6 +79,48 @@ const Assistant = (() => {
     log.appendChild(row);
     log.scrollTop = log.scrollHeight;
     return row;
+  }
+
+  function reduceMotion() {
+    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function startThinking() {
+    const log = logEl();
+    if (!log) return { stop() {} };
+    const keys = ["ai_think_1", "ai_think_2", "ai_think_3", "ai_think_4"];
+    const wrap = document.createElement("div");
+    wrap.className = "ai-msg is-assistant is-thinking";
+    wrap.setAttribute("aria-live", "polite");
+    wrap.appendChild(avatarNode());
+    const body = document.createElement("div");
+    body.className = "ai-bubble";
+    const label = document.createElement("p");
+    label.className = "ai-think-label";
+    label.textContent = t(keys[0]);
+    const bar = document.createElement("span");
+    bar.className = "ai-think-bar";
+    bar.appendChild(document.createElement("i"));
+    body.appendChild(label);
+    body.appendChild(bar);
+    wrap.appendChild(body);
+    log.appendChild(wrap);
+    log.scrollTop = log.scrollHeight;
+
+    let i = 0;
+    let timer = 0;
+    if (!reduceMotion()) {
+      timer = window.setInterval(() => {
+        i = (i + 1) % keys.length;
+        label.textContent = t(keys[i]);
+      }, 1100);
+    }
+    return {
+      stop() {
+        if (timer) window.clearInterval(timer);
+        if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+      },
+    };
   }
 
   function setStatusRow(row, label, state) {
@@ -114,6 +169,35 @@ const Assistant = (() => {
       "data.meta": "ai_act_meta",
     };
     return t(keys[name] || "ai_executing", { value: pretty });
+  }
+
+  function failCopy(a, err) {
+    if (a && a.name === "strategy.set_lots") return t("ai_err_lots");
+    if (a && a.name === "strategy.set_kind_mix") return t("ai_err_split");
+    if (a && (a.name === "unsold.search" || a.name === "sold.search")) return t("ai_err_search");
+    return t("ai_err_generic");
+  }
+
+  function markDone(label) {
+    return String(label || "")
+      .replace(/…\s*$/, "")
+      .replace(/\.\.\.\s*$/, "")
+      .trim() + " ✓";
+  }
+
+  function formatConfirmDate(iso) {
+    const s = String(iso || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    if (I18n.get() === "ar") return s;
+    const months = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December",
+    ];
+    const y = Number(s.slice(0, 4));
+    const m = Number(s.slice(5, 7));
+    const d = Number(s.slice(8, 10));
+    if (!m || !d) return s;
+    return `${months[m - 1]} ${d}, ${y}`;
   }
 
   async function runOne(a) {
@@ -181,21 +265,35 @@ const Assistant = (() => {
       try {
         const out = await runOne(a);
         if (out && out.ok === false) {
-          setStatusRow(row, t("ai_failed", { msg: out.error || t("ai_unsupported") }), "fail");
-          results.push({ name: a.name, ok: false, error: out.error });
+          const msg = failCopy(a, out.error);
+          setStatusRow(row, msg, "fail");
+          results.push({ name: a.name, ok: false, error: msg });
           break;
         }
-        setStatusRow(row, `${actionLabel(a)} ${t("ai_done")}`, "done");
+        let done = markDone(actionLabel(a));
+        if ((a.name === "unsold.search" || a.name === "sold.search") && out && out.result && out.result.total != null) {
+          const n = Number(out.result.total);
+          done = n === 0 ? t("ai_search_zero") : t("ai_search_n", { n: n.toLocaleString(I18n.get() === "ar" ? "ar-AE" : "en-AE") });
+        }
+        setStatusRow(row, done, "done");
         results.push({ name: a.name, ok: true, result: out && out.result });
         await sleep(90);
       } catch (err) {
-        const msg = (err && err.message) || t("ai_unsupported");
-        setStatusRow(row, t("ai_failed", { msg }), "fail");
+        const msg = failCopy(a, err && err.message);
+        setStatusRow(row, msg, "fail");
         results.push({ name: a.name, ok: false, error: msg });
         break;
       }
     }
     lastResults = results;
+    const api = typeof PatternPlan !== "undefined" ? PatternPlan.api : null;
+    if (api && results.some((r) => r.ok && String(r.name).startsWith("strategy."))) {
+      try {
+        api.gotoStep(api.firstIncompleteStep());
+      } catch (e) {
+        /* keep current step */
+      }
+    }
     return results;
   }
 
@@ -209,12 +307,21 @@ const Assistant = (() => {
     box.appendChild(h);
     const ul = document.createElement("ul");
     const pats = (strat.prefer || []).map((p) => I18n.pattern(p)).join(", ");
+    const mix = strat.kind_mix;
+    let split = "";
+    if (strat.kind === "all" && mix) {
+      split = t("ai_confirm_split", {
+        value: `${I18n.kind("private")} ${mix.private || 0} · ${I18n.kind("classic")} ${mix.classic || 0} · ${I18n.kind("motorcycle")} ${mix.motorcycle || 0}`,
+      });
+    }
+    const dateLabel = formatConfirmDate(strat.auction_date);
     const rows = [
       strat.kind ? t("ai_confirm_kind", { value: I18n.kind(strat.kind) }) : "",
       strat.n_lots != null ? t("ai_confirm_lots", { value: String(strat.n_lots) }) : "",
-      strat.auction_date ? t("ai_confirm_date", { value: strat.auction_date }) : "",
-      strat.target_aed != null ? t("ai_confirm_target", { value: Number(strat.target_aed).toLocaleString("en-AE") }) : "",
+      split,
       pats ? t("ai_confirm_patterns", { value: pats }) : "",
+      dateLabel ? t("ai_confirm_date", { value: dateLabel }) : "",
+      strat.target_aed != null ? t("ai_confirm_target", { value: "AED " + Number(strat.target_aed).toLocaleString("en-AE") }) : "",
     ].filter(Boolean);
     rows.forEach((line) => {
       const li = document.createElement("li");
@@ -260,8 +367,14 @@ const Assistant = (() => {
     online = !on;
     const banner = $("ai-offline");
     const form = $("ai-form");
+    const chip = $("ai-presence");
     if (banner) banner.hidden = !on;
-    if (form) form.hidden = on;
+    if (form) form.hidden = on || !gated;
+    if (chip) {
+      chip.classList.toggle("is-on", !on);
+      chip.classList.toggle("is-off", on);
+      chip.textContent = on ? t("ai_offline_chip") : t("ai_online");
+    }
   }
 
   async function ping() {
@@ -293,7 +406,7 @@ const Assistant = (() => {
     addMsg("user", raw);
     history.push({ role: "user", content: raw });
     if (history.length > 24) history = history.slice(-24);
-    const think = addStatus(t("ai_thinking"), "run");
+    const think = startThinking();
     try {
       const ui = typeof App !== "undefined" ? App.getUiState() : {};
       const r = await fetch("/api/assistant/chat", {
@@ -306,31 +419,33 @@ const Assistant = (() => {
           last_results: lastResults,
         }),
       });
+      think.stop();
       if (r.status === 503) {
-        setStatusRow(think, t("ai_offline"), "fail");
+        addStatus(t("ai_offline"), "fail");
         setOffline(true);
         return;
       }
       if (!r.ok) {
-        const detail = await r.text();
-        setStatusRow(think, t("ai_failed", { msg: detail.slice(0, 180) }), "fail");
+        await r.text();
+        addStatus(t("ai_err_generic"), "fail");
         return;
       }
       const plan = await r.json();
-      setStatusRow(think, t("ai_done"), "done");
       showToolFacts(plan.tool_results);
       const results = await execute(plan.actions || []);
       const failed = results.find((x) => !x.ok);
       if (plan.reply) addMsg("assistant", plan.reply);
       else if (plan.ask) addMsg("assistant", plan.ask);
-      if (failed) addMsg("assistant", t("ai_failed", { msg: failed.error || "" }));
+      if (failed) addMsg("assistant", failed.error || t("ai_err_generic"));
       if (plan.confirm && !failed) {
         confirmPending = true;
         addMsg("assistant", "", confirmCard());
       }
       if (plan.reply) history.push({ role: "assistant", content: plan.reply });
+      else if (plan.ask) history.push({ role: "assistant", content: plan.ask });
     } catch (err) {
-      setStatusRow(think, t("ai_failed", { msg: (err && err.message) || "" }), "fail");
+      think.stop();
+      addStatus(t("ai_err_generic"), "fail");
     } finally {
       sending = false;
       $("ai-send") && ($("ai-send").disabled = false);
@@ -349,8 +464,10 @@ const Assistant = (() => {
   function greet() {
     const log = logEl();
     if (log) log.innerHTML = "";
-    addMsg("assistant", t("ai_greeting"));
-    if (!gated) addMsg("assistant", t("ai_lang_prompt"));
+    history = [];
+    lastResults = [];
+    addMsg("assistant", t("ai_hello"));
+    addMsg("assistant", gated ? t("ai_greeting") : t("ai_lang_prompt"));
   }
 
   function pickLang(lang) {
@@ -406,14 +523,9 @@ const Assistant = (() => {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && open) setOpen(false);
     });
-    const stored = storedLang();
-    if (stored === "en" || stored === "ar") {
-      gated = true;
-      paintGate();
-    } else {
-      gated = false;
-      paintGate();
-    }
+    // Language is always asked before the first message, every page load.
+    gated = false;
+    paintGate();
   }
 
   return { init: bind, open: () => setOpen(true), close: () => setOpen(false) };

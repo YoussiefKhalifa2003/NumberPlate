@@ -2,8 +2,11 @@ from src.assistant.normalize import (
     ascii_digits,
     extract_entities,
     parse_amount,
+    parse_auction_no,
     parse_date,
+    parse_digits,
     parse_kind,
+    parse_kind_mix,
     parse_lots,
     parse_patterns,
     wants_contains,
@@ -73,3 +76,26 @@ def test_extract_strategy_turn():
     assert ent["amount_aed"] == 2_000_000
     assert ent["patterns"] == ["palindrome"]
     assert ent["date"] == "2026-10-15"
+
+
+def test_digits_not_confused_with_plate():
+    assert parse_digits("Show me unsold 4 digit private plates") == 4
+    ent = extract_entities("Show me unsold 4 digit private plates")
+    assert ent["digits"] == 4
+    assert ent["q"] is None
+    assert ent["intent"] == "search_unsold"
+
+
+def test_auction_number():
+    assert parse_auction_no("Show me auction 12") == "12"
+    ent = extract_entities("Show me auction 12")
+    assert ent["auction"] == "12"
+    assert ent["q"] is None
+    assert ent["intent"] == "search_sold"
+
+
+def test_kind_mix_and_bare_lots():
+    mix = parse_kind_mix("15 private, 10 classic and 5 motorcycles")
+    assert mix == {"private": 15, "classic": 10, "motorcycle": 5}
+    assert parse_lots("20") == 20
+    assert parse_lots("Actually make it 40.") == 40

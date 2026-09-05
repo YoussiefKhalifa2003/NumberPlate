@@ -128,6 +128,37 @@ def _empty_llm_plan():
     return {"reply": "", "actions": [], "ask": None, "confirm": False, "lang": "en"}
 
 
+def _seed_ui(expect_names):
+    """Pattern/date/target/lots-only utterances need prior wizard fields in state."""
+    names = expect_names or []
+    if "strategy.set_kind" in names or not any(n.startswith("strategy.set_") for n in names):
+        if "strategy.set_lots" in names and "strategy.set_kind" not in names:
+            return {
+                "strategy": {
+                    "kind": "private",
+                    "n_lots": 8,
+                    "lots_committed": False,
+                    "prefer": [],
+                }
+            }
+        return {}
+    s = {
+        "kind": "private",
+        "n_lots": 20,
+        "lots_committed": True,
+        "prefer": ["any"],
+        "auction_date": "2026-10-15",
+        "target_aed": None,
+    }
+    if "strategy.set_patterns" in names:
+        s["prefer"] = []
+    if "strategy.set_date" in names:
+        s["auction_date"] = None
+    if "strategy.set_target" in names:
+        s["target_aed"] = None
+    return {"strategy": s}
+
+
 def run(live: bool) -> int:
     llm = None
     if live:
@@ -150,7 +181,7 @@ def run(live: bool) -> int:
         fake = FakeLLM([_empty_llm_plan(), _empty_llm_plan()])
         used = llm if live else fake
         try:
-            plan = chat(ChatIn(messages=[{"role": "user", "content": text}], ui_state={}, lang=lang), llm=used)
+            plan = chat(ChatIn(messages=[{"role": "user", "content": text}], ui_state=_seed_ui(expect_names), lang=lang), llm=used)
         except Exception as exc:
             fails.append((lang, text, str(exc)))
             continue

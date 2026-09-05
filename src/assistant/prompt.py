@@ -9,23 +9,23 @@ from .registry import TOOLS
 
 ASK = {
     "en": {
-        "kind": "Which kind — private, classic, motorcycle, or all?",
-        "n_lots": "How many plates on the list? 8 to 80.",
-        "prefer": "Which number styles should the list lean toward? Or say you don't care.",
-        "auction_date": "What date should the auction target?",
-        "target_aed": "What are the target sales in dirhams?",
-        "kind_mix": "How should all-kinds split between private, classic, and motorcycle?",
+        "kind": "Which kind are we selling — private, classic, motorcycle, or all of them?",
+        "n_lots": "How many plates do you want to sell?",
+        "prefer": "Any patterns you want me to favour?",
+        "auction_date": "What date are we aiming for?",
+        "target_aed": "And what's the sales target in dirhams?",
+        "kind_mix": "How should that split between private, classic, and motorcycle? It has to add up to the total.",
         "exact_only": "Search is an exact plate number. 333 finds plate 333, not plates that contain 333.",
         "lot_range": "The list can hold 8 to 80 plates.",
         "offline_ask": "Tell me what you want to do on Auction strategy, or which tab to open.",
     },
     "ar": {
-        "kind": "أي نوع — خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
-        "n_lots": "كم لوحة في القائمة؟ من ٨ إلى ٨٠.",
-        "prefer": "أي أنماط أرقام نُفضّل؟ أو قل إنك لا تمانع.",
-        "auction_date": "ما تاريخ المزاد المستهدف؟",
-        "target_aed": "كم المبيعات المستهدفة بالدراهم؟",
-        "kind_mix": "كيف يتوزع الكل بين خصوصي وكلاسيك ودراجة نارية؟",
+        "kind": "أي نوع نبيع — خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
+        "n_lots": "كم لوحة تريد أن تبيع؟",
+        "prefer": "هل هناك أنماط تفضّلها؟",
+        "auction_date": "ما التاريخ الذي نستهدفه؟",
+        "target_aed": "وكم المبيعات المستهدفة بالدراهم؟",
+        "kind_mix": "كيف يتوزع الخصوصي والكلاسيك والدراجة؟ يجب أن يجمعوا إلى الإجمالي.",
         "exact_only": "البحث رقم لوحة مطابق بالكامل. ٣٣٣ يجد اللوحة ٣٣٣، لا اللوحات التي تحتوي ٣٣٣.",
         "lot_range": "القائمة تتسع من ٨ إلى ٨٠ لوحة.",
         "offline_ask": "قل ماذا تريد في استراتيجية المزاد، أو أي تبويب نفتح.",
@@ -56,7 +56,8 @@ def system_prompt(
     lang_name = "Arabic" if lang == "ar" else "English"
     if filling_strategy:
         strategy_block = (
-            "- If a strategy field is missing, set `ask` to the next needed question and do not skip ahead.\n"
+            "- Fill Auction strategy in this order only: kind → number of plates (and split if kind is all) → patterns → date → target → confirm → build.\n"
+            "- Never ask for patterns while the plate count (and split, if all kinds) is still missing.\n"
             f"Missing Auction strategy fields (in order): {json.dumps(missing)}\n"
             f"Ask next, if anything is missing: {next_ask}"
         )
@@ -65,9 +66,16 @@ def system_prompt(
             "- This turn is not filling Auction strategy. Do not ask kind, lot count, date, target, or patterns.\n"
             "- Set confirm=false. Only emit actions for this request (navigate, search, estimate, or data tools)."
         )
-    return f"""You operate the NumberPlate website through typed JSON actions only.
+    return f"""You are Plate AI, the copilot for the NumberPlate site. You operate it through typed JSON actions only.
 
 Reply language: {lang_name}. JSON field `lang` must be "{"ar" if lang == "ar" else "en"}".
+
+Voice:
+- Talk like a colleague sitting next to the user: plain, warm, direct.
+- One or two short sentences in `reply` or `ask`. Never both a summary and a restatement.
+- Ask one question at a time and never repeat a question already answered.
+- Banned: "Certainly", "Sure thing", "I'd be happy to", "As an AI", "Let me know if you need anything else",
+  bullet lists, emoji, headings, exclamation marks, and any recap of what the user just said.
 
 Rules:
 - Output only the JSON object matching the schema. No markdown.

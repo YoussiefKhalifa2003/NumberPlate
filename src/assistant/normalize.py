@@ -19,6 +19,7 @@ KIND_WORDS: dict[str, str] = {
     "كلاسيك": "classic",
     "كلاسيكية": "classic",
     "motorcycle": "motorcycle",
+    "motorcycles": "motorcycle",
     "moto": "motorcycle",
     "دراجة": "motorcycle",
     "دراجه": "motorcycle",
@@ -390,7 +391,13 @@ def parse_patterns(text: str) -> list[str] | None:
 def parse_lots(text: str) -> int | None:
     fold = _fold(text)
     # "500 plates" is often a mistake vs 8-80; still extract
-    m = re.search(r"\b(\d{1,3})\s*(?:plates?|lots?|لوحة|لوحه|لوحات)\b", fold)
+    m = re.search(
+        r"\b(\d{1,3})\s+(?:(?:private|classic|motorcycle|خصوصي|كلاسيك|دراجة|نارية)\s+)?(?:plates?|lots?|لوحة|لوحه|لوحات)\b",
+        fold,
+    )
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b(\d{1,3})\s*(?:total|إجمالي|اجمالي)\b", fold)
     if m:
         return int(m.group(1))
     m = re.search(r"(?:list size|how many|عدد)\D{0,12}(\d{1,3})", fold)
@@ -398,6 +405,66 @@ def parse_lots(text: str) -> int | None:
         n = int(m.group(1))
         if 1 <= n <= 80:
             return n
+    m = re.search(
+        r"(?:actually|make (?:it|that)|change (?:it |that )?to|instead|خل(?:ي|ّي)|صير)\D{0,10}(\d{1,3})",
+        fold,
+    )
+    if m:
+        n = int(m.group(1))
+        if 1 <= n <= 80:
+            return n
+    if re.fullmatch(r"\d{1,2}", fold.strip()):
+        n = int(fold.strip())
+        if 8 <= n <= 80:
+            return n
+    return None
+
+
+def parse_digits(text: str) -> int | None:
+    fold = _fold(text)
+    m = re.search(r"\b([1-5])\s*-?\s*digits?\b", fold)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b([1-5])\s*(?:أرقام|ارقام|رقم)\b", fold)
+    if m:
+        return int(m.group(1))
+    words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+    m = re.search(r"\b(one|two|three|four|five)\s*-?\s*digits?\b", fold)
+    if m:
+        return words[m.group(1)]
+    return None
+
+
+def parse_auction_no(text: str) -> str | None:
+    fold = _fold(text)
+    m = re.search(r"\bauction\s*#?\s*(\d{1,4})\b", fold)
+    if m:
+        return m.group(1)
+    m = re.search(r"\bمزاد\s*#?\s*(\d{1,4})\b", fold)
+    if m:
+        return m.group(1)
+    return None
+
+
+def parse_kind_mix(text: str) -> dict[str, int] | None:
+    fold = _fold(text)
+    found: dict[str, int] = {}
+    groups = {
+        "private": [p for p, k in KIND_WORDS.items() if k == "private"],
+        "classic": [p for p, k in KIND_WORDS.items() if k == "classic"],
+        "motorcycle": [p for p, k in KIND_WORDS.items() if k == "motorcycle"],
+    }
+    for kind, phrases in groups.items():
+        for phrase in sorted(phrases, key=len, reverse=True):
+            pf = _fold(phrase)
+            if not pf:
+                continue
+            m = re.search(rf"(\d{{1,3}})\s*{re.escape(pf)}|{re.escape(pf)}\s*[:=]?\s*(\d{{1,3}})", fold)
+            if m:
+                found[kind] = int(m.group(1) or m.group(2))
+                break
+    if len(found) == 3:
+        return found
     return None
 
 
@@ -450,20 +517,27 @@ def parse_intent(text: str) -> str | None:
     countish = any(p in fold for p in ("how many", "كم عدد", "كم لوح", "كم مبيع", "عدد اللوح", "عدد المباع"))
     unsoldish = any(p in fold for p in ("unsold", "غير مباع", "غير المباع", "available", "المخزون"))
     soldish = (
-        any(p in fold for p in ("past sales", "sold", "البيوع", "المبيعات"))
+        any(p in fold for p in ("past sales", "sold", "البيوع", "المبيعات", "past sale"))
         or ("المباع" in fold and "غير" not in fold)
     ) and not unsoldish
     estimateish = any(p in fold for p in ("estimate", "value this", "value ", "قدّر", "قدر ", "قدر السعر", "سعر اللوح"))
+    auction_hit = bool(re.search(r"\bauction\s*#?\s*\d", fold) or re.search(r"\bمزاد\s*#?\s*\d", fold))
+    wantish = any(p in fold for p in ("i want", "want to", "ابي", "أريد", "اريد", "ابغى", "خلينا نعمل", "استراتيج"))
+    showish = any(p in fold for p in ("show me", "show ", "find ", "display ", "اعرض", "ابحث", "ورني"))
     if countish and unsoldish:
         return "count_unsold"
     if countish and soldish:
         return "count_sold"
     if estimateish:
         return "estimate"
+    if auction_hit and "strateg" not in fold and "استراتيج" not in fold:
+        return "search_sold"
     if unsoldish:
         return "search_unsold"
     if soldish:
         return "search_sold"
+    if showish and not wantish:
+        return "search_unsold"
     return None
 
 
@@ -479,16 +553,31 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         lots = None
     if lots is not None and lots > 80 and "plate" not in fold and "لوحة" not in fold and "لوحه" not in fold and "lot" not in fold:
         lots = None
+    digits = parse_digits(raw)
+    auction = parse_auction_no(raw)
+    mix = parse_kind_mix(raw)
     q = parse_plate_q(raw)
+    if digits is not None and q == str(digits):
+        q = None
+    if auction is not None and q == str(int(auction) if str(auction).isdigit() else auction):
+        q = None
+    if lots is not None and q == str(lots):
+        q = None
+    kind = parse_kind(raw)
+    if mix:
+        kind = "all"
     contains = wants_contains(raw)
     intent = parse_intent(raw)
     out: dict[str, Any] = {
-        "kind": parse_kind(raw),
+        "kind": kind,
+        "kind_mix": mix,
         "patterns": parse_patterns(raw),
         "amount_aed": amount,
         "n_lots": lots,
         "date": parse_date(raw, limits),
         "q": q,
+        "digits": digits,
+        "auction": auction,
         "tab": parse_tab(raw),
         "intent": intent,
         "contains": contains,

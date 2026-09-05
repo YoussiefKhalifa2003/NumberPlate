@@ -748,10 +748,17 @@ function kpiCell(label, value, sub) {
   </div>`;
 }
 
+function marketSliceLabel() {
+  const bits = [I18n.kind(marketKind())];
+  if (marketDigits()) bits.push(I18n.digitsLabel(marketDigits()));
+  if (marketUi.channelPick) bits.push(I18n.channel(marketUi.channelPick));
+  if (marketUi.patternPick) bits.push(I18n.pattern(marketUi.patternPick));
+  return bits.filter(Boolean).join(" · ");
+}
+
 function renderKpis(ov) {
-  const kind = I18n.kind(marketKind());
   $("market-kpis").innerHTML = [
-    kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), kind),
+    kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), marketSliceLabel()),
     kpiCell(t("kpi_typical"), aed(ov.median), t("kpi_typical_sub")),
     kpiCell(t("kpi_last"), prettyDate(ov.last_sale) || t("none"), ov.p10 && ov.p90 ? t("range_to", { low: aed(ov.p10), high: aed(ov.p90) }) : ""),
     kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub")),
@@ -796,14 +803,6 @@ function renderDigitCliff(ov) {
 function clearMarketPicks() {
   marketUi.channelPick = null;
   marketUi.patternPick = null;
-}
-
-function bookFromMarket(extra) {
-  openBook({
-    plate_type: marketKind(),
-    digits: marketDigits() || "",
-    ...extra,
-  });
 }
 
 function renderChannel(ov) {
@@ -1013,7 +1012,11 @@ async function loadSeries() {
   });
   if (marketUi.year === ALL_YEARS) marketUi.month = null;
   if (marketUi.month) q.set("month", String(marketUi.month));
-  marketUi.series = await jget("/api/market/series?" + q.toString());
+  const seq = marketUi.loadSeq;
+  const series = await jget("/api/market/series?" + q.toString());
+  // A newer kind / digits / channel / pattern load started meanwhile: drop this one.
+  if (seq !== marketUi.loadSeq) return;
+  marketUi.series = series;
   renderUsage();
 }
 

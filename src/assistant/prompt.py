@@ -134,8 +134,8 @@ def system_prompt(
     lang_name = "Arabic" if lang == "ar" else "English"
     if filling_strategy:
         strategy_block = (
-            "- Fill Auction strategy in this order only: kind → if all kinds, how many private then classic then motorcycle (total is the sum; never ask a separate list size) → otherwise how many plates → date → target → confirm → build.\n"
-            "- Patterns are optional. Do not ask for them, and never block the date or target on them. Only set patterns if the user names styles.\n"
+            "- Fill Auction strategy in this order only: kind → if all kinds, how many private then classic then motorcycle (total is the sum; never ask a separate list size) → otherwise how many plates → patterns (optional; skip is fine) → date → target → confirm → build.\n"
+            "- Ask for patterns once. If they skip or say they don't care, set [\"any\"] and move on. Never block the date or target on patterns.\n"
             "- Starting an auction is not a kind. Do not set private/classic/motorcycle unless the user named one.\n"
             f"Missing Auction strategy fields (in order): {json.dumps(missing)}\n"
             f"Ask next, if anything is missing: {next_ask}"

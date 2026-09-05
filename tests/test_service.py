@@ -662,6 +662,45 @@ def test_clear_drops_existing_filters():
     assert not a.channel
 
 
+def test_reset_filters_on_past_sales():
+    ui = _book_ui()
+    ui["book"] = {
+        "plate_type": "private",
+        "year": "2025",
+        "channel": "electronic",
+        "pattern": "palindrome",
+        "sort": "price",
+        "q": "12345",
+        "auction": "69",
+    }
+    for text in (
+        "reset the filters",
+        "put the filters to default",
+        "put the filters to normal",
+        "no i want the filters back to default",
+    ):
+        plan = chat(_req(text, ui), llm=FakeLLM([]))
+        a = next(x for x in plan.actions if x.name == "sold.search")
+        assert a.plate_type == "private", text
+        assert not a.year, text
+        assert not a.channel, text
+        assert not a.pattern, text
+        assert not a.q, text
+        assert not a.auction, text
+        assert a.sort == "date", text
+
+
+def test_arabic_reset_filters_on_past_sales():
+    ui = _book_ui()
+    ui["book"] = {"plate_type": "private", "year": "2025", "channel": "live"}
+    for text in ("امسح الفلاتر", "ارجع الفلاتر للوضع العادي", "خل الفلاتر عادية", "بدون تصفية"):
+        plan = chat(_req(text, ui, lang="ar"), llm=FakeLLM([]))
+        a = next((x for x in plan.actions if x.name == "sold.search"), None)
+        assert a is not None, text
+        assert not a.year, text
+        assert not a.channel, text
+
+
 def test_sold_multi_filter_one_turn():
     plan = chat(
         _req("show me plate 500, auction year 2025 and sorted from highest price", _book_ui()),
@@ -765,6 +804,26 @@ def test_prompt_packs_match():
 
     assert set(ASK["en"]) == set(ASK["ar"])
     assert set(ACK["en"]) == set(ACK["ar"])
+
+
+def test_i18n_en_ar_keys_match():
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "static" / "i18n.js"
+    text = src.read_text(encoding="utf-8")
+    en_blob, rest = text.split("const ar = {", 1)
+    ar_blob = rest.split("const dict", 1)[0]
+    en_keys = set(re.findall(r"^\s+([A-Za-z0-9_]+):", en_blob, re.M))
+    ar_keys = set(re.findall(r"^\s+([A-Za-z0-9_]+):", ar_blob, re.M))
+    assert not (en_keys - ar_keys), sorted(en_keys - ar_keys)
+    assert not (ar_keys - en_keys), sorted(ar_keys - en_keys)
+
+
+def test_arabic_change_asks_which_section():
+    plan = chat(_req("أريد تعديل شيء", _ready_ui(), lang="ar"), llm=FakeLLM([]))
+    assert not plan.actions
+    assert "النوع" in plan.reply and "الأنماط" in plan.reply
 
 
 def test_arabic_every_turn_answers():

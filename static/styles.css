@@ -2640,6 +2640,13 @@ html[dir="rtl"] #strategy-table td.sk-fig {
   border: 0;
   box-shadow: none;
   background: transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sk-pager .sk-card::-webkit-scrollbar,
+.sk-pager .sk-preview::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 .sk-pager .sk-preview {
   display: flex;
@@ -3293,6 +3300,12 @@ html[dir="rtl"] #strategy-table td.sk-fig {
   overflow: auto;
   border: 1px solid var(--rule);
   background: var(--paper);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sk-preview-body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 .sk-preview-foot {
   display: flex;
@@ -4005,6 +4018,12 @@ body.is-ar .ai-panel {
   overflow: auto;
   padding: 12px;
   min-height: 120px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.ai-log::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 .ai-msg {
   display: flex;

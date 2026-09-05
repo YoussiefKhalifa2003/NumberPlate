@@ -756,7 +756,26 @@ function marketSliceLabel() {
   return bits.filter(Boolean).join(" · ");
 }
 
+function marketSliced() {
+  return marketKind() !== "all" || Boolean(marketDigits()) || Boolean(marketUi.channelPick) || Boolean(marketUi.patternPick);
+}
+
+function clearMarketSlice() {
+  $("market-type").value = "all";
+  $("market-digits").value = "";
+  clearMarketPicks();
+  marketUi.year = ALL_YEARS;
+  marketUi.month = null;
+  marketUi.eventKey = null;
+  marketUi.events = {};
+  marketUi.hidden = new Set();
+  syncGroupOptions();
+  loadMarket({ force: true, timeline: true });
+}
+
 function renderKpis(ov) {
+  const clearBtn = $("market-clear");
+  if (clearBtn) clearBtn.hidden = !marketSliced();
   $("market-kpis").innerHTML = [
     kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), marketSliceLabel()),
     kpiCell(t("kpi_typical"), aed(ov.median), t("kpi_typical_sub")),
@@ -810,7 +829,8 @@ function renderChannel(ov) {
   const live = ch.live || { n: 0, median: 0 };
   const elec = ch.electronic || { n: 0, median: 0 };
   const picked = marketUi.channelPick || "";
-  if (!live.n && !elec.n) {
+  // With a pick active, keep the rows even at zero so the pick can be clicked off.
+  if (!live.n && !elec.n && !picked) {
     Charts.empty($("chart-channel"));
     return;
   }
@@ -844,6 +864,10 @@ function renderPatterns(ov) {
     on: picked === p.id,
     off: Boolean(picked) && picked !== p.id,
   }));
+  // The picked pattern may have no rows in this slice; keep it so it can be clicked off.
+  if (picked && !rows.some((r) => r.id === picked)) {
+    rows.push({ id: picked, label: I18n.pattern(picked), sub: "", value: 0, n: 0, on: true, off: false });
+  }
   Charts.deltaList($("chart-patterns"), rows, {
     labelWidth: "148px",
     onClick: (row) => onPatternClick(row.id),
@@ -1589,6 +1613,7 @@ async function boot() {
     loadMarket({ force: true, timeline: true });
   });
   $("market-filters").addEventListener("submit", (e) => e.preventDefault());
+  if ($("market-clear")) $("market-clear").addEventListener("click", clearMarketSlice);
   $("usage-group").addEventListener("change", () => {
     marketUi.hidden = new Set();
     loadSeries();

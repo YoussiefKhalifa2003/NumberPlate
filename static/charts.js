@@ -288,7 +288,7 @@ const Charts = (() => {
     const group = [...list.children];
     group.forEach((li, i) => {
       const row = items[i];
-      const go = typeof opts.onClick === "function" && (row.n == null || row.n > 0) ? () => opts.onClick(row) : null;
+      const go = typeof opts.onClick === "function" && (row.n == null || row.n > 0 || row.on) ? () => opts.onClick(row) : null;
       liveItem(li, mount, {
         html: () => ({
           head: row.label,

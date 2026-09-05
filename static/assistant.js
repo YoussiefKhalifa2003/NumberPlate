@@ -52,6 +52,7 @@ const Assistant = (() => {
   function addMsg(role, text, extra) {
     const log = logEl();
     if (!log) return null;
+    if (!text && !extra) return null;
     const wrap = document.createElement("div");
     wrap.className = `ai-msg is-${role}`;
     if (role === "assistant") wrap.appendChild(avatarNode());
@@ -200,6 +201,17 @@ const Assistant = (() => {
     else if (name === "strategy.set_date") value = formatConfirmDate(a.date);
     else if (name === "strategy.go_step") value = String(a.n || "");
     return t(keys[name], { value });
+  }
+
+  // A filter action with no reply from the planner still owes the user the count.
+  function searchCopy(results) {
+    const hit = (results || [])
+      .filter((r) => r.ok && (r.name === "unsold.search" || r.name === "sold.search"))
+      .pop();
+    if (!hit || !hit.result || hit.result.total == null) return "";
+    const n = Number(hit.result.total);
+    if (n === 0) return t("ai_search_zero");
+    return t("ai_search_n", { n: n.toLocaleString(I18n.get() === "ar" ? "ar-AE" : "en-AE") });
   }
 
   function tabName(tab) {
@@ -473,6 +485,7 @@ const Assistant = (() => {
       const failed = results.find((x) => !x.ok);
       if (plan.reply) addMsg("assistant", plan.reply);
       else if (plan.ask) addMsg("assistant", plan.ask);
+      else if (!failed) addMsg("assistant", searchCopy(results));
       if (failed) addMsg("assistant", failed.error || t("ai_err_generic"));
       if (plan.confirm && !failed) {
         confirmPending = true;

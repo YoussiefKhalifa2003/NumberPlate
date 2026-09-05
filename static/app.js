@@ -4,6 +4,7 @@ const state = {
   offset: 0,
   total: 0,
   limit: 12,
+  seq: 0,
   panel: "panel-book",
   table: "ledger",
 };
@@ -12,6 +13,7 @@ const avState = {
   offset: 0,
   total: 0,
   limit: 12,
+  seq: 0,
   panel: "panel-available",
   table: "available-table",
 };
@@ -536,6 +538,7 @@ function renderBookHeader(meta) {
 }
 
 async function loadLedger() {
+  const seq = ++state.seq;
   syncLimit(state);
   applyRowFit(state);
   const params = new URLSearchParams({
@@ -552,6 +555,8 @@ async function loadLedger() {
   if ($("book-channel").value) params.set("channel", $("book-channel").value);
   if ($("book-pattern").value) params.set("pattern", $("book-pattern").value);
   const data = await jget("/api/sold?" + params.toString());
+  // A newer load started while this one was in flight; its filters win.
+  if (seq !== state.seq) return;
   state.total = data.total;
   const tb = document.querySelector("#ledger tbody");
   if (!data.rows.length) {
@@ -609,6 +614,7 @@ function resetAv() {
 }
 
 async function loadAvailable() {
+  const seq = ++avState.seq;
   syncLimit(avState);
   applyRowFit(avState);
   const params = new URLSearchParams({
@@ -619,6 +625,8 @@ async function loadAvailable() {
   if ($("av-digits").value) params.set("digits", $("av-digits").value);
   if ($("av-q").value.trim()) params.set("q", $("av-q").value.trim());
   const data = await jget("/api/available?" + params.toString());
+  // A newer load started while this one was in flight; its filters win.
+  if (seq !== avState.seq) return;
   avState.total = data.total;
   const kind = $("av-type").value;
   const showCat = kind === "private";
@@ -1317,11 +1325,12 @@ function getUiState() {
 async function searchUnsold(opts) {
   const o = opts || {};
   const kinds = ["private", "classic", "motorcycle"];
-  showTab("available");
+  // Filters first: showTab() kicks off its own load, so it must see the new values.
   if (o.plate_type && kinds.includes(o.plate_type)) $("av-type").value = o.plate_type;
   $("av-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
   $("av-q").value = o.q != null && o.q !== "" ? String(o.q).replace(/\D/g, "").slice(0, 5) : "";
   avState.offset = 0;
+  showTab("available");
   await loadAvailable();
   return { ok: true, result: { total: avState.total } };
 }
@@ -1332,7 +1341,6 @@ async function searchSold(opts) {
   const channels = ["", "live", "electronic"];
   const patterns = ["", "repdigit", "palindrome", "round", "paired"];
   const sorts = ["date", "price"];
-  showTab("book");
   if (o.plate_type && kinds.includes(o.plate_type)) $("book-type").value = o.plate_type;
   $("book-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
   $("book-q").value = o.q != null && o.q !== "" ? String(o.q).replace(/\D/g, "").slice(0, 5) : "";
@@ -1342,7 +1350,10 @@ async function searchSold(opts) {
   $("book-pattern").value = patterns.includes(o.pattern || "") ? o.pattern || "" : "";
   $("book-sort").value = sorts.includes(o.sort || "") ? o.sort || "date" : "date";
   if (o.category_id != null && o.category_id !== "") $("book-category").value = String(o.category_id);
+  else $("book-category").value = "";
   state.offset = 0;
+  // Filters first: showTab() kicks off its own load, so it must see the new values.
+  showTab("book");
   await loadLedger();
   return { ok: true, result: { total: state.total } };
 }

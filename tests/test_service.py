@@ -1512,23 +1512,11 @@ def test_language_switch_is_rule_based():
     assert plan.reply
 
 
-def test_filler_is_stripped():
-    llm = FakeLLM(
-        [
-            {
-                "reply": "Certainly! I set the kind to private. Let me know if you need anything else!",
-                "actions": [],
-                "ask": None,
-                "confirm": False,
-                "lang": "en",
-            }
-        ]
-    )
-    plan = chat(_req("is the market hot right now", {"tab": "market"}), llm=llm)
+def test_uncovered_question_on_market_uses_hint_not_model():
+    plan = chat(_req("is it busy right now?", {"tab": "market"}), llm=FakeLLM([]))
+    assert plan.reply == ask_text("en", "hint_market")
+    assert not plan.actions
     assert "Certainly" not in plan.reply
-    assert "Let me know" not in plan.reply
-    assert "!" not in plan.reply
-    assert plan.reply
 
 
 def test_arabic_private_asks_lots():
@@ -1803,4 +1791,88 @@ def test_golden_jubilee_and_want_to_see_year():
     assert any(a.name == "estimate.value" and a.category_id == 50 for a in plan.actions)
     plan = chat(_req("ابي اشوف 2025", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
     assert any(a.name == "market.filter" and str(a.year) == "2025" for a in plan.actions)
+
+
+def test_last_ask_arabic_number_word_sets_lots():
+    ui = {"tab": "pattern", "strategy": {"kind": "private", "n_lots": None, "lots_committed": False, "prefer": []}}
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("ar", "n_lots")},
+                {"role": "user", "content": "ثلاثين"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.set_lots" and a.n == 30 for a in plan.actions)
+
+
+def test_last_ask_date_shrug_reasks_date():
+    ui = {
+        "tab": "pattern",
+        "strategy": {
+            "kind": "private",
+            "n_lots": 20,
+            "lots_committed": True,
+            "prefer": ["any"],
+            "auction_date": None,
+            "target_aed": None,
+        },
+    }
+    date_q = ask_text("ar", "auction_date")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": date_q},
+                {"role": "user", "content": "عادي"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    assert not any(a.name == "strategy.set_date" for a in plan.actions)
+    assert date_q in (plan.reply or "") or date_q == plan.ask
+    assert (plan.reply or "").strip() not in {"ماشي", "ماشي.", "تم", "تم."}
+
+
+def test_last_ask_prefer_do_what_you_want_skips():
+    ui = {
+        "tab": "pattern",
+        "strategy": {
+            "kind": "private",
+            "n_lots": 45,
+            "lots_committed": True,
+            "prefer": [],
+            "auction_date": None,
+            "target_aed": None,
+        },
+    }
+    prefer = ask_text("ar", "prefer")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": prefer},
+                {"role": "user", "content": "سوي اللي تبيه"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    a = next(x for x in plan.actions if x.name == "strategy.set_patterns")
+    assert a.patterns == ["any"]
+    assert prefer not in (plan.reply or "")
+    assert "تم" not in (plan.reply or "")
+
+
+def test_uncovered_garbage_on_market_hints_not_ack():
+    plan = chat(_req("zzzz", {"tab": "market"}), llm=FakeLLM([]))
+    assert not plan.actions
+    assert not any(a.name == "navigate" for a in plan.actions)
+    assert plan.reply == ask_text("en", "hint_market")
+    assert "ماشي" not in plan.reply
+    assert "Done" not in plan.reply
 

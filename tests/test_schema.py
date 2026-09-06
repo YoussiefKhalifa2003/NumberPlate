@@ -68,3 +68,73 @@ def test_go_step_section_optional():
     assert tagged.section == "target_aed"
     with pytest.raises(ValidationError):
         StrategyGoStep(n=1, section="nope")
+
+
+def test_estimate_value_date_validator():
+    from src.assistant.schema import EstimateValue
+
+    a = action_from_dict({"name": "estimate.value", "number": "7777", "date": "2026-10-15"})
+    assert a.date == "2026-10-15"
+    assert action_from_dict({"name": "estimate.value", "number": "7777", "date": ""}).date is None
+    for bad in ("15/10/2026", "2026-13-01", "october"):
+        with pytest.raises((ValidationError, ValueError)):
+            EstimateValue(number="7777", date=bad)
+    with pytest.raises(ValidationError):
+        EstimateValue(number="7777", extra="nope")
+
+
+def test_compare_show_sides():
+    from src.assistant.schema import CompareShow
+
+    a = action_from_dict({"name": "compare.show", "a": {"year": 2025}, "b": {"channel": "live"}})
+    assert a.a.year == 2025 and a.b.channel == "live"
+    with pytest.raises((ValidationError, ValueError)):
+        CompareShow(a={"year": 2025}, b={})  # empty side
+    with pytest.raises((ValidationError, ValueError)):
+        CompareShow(a={"auction": 70}, b={"year": 2025})  # auction without its year
+    with pytest.raises(ValidationError):
+        CompareShow(a={"year": 2025}, b={"year": 2024}, digits=7)
+    with pytest.raises(ValidationError):
+        CompareShow(a={"year": 2025}, b={"year": 2024}, pattern="sequence")
+    with pytest.raises(ValidationError):
+        CompareShow(a={"year": 2025}, b={"year": 2024}, extra="nope")
+
+
+def test_prefs_actions():
+    from src.assistant.schema import PrefsApply, PrefsSave
+
+    p = action_from_dict({"name": "prefs.save", "kind": "private", "digits": 4, "patterns": ["palindrome"], "budget_aed": 150000})
+    assert p.kind == "private" and p.patterns == ["palindrome"]
+    with pytest.raises((ValidationError, ValueError)):
+        PrefsSave()  # nothing to save
+    with pytest.raises((ValidationError, ValueError)):
+        PrefsSave(digits=9)
+    with pytest.raises((ValidationError, ValueError)):
+        PrefsSave(patterns=["zebra"])
+    with pytest.raises((ValidationError, ValueError)):
+        PrefsSave(budget_aed=10)
+    with pytest.raises((ValidationError, ValueError)):
+        PrefsSave(target_date="tomorrow")
+    assert action_from_dict({"name": "prefs.apply"}).tab is None
+    assert PrefsApply(tab="compare").tab == "compare"
+    with pytest.raises(ValidationError):
+        PrefsApply(tab="settings")
+    assert action_from_dict({"name": "prefs.clear"}).name == "prefs.clear"
+
+
+def test_data_tools_schema():
+    from src.assistant.schema import DataEstimate, DataMarketSummary
+
+    m = action_from_dict({"name": "data.market_summary", "plate_type": "classic", "digits": 3, "year": 2025})
+    assert m.plate_type == "classic" and m.year == 2025
+    with pytest.raises(ValidationError):
+        DataMarketSummary(digits=6)
+    e = action_from_dict({"name": "data.estimate", "number": "7777", "date": "2026-10-01"})
+    assert e.number == "7777"
+    with pytest.raises((ValidationError, ValueError)):
+        DataEstimate(number="abc")
+    with pytest.raises((ValidationError, ValueError)):
+        DataEstimate(number="123456")
+    c = action_from_dict({"name": "data.compare_summary", "a": {"year": 2025}, "b": {"year": 2024}})
+    assert c.a.year == 2025
+    assert action_from_dict({"name": "data.prefs_echo", "prefs": {"kind": "private"}}).prefs == {"kind": "private"}

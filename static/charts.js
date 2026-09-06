@@ -1084,6 +1084,7 @@ const Charts = (() => {
     const fmt = opts.format === "count" ? count : moneyShort;
     const max = Math.max(1, ...items.flatMap((r) => keys.map((k) => Number(r[k.id]) || 0)));
     const list = node("ul", "pairs grouped");
+    if (opts.labelWidth) list.style.setProperty("--bar-label", opts.labelWidth);
     items.forEach((row) => {
       const li = node("li", "pair-row");
       li.appendChild(node("span", "bar-label", row.label));
@@ -1099,6 +1100,7 @@ const Charts = (() => {
       li.appendChild(tracks);
       const val = node("span", "bar-value");
       val.appendChild(node("strong", null, fmt(row[keys[0].id])));
+      if (opts.bothValues && keys[1]) val.appendChild(node("em", null, fmt(row[keys[1].id])));
       li.appendChild(val);
       list.appendChild(li);
     });

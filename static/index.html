@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=ai52" />
+  <link rel="stylesheet" href="/static/styles.css?v=ai54" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -25,7 +25,66 @@
       <button class="tab" data-tab="value" type="button" data-i18n="tab_estimate">Estimate</button>
       <button class="tab" data-tab="book" type="button" data-i18n="tab_sales">Past sales</button>
       <button class="tab" data-tab="available" type="button" data-i18n="tab_unsold">Unsold</button>
+      <button class="tab" data-tab="compare" type="button" data-i18n="tab_compare">Compare</button>
       <div class="chrome-end">
+        <div class="prefs-wrap">
+          <button type="button" class="prefs-btn" id="prefs-btn" aria-haspopup="dialog" aria-expanded="false" data-i18n="prefs_btn">My preferences</button>
+          <div id="prefs-panel" class="prefs-panel" role="dialog" aria-labelledby="prefs-title" hidden>
+            <div class="prefs-head">
+              <h2 id="prefs-title" data-i18n="prefs_title">My preferences</h2>
+              <p class="prefs-lead" data-i18n="prefs_lead">What you usually look for. Each tab starts from these.</p>
+            </div>
+            <div class="prefs-grid">
+              <label>
+                <span data-i18n="kind">Kind</span>
+                <select id="prefs-kind">
+                  <option value="" data-i18n="any">Any</option>
+                  <option value="private" data-i18n="kind_private">Private</option>
+                  <option value="classic" data-i18n="kind_classic">Classic</option>
+                  <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+                  <option value="all" data-i18n="kind_all">All kinds</option>
+                </select>
+              </label>
+              <label>
+                <span data-i18n="digits">Digits</span>
+                <select id="prefs-digits">
+                  <option value="" data-i18n="any">Any</option>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                </select>
+              </label>
+              <label id="prefs-category-wrap">
+                <span data-i18n="category">Category</span>
+                <select id="prefs-category"><option value="" data-i18n="any">Any</option></select>
+              </label>
+              <label>
+                <span data-i18n="prefs_budget">Budget (AED)</span>
+                <input id="prefs-budget" type="text" inputmode="numeric" placeholder="200,000" autocomplete="off" />
+              </label>
+              <label>
+                <span data-i18n="buy_date">Buy by</span>
+                <input id="prefs-date" type="date" autocomplete="off" />
+              </label>
+            </div>
+            <div class="prefs-patterns">
+              <span class="prefs-label" data-i18n="prefs_patterns">Number styles</span>
+              <div id="prefs-pattern-chips" class="prefs-chips"></div>
+            </div>
+            <label class="prefs-toggle">
+              <input type="checkbox" id="prefs-auto" checked />
+              <span data-i18n="prefs_auto">Use as defaults when I open a tab</span>
+            </label>
+            <p class="prefs-saved" id="prefs-saved"></p>
+            <div class="prefs-actions">
+              <button type="button" class="stamp prefs-save" id="prefs-save" data-i18n="prefs_save">Save</button>
+              <button type="button" class="open-book" id="prefs-apply" data-i18n="prefs_apply">Apply to this page</button>
+              <button type="button" class="open-book prefs-clear" id="prefs-clear" data-i18n="prefs_clear">Clear</button>
+            </div>
+          </div>
+        </div>
         <div class="theme-switch" role="group" data-i18n-aria="theme">
           <button type="button" class="theme-seg is-on" data-theme="paper" data-i18n="theme_light">Light</button>
           <button type="button" class="theme-seg" data-theme="night" data-i18n="theme_dark">Dark</button>
@@ -88,6 +147,10 @@
             <span data-i18n="category">Category</span>
             <select id="category"></select>
           </label>
+          <label id="buy-date-wrap">
+            <span data-i18n="buy_date">Buy by</span>
+            <input id="estimate-date" type="date" autocomplete="off" />
+          </label>
           <button type="submit" class="stamp" data-i18n="estimate">Estimate</button>
         </div>
       </form>
@@ -108,6 +171,7 @@
             </ul>
             <p class="slip-id" id="slip-id"></p>
             <p class="money" id="slip-mid"></p>
+            <div id="slip-asof" class="asof" hidden></div>
             <div id="slip-forecast" class="forecast" hidden></div>
             <p class="range" id="slip-range"></p>
             <p class="conf" id="slip-conf"></p>
@@ -118,10 +182,13 @@
       </aside>
       </div>
 
+      <div id="signals-strip" class="signals" hidden></div>
+
       <div class="why-col why-band" id="why-band" hidden>
         <h2 data-i18n="why">Why</h2>
         <ol id="why-list"></ol>
         <p class="honest" id="holdout-note"></p>
+        <p class="honest" id="based-on"></p>
       </div>
 
       <div id="proof-exact" hidden>
@@ -662,6 +729,127 @@
       </div>
     </section>
 
+    <section id="panel-compare" class="panel">
+      <div class="market-head">
+        <div>
+          <h1 class="page-title" data-i18n="compare_title">Compare</h1>
+          <p class="lede" data-i18n="lede_compare">
+            Two slices of the sold book side by side: year against year, auction against auction, or live against electronic.
+          </p>
+          <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+        </div>
+      </div>
+
+      <form id="compare-filters" class="sales-filters market-filters compare-shared">
+        <label>
+          <span data-i18n="kind">Kind</span>
+          <select id="compare-type">
+            <option value="all" selected data-i18n="kind_all">All kinds</option>
+            <option value="private" data-i18n="kind_private">Private</option>
+            <option value="classic" data-i18n="kind_classic">Classic</option>
+            <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+          </select>
+        </label>
+        <label>
+          <span data-i18n="digits">Digits</span>
+          <select id="compare-digits">
+            <option value="" data-i18n="any">Any</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </label>
+        <label>
+          <span data-i18n="pattern">Pattern</span>
+          <select id="compare-pattern">
+            <option value="" data-i18n="any">Any</option>
+            <option value="repdigit" data-i18n="pat_repdigit">All same digits</option>
+            <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
+            <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
+            <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
+          </select>
+        </label>
+        <div class="compare-presets">
+          <span class="prefs-label" data-i18n="compare_presets">Quick picks</span>
+          <button type="button" class="open-book" data-preset="years" data-i18n="preset_years">This year vs last year</button>
+          <button type="button" class="open-book" data-preset="channels" data-i18n="preset_channels">Live vs electronic</button>
+          <button type="button" class="open-book" data-preset="auctions" data-i18n="preset_auctions">Latest two auctions</button>
+          <button type="button" class="open-book" id="compare-swap" data-i18n="compare_swap">Swap sides</button>
+        </div>
+      </form>
+
+      <div class="compare-grid">
+        <div class="compare-side" data-side="a">
+          <div class="compare-side-head">
+            <span class="compare-side-tag" data-i18n="side_a">Side A</span>
+            <label>
+              <span data-i18n="compare_mode">Compare by</span>
+              <select class="compare-mode" data-side="a">
+                <option value="year" data-i18n="mode_year">Year</option>
+                <option value="auction" data-i18n="mode_auction">Auction</option>
+                <option value="channel" data-i18n="mode_channel">Live / electronic</option>
+              </select>
+            </label>
+            <label>
+              <span class="compare-pick-label" data-i18n="compare_pick">Pick</span>
+              <select class="compare-pick" data-side="a"></select>
+            </label>
+          </div>
+          <p class="compare-side-title" id="compare-title-a"></p>
+          <div class="kpi-strip compare-kpis" id="compare-kpis-a"></div>
+          <button type="button" class="open-book compare-open" data-side="a" data-i18n="open_in_sales">Open in Past sales</button>
+        </div>
+        <div class="compare-side" data-side="b">
+          <div class="compare-side-head">
+            <span class="compare-side-tag" data-i18n="side_b">Side B</span>
+            <label>
+              <span data-i18n="compare_mode">Compare by</span>
+              <select class="compare-mode" data-side="b">
+                <option value="year" data-i18n="mode_year">Year</option>
+                <option value="auction" data-i18n="mode_auction">Auction</option>
+                <option value="channel" data-i18n="mode_channel">Live / electronic</option>
+              </select>
+            </label>
+            <label>
+              <span class="compare-pick-label" data-i18n="compare_pick">Pick</span>
+              <select class="compare-pick" data-side="b"></select>
+            </label>
+          </div>
+          <p class="compare-side-title" id="compare-title-b"></p>
+          <div class="kpi-strip compare-kpis" id="compare-kpis-b"></div>
+          <button type="button" class="open-book compare-open" data-side="b" data-i18n="open_in_sales">Open in Past sales</button>
+        </div>
+      </div>
+
+      <p class="honest" id="compare-note"></p>
+      <div class="kpi-strip delta-strip" id="compare-deltas"></div>
+
+      <div class="chart-grid compare-charts" id="compare-charts" hidden>
+        <div class="chart-block">
+          <h2 data-i18n="digit_length">Digit length</h2>
+          <p class="chart-lead" data-i18n="compare_digits_lead">Typical sale by length, side A against side B.</p>
+          <div id="compare-chart-digits" class="chart-mount"></div>
+        </div>
+        <div class="chart-block">
+          <h2 data-i18n="by_kind">By kind</h2>
+          <p class="chart-lead" data-i18n="compare_kinds_lead">Typical sale per kind on each side.</p>
+          <div id="compare-chart-kinds" class="chart-mount"></div>
+        </div>
+        <div class="chart-block">
+          <h2 data-i18n="patterns_add">What patterns add</h2>
+          <p class="chart-lead" data-i18n="compare_patterns_lead">Typical sale per pattern on each side.</p>
+          <div id="compare-chart-patterns" class="chart-mount"></div>
+        </div>
+        <div class="chart-block">
+          <h2 data-i18n="group_category">Category</h2>
+          <p class="chart-lead" data-i18n="compare_category_lead">Typical sale per private category, top categories by money.</p>
+          <div id="compare-chart-category" class="chart-mount"></div>
+        </div>
+      </div>
+    </section>
+
     <footer class="colophon">
       <span id="meta-range"></span>
       ·
@@ -746,10 +934,11 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=ai52"></script>
-  <script src="/static/charts.js?v=ai52"></script>
-  <script src="/static/app.js?v=ai52"></script>
-  <script src="/static/strategy.js?v=ai52"></script>
-  <script src="/static/assistant.js?v=ai52"></script>
+  <script src="/static/i18n.js?v=ai54"></script>
+  <script src="/static/charts.js?v=ai54"></script>
+  <script src="/static/prefs.js?v=ai54"></script>
+  <script src="/static/app.js?v=ai54"></script>
+  <script src="/static/strategy.js?v=ai54"></script>
+  <script src="/static/assistant.js?v=ai54"></script>
 </body>
 </html>

@@ -5,12 +5,21 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from .schema import (
+    CompareShow,
+    DataAuctionCatalog,
+    DataCompareSummary,
     DataCountSold,
     DataCountUnsold,
+    DataEstimate,
+    DataMarketSummary,
     DataMeta,
+    DataPrefsEcho,
     EstimateValue,
     MarketFilter,
     Navigate,
+    PrefsApply,
+    PrefsClear,
+    PrefsSave,
     SetLanguage,
     SoldSearch,
     StrategyBuildList,
@@ -63,10 +72,19 @@ TOOLS: list[dict[str, Any]] = [
     _entry("unsold.search", "Open Unsold and apply exact-number filters", UnsoldSearch, risk="low", side="client", label_key="ai_act_unsold"),
     _entry("sold.search", "Open Past sales and apply exact-number filters", SoldSearch, risk="low", side="client", label_key="ai_act_sold"),
     _entry("market.filter", "Open Market and set kind, digits, live/electronic, pattern, year, month, grouping, or money/count", MarketFilter, risk="low", side="client", label_key="ai_act_market"),
-    _entry("estimate.value", "Open Estimate and set kind, plate number, and category, or value a plate", EstimateValue, risk="low", side="client", label_key="ai_act_estimate"),
+    _entry("estimate.value", "Open Estimate and set kind, plate number, category, and an optional buy date YYYY-MM-DD, or value a plate", EstimateValue, risk="low", side="client", label_key="ai_act_estimate"),
+    _entry("compare.show", "Open Compare with two sides: each side is a year, an auction (year + number), or a channel", CompareShow, risk="low", side="client", label_key="ai_act_compare"),
+    _entry("prefs.save", "Remember the user's usual kind, digits, patterns, category, budget, or buy date", PrefsSave, risk="low", side="client", label_key="ai_act_prefs_save"),
+    _entry("prefs.apply", "Apply saved preferences to a tab (current tab when omitted)", PrefsApply, risk="low", side="client", label_key="ai_act_prefs_apply"),
+    _entry("prefs.clear", "Forget saved preferences", PrefsClear, risk="low", side="client", label_key="ai_act_prefs_clear"),
     _entry("data.count_unsold", "Count unsold plates matching filters", DataCountUnsold, risk="low", side="server", label_key="ai_count_unsold"),
     _entry("data.count_sold", "Count sold plates matching filters", DataCountSold, risk="low", side="server", label_key="ai_count_sold"),
     _entry("data.meta", "Date range and file counts", DataMeta, risk="low", side="server", label_key="ai_act_meta"),
+    _entry("data.market_summary", "Sales count, total, and typical price for a slice of the sold book (kind, digits, pattern, year, channel, auction)", DataMarketSummary, risk="low", side="server", label_key="ai_act_market_summary"),
+    _entry("data.compare_summary", "Both sides of a comparison as numbers (n, total, median) with deltas", DataCompareSummary, risk="low", side="server", label_key="ai_act_compare_summary"),
+    _entry("data.auction_catalog", "Auction nights on file, newest first: year, number, date, lots, total, typical", DataAuctionCatalog, risk="low", side="server", label_key="ai_act_auction_catalog"),
+    _entry("data.estimate", "Value a plate in text (today and as-of a date) without opening Estimate", DataEstimate, risk="low", side="server", label_key="ai_act_data_estimate"),
+    _entry("data.prefs_echo", "Read back the saved preferences from ui_state.prefs", DataPrefsEcho, risk="low", side="server", label_key="ai_act_prefs_echo"),
 ]
 
 BY_NAME = {t["name"]: t for t in TOOLS}

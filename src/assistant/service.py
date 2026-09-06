@@ -10,7 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
-from .normalize import _fold, extract_entities, is_keep, parse_mix_count
+from .normalize import _fold, extract_entities, is_keep, parse_mix_count, split_turns
 from .prompt import ack_text, ask_text, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
@@ -25,7 +25,26 @@ from .schema import (
 
 _ACTION_ADAPTER = TypeAdapter(list[Action])
 _NUMBER_RE = re.compile(r"\d[\d,]{2,}")
-LOOKUP_INTENTS = {"count_unsold", "count_sold", "search_unsold", "search_sold", "estimate", "market_filter"}
+LOOKUP_INTENTS = {
+    "count_unsold",
+    "count_sold",
+    "search_unsold",
+    "search_sold",
+    "estimate",
+    "market_filter",
+    "compare",
+    "prefs_save",
+    "prefs_apply",
+    "prefs_clear",
+    "ask_typical",
+    "ask_total",
+    "ask_biggest_auction",
+    "prefs_show",
+}
+PREFS_INTENTS = {"prefs_save", "prefs_apply", "prefs_clear", "prefs_show"}
+DATA_QUESTION_INTENTS = {"ask_typical", "ask_total", "ask_biggest_auction", "prefs_show"}
+# Actions whose reply the client writes from the real result (count, view, both sides, price).
+_CLIENT_REPORTS = {"unsold.search", "sold.search", "market.filter", "compare.show", "estimate.value"}
 STRATEGY_KEYS = ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")
 _STRAT_RANK = {
     "strategy.set_kind": 0,
@@ -85,11 +104,178 @@ def rules_cover_turn(
     return False
 
 
-def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]]) -> str:
+_KIND_NAMES = {
+    "en": {"private": "private", "classic": "classic", "motorcycle": "motorcycle", "all": "all kinds"},
+    "ar": {"private": "خصوصي", "classic": "كلاسيك", "motorcycle": "دراجة نارية", "all": "كل الأنواع"},
+}
+_PATTERN_NAMES = {
+    "en": {"repdigit": "repeated digits", "palindrome": "palindromes", "round": "round numbers", "paired": "pairs"},
+    "ar": {"repdigit": "أرقام مكررة", "palindrome": "متناظرة", "round": "أصفار", "paired": "أزواج"},
+}
+_CHANNEL_NAMES = {
+    "en": {"live": "live", "electronic": "electronic"},
+    "ar": {"live": "حضوري", "electronic": "إلكتروني"},
+}
+_MONTH_AR = ["", "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+_MONTH_EN = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _money_text(lang: str, n: Any, short: bool = False) -> str:
+    try:
+        v = int(round(float(n or 0)))
+    except (TypeError, ValueError):
+        v = 0
+    if short and abs(v) >= 1_000_000:
+        m = v / 1_000_000
+        num = f"{m:,.1f}".rstrip("0").rstrip(".")
+        return f"{num} مليون درهم" if lang == "ar" else f"AED {num} million"
+    s = f"{v:,}"
+    return f"{s} درهم" if lang == "ar" else f"AED {s}"
+
+
+def _date_text(lang: str, iso: Any) -> str:
+    s = str(iso or "")
+    if len(s) < 10:
+        return s
+    y, m, d = s[:4], int(s[5:7]), int(s[8:10])
+    if lang == "ar":
+        return f"{d} {_MONTH_AR[m]} {y}"
+    return f"{d} {_MONTH_EN[m]} {y}"
+
+
+def _slice_label(lang: str, res: dict[str, Any]) -> str:
+    """'private 4-digit palindromes, 2025, live' in the reply language."""
+    bits: list[str] = []
+    kind = res.get("plate_type") or "all"
+    digits = res.get("digits")
+    pattern = res.get("pattern")
+    year = res.get("year")
+    channel = res.get("channel")
+    auction = res.get("auction")
+    if lang == "ar":
+        bits.append(_KIND_NAMES["ar"].get(kind, kind))
+        if digits:
+            bits.append(f"{int(digits)} خانات" if int(digits) > 2 else ("خانتين" if int(digits) == 2 else "خانة واحدة"))
+        if pattern:
+            bits.append(_PATTERN_NAMES["ar"].get(pattern, pattern))
+        if auction is not None:
+            bits.append(f"المزاد {int(auction)} ({year})" if year else f"المزاد {int(auction)}")
+        elif year:
+            bits.append(f"سنة {year}")
+        if channel:
+            bits.append(_CHANNEL_NAMES["ar"].get(channel, channel))
+        return "، ".join(bits)
+    head = _KIND_NAMES["en"].get(kind, kind)
+    if digits:
+        head += f" {int(digits)}-digit"
+    if pattern:
+        head += f" {_PATTERN_NAMES['en'].get(pattern, pattern)}"
+    bits.append(head)
+    if auction is not None:
+        bits.append(f"auction {int(auction)} ({year})" if year else f"auction {int(auction)}")
+    elif year:
+        bits.append(str(year))
+    if channel:
+        bits.append(_CHANNEL_NAMES["en"].get(channel, channel))
+    return ", ".join(bits)
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:] if s and s[0].isascii() else s
+
+
+def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str | None = None) -> str:
     for tr in tool_results:
         name = tr.get("name")
         res = tr.get("result") if isinstance(tr.get("result"), dict) else {}
+        if not tr.get("ok") and name in ("data.market_summary", "data.auction_catalog", "data.compare_summary", "data.estimate"):
+            return ("ما قدرت أحسبها من الملف." if lang == "ar" else "I couldn't work that out from the file.")
         total = res.get("total")
+        if name == "data.market_summary":
+            label = _slice_label(lang, res)
+            n = int(res.get("n_sales") or 0)
+            if n == 0:
+                return f"لا توجد بيوع مسجلة لـ {label}." if lang == "ar" else f"No sales on file for {label}."
+            med = _money_text(lang, res.get("median"))
+            tot = _money_text(lang, res.get("total"), short=True)
+            span = ""
+            if res.get("date_first") and res.get("date_last") and str(res["date_first"])[:4] != str(res["date_last"])[:4]:
+                span = f" ({str(res['date_first'])[:4]}-{str(res['date_last'])[:4]})"
+            if intent == "ask_total":
+                if lang == "ar":
+                    return f"{label}: {n:,} بيعة بمجموع {tot}، المعتاد {med}{span}."
+                return f"{_cap(label)}: {n:,} sales totalling {tot}, typical {med}{span}."
+            mean = _money_text(lang, res.get("mean"))
+            if lang == "ar":
+                return f"{label}: {n:,} بيعة، المعتاد {med}، المتوسط {mean}{span}."
+            return f"{_cap(label)}: {n:,} sales, typical {med}, average {mean}{span}."
+        if name == "data.auction_catalog":
+            lots = res.get("biggest_by_lots") or {}
+            money = res.get("biggest_by_total") or {}
+            if not lots:
+                return "لا توجد مزادات في الملف." if lang == "ar" else "No auctions on file."
+            same = lots.get("auction_number") == money.get("auction_number") and lots.get("year") == money.get("year")
+            if lang == "ar":
+                first = (
+                    f"أكبر مزاد بعدد اللوحات: المزاد {lots.get('auction_number')} في {_date_text('ar', lots.get('date'))}، "
+                    f"{int(lots.get('n') or 0):,} لوحة بمجموع {_money_text('ar', lots.get('total'), short=True)}."
+                )
+                if same or not money:
+                    return first
+                return first + (
+                    f" وأكبر مزاد بالمبلغ: المزاد {money.get('auction_number')} في {_date_text('ar', money.get('date'))}، "
+                    f"{_money_text('ar', money.get('total'), short=True)} من {int(money.get('n') or 0):,} لوحة."
+                )
+            first = (
+                f"Biggest auction by lots: #{lots.get('auction_number')} on {_date_text('en', lots.get('date'))}, "
+                f"{int(lots.get('n') or 0):,} lots totalling {_money_text('en', lots.get('total'), short=True)}."
+            )
+            if same or not money:
+                return first
+            return first + (
+                f" Biggest by money: #{money.get('auction_number')} on {_date_text('en', money.get('date'))}, "
+                f"{_money_text('en', money.get('total'), short=True)} from {int(money.get('n') or 0):,} lots."
+            )
+        if name == "data.compare_summary":
+            a, b = res.get("a") or {}, res.get("b") or {}
+            if lang == "ar":
+                return (
+                    f"{a.get('label')}: {int(a.get('n_sales') or 0):,} بيعة، المعتاد {_money_text('ar', a.get('median'))}. "
+                    f"{b.get('label')}: {int(b.get('n_sales') or 0):,} بيعة، المعتاد {_money_text('ar', b.get('median'))}."
+                )
+            return (
+                f"{a.get('label')}: {int(a.get('n_sales') or 0):,} sales, typical {_money_text('en', a.get('median'))}. "
+                f"{b.get('label')}: {int(b.get('n_sales') or 0):,} sales, typical {_money_text('en', b.get('median'))}."
+            )
+        if name == "data.estimate" and res.get("mid") is not None:
+            num = res.get("number")
+            mid = _money_text(lang, res.get("mid"))
+            as_of = res.get("as_of") or {}
+            if as_of.get("mid") is not None:
+                when = _date_text(lang, as_of.get("date"))
+                if lang == "ar":
+                    return f"{num}: حوالي {mid} اليوم، وحوالي {_money_text('ar', as_of.get('mid'))} بحلول {when}."
+                return f"{num}: about {mid} today, around {_money_text('en', as_of.get('mid'))} by {when}."
+            return f"{num}: حوالي {mid}." if lang == "ar" else f"{num}: about {mid}."
+        if name == "data.prefs_echo":
+            p = res.get("prefs") or {}
+            if not p:
+                return ask_text(lang, "prefs_empty")
+            bits = []
+            if p.get("kind"):
+                bits.append(_KIND_NAMES[lang].get(p["kind"], p["kind"]))
+            if p.get("digits"):
+                bits.append(f"{p['digits']} خانات" if lang == "ar" else f"{p['digits']}-digit")
+            if p.get("patterns"):
+                bits.append(", ".join(_PATTERN_NAMES[lang].get(x, x) for x in p["patterns"]))
+            if p.get("category_id"):
+                bits.append(f"الفئة {p['category_id']}" if lang == "ar" else f"category {p['category_id']}")
+            if p.get("budget_aed"):
+                bits.append(("الميزانية " if lang == "ar" else "budget ") + _money_text(lang, p["budget_aed"]))
+            if p.get("target_date"):
+                bits.append(("تاريخ الشراء " if lang == "ar" else "buy by ") + _date_text(lang, p["target_date"]))
+            joined = "، ".join(bits) if lang == "ar" else ", ".join(bits)
+            return f"تفضيلاتك المحفوظة: {joined}." if lang == "ar" else f"Your saved preferences: {joined}."
         if name == "data.count_unsold" and total is not None:
             if lang == "ar":
                 return f"غير المباع: {int(total):,} لوحة."
@@ -232,6 +418,10 @@ def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[st
             state["tab"] = "book"
         elif name == "estimate.value":
             state["tab"] = "value"
+        elif name == "compare.show":
+            state["tab"] = "compare"
+        elif name == "prefs.apply" and raw.get("tab"):
+            state["tab"] = raw.get("tab")
     state["strategy"] = strat
     return state
 
@@ -270,9 +460,19 @@ def _numbers_in(text: str) -> set[str]:
 def allowed_numbers(user_text: str, ui_state: dict[str, Any], entities: dict[str, Any], tool_results: list[dict]) -> set[str]:
     pool = _numbers_in(user_text)
     pool |= _numbers_in(entities.get("normalized_text") or "")
-    for v in (entities.get("q"), entities.get("date"), entities.get("amount_aed"), entities.get("n_lots")):
+    for v in (
+        entities.get("q"),
+        entities.get("date"),
+        entities.get("buy_date"),
+        entities.get("amount_aed"),
+        entities.get("n_lots"),
+        entities.get("compare"),
+        entities.get("compare_years"),
+    ):
         if v is not None:
             pool |= _numbers_in(str(v).replace("-", ""))
+    pool |= _numbers_in(str(ui_state.get("prefs")))
+    pool |= _numbers_in(str(ui_state.get("compare")))
     strat = ui_state.get("strategy") or {}
     for v in (strat.get("n_lots"), strat.get("target_aed"), strat.get("auction_date"), strat.get("kind")):
         if v is not None:
@@ -487,6 +687,223 @@ def _fallback_plan(
     return PlanOut(reply=q, ask=q, confirm=False, lang=lang)
 
 
+def _auction_years(auction: int, plate_type: str) -> list[int]:
+    try:
+        from ..dashboard import resolve_auction_year
+
+        return resolve_auction_year(int(auction), plate_type)
+    except Exception:
+        return []
+
+
+def _pick_side(side: Any) -> dict[str, Any]:
+    if not isinstance(side, dict):
+        return {}
+    out: dict[str, Any] = {}
+    if side.get("year") not in (None, "", "all"):
+        try:
+            out["year"] = int(side["year"])
+        except (TypeError, ValueError):
+            pass
+    if side.get("auction") not in (None, ""):
+        try:
+            out["auction"] = int(side["auction"])
+        except (TypeError, ValueError):
+            pass
+    if side.get("channel") in ("live", "electronic"):
+        out["channel"] = side["channel"]
+    return out
+
+
+def _compare_action(entities: dict[str, Any], ui_state: dict[str, Any]) -> dict[str, Any] | None:
+    """compare.show from a sentence, or a one-side follow-up on the Compare screen.
+
+    Sets entities["compare_ask"] when a question is needed instead of an action.
+    """
+    cmp = entities.get("compare") if isinstance(entities.get("compare"), dict) else {}
+    shown = ui_state.get("compare") if isinstance(ui_state.get("compare"), dict) else {}
+    kind = entities.get("kind")
+    plate_type = kind if kind in ("private", "classic", "motorcycle", "all") else (shown.get("plate_type") or "all")
+    if plate_type not in ("private", "classic", "motorcycle", "all"):
+        plate_type = "all"
+    digits = entities.get("digits") if entities.get("digits") in (1, 2, 3, 4, 5) else shown.get("digits")
+    if cmp.get("same_length") and entities.get("digits") not in (1, 2, 3, 4, 5):
+        est = ui_state.get("estimate") if isinstance(ui_state.get("estimate"), dict) else {}
+        last = est.get("last") if isinstance(est.get("last"), dict) else {}
+        plate = str(last.get("plate") or est.get("plate") or "").strip()
+        if plate.isdigit() and 1 <= len(plate) <= 5:
+            digits = len(plate)
+            if last.get("plate_type") in ("private", "classic", "motorcycle") and not kind:
+                plate_type = last["plate_type"]
+    pattern = entities.get("sold_pattern") or shown.get("pattern")
+    if pattern not in ("repdigit", "palindrome", "round", "paired"):
+        pattern = None
+
+    a: dict[str, Any] = {}
+    b: dict[str, Any] = {}
+    if cmp.get("swap"):
+        prev_a, prev_b = _pick_side(shown.get("a")), _pick_side(shown.get("b"))
+        if not (prev_a and prev_b):
+            entities["compare_ask"] = ("compare_need_two", {})
+            return None
+        a, b = prev_b, prev_a
+    elif cmp.get("latest_two"):
+        try:
+            from ..dashboard import auction_catalog
+
+            cat = auction_catalog(plate_type)[:2]
+        except Exception:
+            cat = []
+        if len(cat) < 2:
+            entities["compare_ask"] = ("compare_need_two", {})
+            return None
+        # Newest on the right, so the delta reads "older -> newer".
+        a = {"year": int(cat[1]["year"]), "auction": int(cat[1]["auction_number"])}
+        b = {"year": int(cat[0]["year"]), "auction": int(cat[0]["auction_number"])}
+        entities["compare_years"] = [a["year"], b["year"], a["auction"], b["auction"]]
+    elif cmp.get("years"):
+        a, b = {"year": int(cmp["years"][0])}, {"year": int(cmp["years"][1])}
+    elif cmp.get("auctions"):
+        n1, n2 = int(cmp["auctions"][0]), int(cmp["auctions"][1])
+        hint_year = cmp.get("year")
+        sides = []
+        for n in (n1, n2):
+            years = _auction_years(n, plate_type)
+            if not years:
+                entities["compare_ask"] = ("compare_unknown_auction", {"n": str(n), "years": ""})
+                return None
+            if hint_year and int(hint_year) in years:
+                sides.append({"year": int(hint_year), "auction": n})
+            elif len(years) == 1:
+                sides.append({"year": years[0], "auction": n})
+            else:
+                entities["compare_years"] = years
+                entities["compare_ask"] = (
+                    "compare_which_year",
+                    {"n": str(n), "years": " / ".join(str(y) for y in years)},
+                )
+                return None
+        a, b = sides[0], sides[1]
+    elif cmp.get("channels"):
+        a, b = {"channel": cmp["channels"][0]}, {"channel": cmp["channels"][1]}
+    else:
+        # One value only. On the Compare screen it replaces a side; elsewhere we need two.
+        single: dict[str, Any] = {}
+        if cmp.get("auction") is not None:
+            years = _auction_years(int(cmp["auction"]), plate_type)
+            hint_year = cmp.get("year")
+            if hint_year and int(hint_year) in years:
+                single = {"year": int(hint_year), "auction": int(cmp["auction"])}
+            elif len(years) == 1:
+                single = {"year": years[0], "auction": int(cmp["auction"])}
+            elif len(years) > 1:
+                entities["compare_years"] = years
+                entities["compare_ask"] = (
+                    "compare_which_year",
+                    {"n": str(cmp["auction"]), "years": " / ".join(str(y) for y in years)},
+                )
+                return None
+            else:
+                entities["compare_ask"] = ("compare_unknown_auction", {"n": str(cmp["auction"]), "years": ""})
+                return None
+        elif cmp.get("year") is not None:
+            single = {"year": int(cmp["year"])}
+        elif entities.get("channel") in ("live", "electronic"):
+            single = {"channel": entities["channel"]}
+        prev_a, prev_b = _pick_side(shown.get("a")), _pick_side(shown.get("b"))
+        if single and (prev_a or prev_b):
+            which = entities.get("compare_side") or "b"
+            if which == "a":
+                a, b = single, prev_b or prev_a
+            else:
+                a, b = prev_a or prev_b, single
+        elif not single and prev_a and prev_b and (kind or digits or pattern):
+            a, b = prev_a, prev_b
+        elif not single and not cmp and entities.get("tab") == "compare":
+            # "open compare": just go there.
+            return None
+        else:
+            entities["compare_ask"] = ("compare_need_two", {})
+            return None
+
+    if not a or not b:
+        entities["compare_ask"] = ("compare_need_two", {})
+        return None
+    act: dict[str, Any] = {"name": "compare.show", "a": a, "b": b, "plate_type": plate_type}
+    if digits in (1, 2, 3, 4, 5):
+        act["digits"] = int(digits)
+    if pattern:
+        act["pattern"] = pattern
+    return act
+
+
+def _prefs_action(entities: dict[str, Any], ui_state: dict[str, Any]) -> dict[str, Any] | None:
+    intent = entities.get("intent")
+    if intent == "prefs_clear":
+        return {"name": "prefs.clear"}
+    if intent == "prefs_apply":
+        prefs = ui_state.get("prefs") if isinstance(ui_state.get("prefs"), dict) else {}
+        if not any(v not in (None, "", []) for v in prefs.values()):
+            entities["prefs_ask"] = "prefs_empty"
+            return None
+        act: dict[str, Any] = {"name": "prefs.apply"}
+        tab = entities.get("tab")
+        if tab in ("market", "pattern", "value", "book", "available", "compare"):
+            act["tab"] = tab
+        return act
+    # prefs_save
+    act = {"name": "prefs.save"}
+    kind = entities.get("kind")
+    if kind in ("all", "private", "classic", "motorcycle"):
+        act["kind"] = kind
+    if entities.get("digits") in (1, 2, 3, 4, 5):
+        act["digits"] = int(entities["digits"])
+    pats = entities.get("patterns")
+    if pats and pats != ["any"]:
+        act["patterns"] = [p for p in pats if p != "any"]
+    cat = entities.get("category")
+    if isinstance(cat, int) and 1 <= cat <= 50:
+        act["category_id"] = cat
+    amount = entities.get("amount_aed")
+    if isinstance(amount, int) and amount >= 1000:
+        act["budget_aed"] = amount
+    bd = entities.get("buy_date") or entities.get("date")
+    if bd:
+        act["target_date"] = str(bd)
+    if len(act) == 1:
+        # "save this as my preference": lift the filters from the screen they are on.
+        here = str(ui_state.get("tab") or "")
+        shown = ui_state.get(
+            {"available": "unsold", "book": "book", "market": "market", "value": "estimate"}.get(here, "")
+        )
+        shown = shown if isinstance(shown, dict) else {}
+        if shown.get("plate_type") in ("all", "private", "classic", "motorcycle"):
+            act["kind"] = shown["plate_type"]
+        if shown.get("digits") in (1, 2, 3, 4, 5):
+            act["digits"] = int(shown["digits"])
+        if shown.get("pattern") in ("repdigit", "palindrome", "round", "paired"):
+            act["patterns"] = [shown["pattern"]]
+        if isinstance(shown.get("category_id"), int) and 1 <= shown["category_id"] <= 50 and here == "value":
+            act["category_id"] = shown["category_id"]
+        if here == "value" and shown.get("target_date"):
+            act["target_date"] = str(shown["target_date"])
+        if here == "pattern":
+            strat = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
+            if strat.get("kind") in ("all", "private", "classic", "motorcycle"):
+                act["kind"] = strat["kind"]
+            prefer = [p for p in (strat.get("prefer") or []) if p != "any"]
+            if prefer:
+                act["patterns"] = prefer
+            if isinstance(strat.get("target_aed"), int) and strat["target_aed"] >= 1000:
+                act["budget_aed"] = strat["target_aed"]
+            if strat.get("auction_date"):
+                act["target_date"] = str(strat["auction_date"])
+    if len(act) == 1:
+        entities["prefs_ask"] = "prefs_what"
+        return None
+    return act
+
+
 def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> list[dict[str, Any]]:
     """Safe rule-based actions from extractors. LLM may add more; these are never guesses."""
     if entities.get("smalltalk"):
@@ -551,6 +968,31 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if sort in ("date", "price"):
             a["sort"] = sort
         return a
+
+    if intent in DATA_QUESTION_INTENTS:
+        if intent == "prefs_show":
+            prefs = ui_state.get("prefs") if isinstance(ui_state.get("prefs"), dict) else {}
+            actions.append({"name": "data.prefs_echo", "prefs": dict(prefs)})
+            return actions
+        if intent == "ask_biggest_auction":
+            a = {"name": "data.auction_catalog", "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all"}
+            if entities.get("year"):
+                a["year"] = int(entities["year"])
+            actions.append(a)
+            return actions
+        a = {"name": "data.market_summary", "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all"}
+        if digits in (1, 2, 3, 4, 5):
+            a["digits"] = int(digits)
+        if entities.get("sold_pattern") in ("repdigit", "palindrome", "round", "paired"):
+            a["pattern"] = entities["sold_pattern"]
+        if entities.get("year"):
+            a["year"] = int(entities["year"])
+        if entities.get("channel") in ("live", "electronic"):
+            a["channel"] = entities["channel"]
+        if auction and str(auction).isdigit() and a.get("year"):
+            a["auction"] = int(auction)
+        actions.append(a)
+        return actions
 
     if intent == "market_filter":
         if entities.get("reset"):
@@ -627,7 +1069,26 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         text_q = q or ((shown_est.get("plate") or None) if already_there else None)
         if text_q:
             a["number"] = str(text_q)
+        bd = entities.get("buy_date")
+        if bd:
+            a["date"] = str(bd)
+        elif already_there and shown_est.get("target_date"):
+            a["date"] = str(shown_est["target_date"])
         actions.append(a)
+        return actions
+
+    if intent == "compare":
+        act = _compare_action(entities, ui_state)
+        if act:
+            actions.append(act)
+        elif not entities.get("compare_ask") and (tab == "compare" or str(ui_state.get("tab") or "") != "compare"):
+            actions.append({"name": "navigate", "tab": "compare"})
+        return actions
+
+    if intent in PREFS_INTENTS:
+        act = _prefs_action(entities, ui_state)
+        if act:
+            actions.append(act)
         return actions
 
     ui_strat = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
@@ -744,6 +1205,26 @@ def prune_strategy_actions(actions: list[dict[str, Any]], ui_state: dict[str, An
     return kept
 
 
+def _is_compare_year_ask(last_assistant: str) -> bool:
+    last = (last_assistant or "").strip()
+    if not last:
+        return False
+    for pack in ("en", "ar"):
+        tmpl = ask_text(pack, "compare_which_year")
+        pat = re.escape(tmpl).replace(re.escape("{n}"), r"\d+").replace(re.escape("{years}"), r".+?")
+        if re.fullmatch(pat, last):
+            return True
+    return False
+
+
+def _ask_fmt(lang: str, key: str, vars_: dict[str, Any]) -> str:
+    tmpl = ask_text(lang, key)
+    try:
+        return tmpl.format(**{k: str(v) for k, v in (vars_ or {}).items()})
+    except (KeyError, IndexError):
+        return tmpl
+
+
 def _ask_set(*keys: str) -> set[str]:
     out: set[str] = set()
     for key in keys:
@@ -752,11 +1233,73 @@ def _ask_set(*keys: str) -> set[str]:
     return out
 
 
+def _multi_step(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut | None:
+    """'private 4-digit in market, then compare 2025 vs 2024': one turn, ordered actions.
+
+    Every step must be fully rule-covered; the wizard and clarifying questions fall back to the normal path.
+    """
+    segments = split_turns(user_text)
+    if len(segments) < 2:
+        return None
+    state: dict[str, Any] = dict(ui_state or {})
+    client_actions: list[dict[str, Any]] = []
+    tool_results: list[dict[str, Any]] = []
+    replies: list[str] = []
+    for seg in segments:
+        ents = extract_entities(seg, state)
+        if ents.get("set_lang") in ("en", "ar"):
+            lang = ents["set_lang"]
+        if ents.get("smalltalk") or ents.get("contains"):
+            return None
+        acts = _entities_to_actions(ents, state)
+        if ents.get("compare_ask") or ents.get("prefs_ask") or not acts:
+            return None
+        if any(str(a.get("name") or "").startswith("strategy.") for a in acts):
+            return None
+        if not rules_cover_turn(ents, acts, filling_strategy(ents, state)):
+            return None
+        step_tools: list[dict[str, Any]] = []
+        step_client: list[dict[str, Any]] = []
+        for a in acts:
+            if a.get("name") in SERVER_NAMES:
+                step_tools.append(run_data_tool(str(a["name"]), a))
+            elif a.get("name") in CLIENT_NAMES:
+                step_client.append(a)
+        if step_tools:
+            tool_results.extend(step_tools)
+            line = _reply_from_tools(lang, step_tools, ents.get("intent"))
+            if line:
+                replies.append(line)
+        client_actions.extend(step_client)
+        state = simulate(state, step_client)
+    typed: list[Action] = []
+    for a in client_actions:
+        try:
+            typed.append(action_from_dict(a))
+        except (ValidationError, ValueError):
+            continue
+    if not typed and not tool_results:
+        return None
+    plan = PlanOut(
+        reply=" ".join(replies),
+        actions=typed,
+        ask=None,
+        confirm=False,
+        lang=lang,  # type: ignore[arg-type]
+        tool_results=tool_results or None,
+    )
+    ents_final: dict[str, Any] = {"intent": "multi", "normalized_text": user_text, "trusted_reply": bool(replies)}
+    return _finalize(plan, lang, state, ents_final, user_text, tool_results, [], False)
+
+
 def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     llm = llm or _default_llm()
     lang = "ar" if req.lang == "ar" else "en"
     ui_state = req.ui_state or {}
     user_text = _user_text(req.messages)
+    multi = _multi_step(user_text, ui_state, lang)
+    if multi is not None:
+        return multi
     entities = extract_entities(user_text, ui_state)
     if entities.get("set_lang") in ("en", "ar"):
         lang = entities["set_lang"]
@@ -833,6 +1376,24 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     ):
         entities["revise"] = section
 
+    # Answering "Auction 71 ran in 2023 / 2024. Which year?": redo the compare with that year.
+    if _is_compare_year_ask(last_assistant):
+        year_m = re.search(r"\b(19\d{2}|20\d{2})\b", _fold(user_text))
+        if year_m:
+            earlier = extract_entities(_prev_user_text(req.messages), ui_state)
+            prev_cmp = earlier.get("compare") if isinstance(earlier.get("compare"), dict) else {}
+            if prev_cmp:
+                merged_cmp = dict(prev_cmp)
+                merged_cmp["year"] = int(year_m.group(1))
+                merged_cmp.pop("years", None)
+                entities["compare"] = merged_cmp
+                entities["intent"] = "compare"
+                entities["year"] = None
+                entities["q"] = None
+                for key in ("kind", "digits", "sold_pattern"):
+                    if not entities.get(key) and earlier.get(key):
+                        entities[key] = earlier[key]
+
     # Answering "Past sales filter, or Auction strategy?": re-apply the earlier request.
     if last_assistant in _ambiguous_asks(lang):
         earlier = extract_entities(_prev_user_text(req.messages), ui_state)
@@ -872,6 +1433,13 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         )
 
     rule_actions = _entities_to_actions(entities, ui_state)
+    if entities.get("compare_ask"):
+        key, vars_ = entities["compare_ask"]
+        q = _ask_fmt(lang, key, vars_)
+        return PlanOut(reply=q, ask=q if key != "compare_unknown_auction" else None, confirm=False, lang=lang)
+    if entities.get("prefs_ask"):
+        q = ask_text(lang, str(entities["prefs_ask"]))
+        return PlanOut(reply=q, ask=q if entities["prefs_ask"] == "prefs_what" else None, confirm=False, lang=lang)
     strategy_flow = filling_strategy(entities, ui_state)
     # "yes" on a complete strategy is a build. No need to wake the model for it.
     ready_confirm = bool(entities.get("yes")) and bool(strategy) and not missing
@@ -945,6 +1513,10 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
                 keep.add("unsold.search")
             if dest == "value" or intent_now == "estimate":
                 keep.add("estimate.value")
+            if dest == "compare" or intent_now == "compare":
+                keep.add("compare.show")
+            if intent_now in PREFS_INTENTS:
+                keep.update({"prefs.save", "prefs.apply", "prefs.clear"})
         merged = [a for a in merged if a.get("name") in keep]
 
     tool_results: list[dict[str, Any]] = []
@@ -981,7 +1553,9 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     reply = str(raw_plan.get("reply") or "")
     ask = raw_plan.get("ask")
     if skip_llm and not reply:
-        reply = _reply_from_tools(lang, tool_results)
+        reply = _reply_from_tools(lang, tool_results, entities.get("intent"))
+        if reply:
+            entities["trusted_reply"] = True  # built from tool numbers, so grounding must not reject it
     confirm = False
     wizard_questions = {
         ask_text(lang, k)
@@ -1128,7 +1702,7 @@ def _finalize(
     strategy_flow: bool = False,
 ) -> PlanOut:
     allowed = allowed_numbers(user_text, ui_state, entities, tool_results)
-    if plan.reply and not grounding_ok(plan.reply, allowed):
+    if plan.reply and not entities.get("trusted_reply") and not grounding_ok(plan.reply, allowed):
         key = missing[0] if (strategy_flow and missing) else "offline_ask"
         plan.reply = ask_text(lang, key)
         plan.ask = plan.ask or plan.reply
@@ -1216,17 +1790,29 @@ def _ack(lang: str, actions: list[Action], tab: str = "") -> str:
     names = [a.name for a in actions]
     if not names:
         return hint_text(lang, tab)
-    # The client answers these from the real result: a count, or the market view.
+    # The client answers these from the real result: a count, the market view, both compare sides, a price.
     if all(n in ("unsold.search", "sold.search", "market.filter") for n in names):
+        return ""
+    if len(names) > 1 and all(n in _CLIENT_REPORTS or n == "navigate" for n in names) and any(n in _CLIENT_REPORTS for n in names):
         return ""
     if "strategy.build_list" in names:
         return ack_text(lang, "build")
     if "strategy.export_list" in names:
         return ack_text(lang, "export")
     if "estimate.value" in names:
+        if any(getattr(a, "number", None) and getattr(a, "date", None) for a in actions):
+            return ""  # client quotes today's figure and the as-of figure
         if any(getattr(a, "number", None) for a in actions):
             return ack_text(lang, "estimate")
         return hint_text(lang, "value")
+    if "compare.show" in names:
+        return ""  # client quotes both sides from the real result
+    if "prefs.save" in names:
+        return ack_text(lang, "prefs_save")
+    if "prefs.apply" in names:
+        return ack_text(lang, "prefs_apply")
+    if "prefs.clear" in names:
+        return ack_text(lang, "prefs_clear")
     if any(str(n).startswith("strategy.") for n in names):
         return ack_text(lang, "strategy")
     if "set_language" in names:

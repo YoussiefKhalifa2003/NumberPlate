@@ -2843,14 +2843,27 @@ html[dir="rtl"] .comps-lead,
 html[dir="rtl"] .honest,
 html[dir="rtl"] .file-cite,
 html[dir="rtl"] .kpi-label,
-html[dir="rtl"] .sales-count {
+html[dir="rtl"] .sales-count,
+html[dir="rtl"] .prefs-btn,
+html[dir="rtl"] .compare-mode,
+html[dir="rtl"] .compare-presets button,
+html[dir="rtl"] .lede,
+html[dir="rtl"] h1,
+html[dir="rtl"] h2,
+html[dir="rtl"] .chart-lead,
+html[dir="rtl"] .sk-card-title,
+html[dir="rtl"] .sk-lead {
   letter-spacing: 0;
   text-transform: none;
 }
 html[dir="rtl"] .tab,
-html[dir="rtl"] .stamp {
+html[dir="rtl"] .stamp,
+html[dir="rtl"] .prefs-btn {
   font-family: "Noto Naskh Arabic", serif;
   font-weight: 700;
+}
+html[dir="rtl"] .sk-pager .sk-wiz-bar {
+  direction: rtl;
 }
 html[dir="rtl"] .stage-aside {
   padding-left: 0;
@@ -3977,6 +3990,7 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
 
 /* Same paper geometry. Ink, rules, and the red accent become navy / blue. */
 html.market-night {
+  color-scheme: dark;
   --paper: #101826;
   --paper-2: #0c1320;
   --ink: #e8eef6;
@@ -4011,6 +4025,7 @@ html.market-night .sheet {
 html.market-night .stamp { color: #f4f8ff; }
 html.market-night .stamp:hover { background: #2563eb; }
 html.market-night select,
+html.market-night .controls input,
 html.market-night .ledger-bar input,
 html.market-night .ledger-bar select,
 html.market-night .sales-filters input,
@@ -4027,9 +4042,33 @@ html.market-night .sk-preview,
 html.market-night .sk-wiz,
 html.market-night .sk-wiz-bar,
 html.market-night .sk-split-input,
-html.market-night .sk-date.is-native {
+html.market-night .sk-date.is-native,
+html.market-night .sk-lots-num,
+html.market-night .sk-amount,
+html.market-night .sk-date-face {
   background: #0c1422;
   color: var(--ink);
+}
+html.market-night .controls input::placeholder,
+html.market-night .sk-amount::placeholder,
+html.market-night .sk-lots-num::placeholder {
+  color: var(--muted);
+}
+html.market-night input[type="date"],
+html.market-night .sk-lots-num,
+html.market-night .sk-amount,
+html.market-night .sk-split-input {
+  color-scheme: dark;
+  caret-color: var(--ink);
+}
+html.market-night .sk-pager .sk-rail,
+html.market-night .sk-pager .sk-wiz-bar {
+  background: #0c1422;
+}
+html.market-night .sk-preview {
+  background:
+    linear-gradient(#0c1422, #0c1422) padding-box,
+    linear-gradient(180deg, #3b82f6, #1e3a8a) border-box;
 }
 html.market-night .sale-card:hover { background: #152338; }
 html.market-night .theme-seg.is-on {

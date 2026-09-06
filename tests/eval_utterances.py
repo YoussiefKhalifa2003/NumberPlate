@@ -107,6 +107,7 @@ CASES = [
     ("ar", "البيوع ٧٧٧", ["sold.search"], "777"),
     ("ar", "قدّر ١٢ دراجة", ["estimate.value"], "12"),
     ("ar", "استراتيجية المزاد", ["navigate"], "pattern"),
+    ("ar", "خطوات المزاد", ["navigate"], "pattern"),
 ]
 
 # Screens for follow-ups that only make sense with something already on the page.

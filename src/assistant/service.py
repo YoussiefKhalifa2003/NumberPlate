@@ -195,7 +195,7 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             label = _slice_label(lang, res)
             n = int(res.get("n_sales") or 0)
             if n == 0:
-                return f"لا توجد بيوع مسجلة لـ {label}." if lang == "ar" else f"No sales on file for {label}."
+                return f"لا توجد مبيعات مسجلة لـ {label}." if lang == "ar" else f"No sales on file for {label}."
             med = _money_text(lang, res.get("median"))
             tot = _money_text(lang, res.get("total"), short=True)
             span = ""
@@ -203,11 +203,11 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
                 span = f" ({str(res['date_first'])[:4]}-{str(res['date_last'])[:4]})"
             if intent == "ask_total":
                 if lang == "ar":
-                    return f"{label}: {n:,} بيعة بمجموع {tot}، المعتاد {med}{span}."
+                    return f"{label}: {n:,} عملية بيع بمجموع {tot}، المعتاد {med}{span}."
                 return f"{_cap(label)}: {n:,} sales totalling {tot}, typical {med}{span}."
             mean = _money_text(lang, res.get("mean"))
             if lang == "ar":
-                return f"{label}: {n:,} بيعة، المعتاد {med}، المتوسط {mean}{span}."
+                return f"{label}: {n:,} عملية بيع، المعتاد {med}، المتوسط {mean}{span}."
             return f"{_cap(label)}: {n:,} sales, typical {med}, average {mean}{span}."
         if name == "data.auction_catalog":
             lots = res.get("biggest_by_lots") or {}
@@ -240,8 +240,8 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             a, b = res.get("a") or {}, res.get("b") or {}
             if lang == "ar":
                 return (
-                    f"{a.get('label')}: {int(a.get('n_sales') or 0):,} بيعة، المعتاد {_money_text('ar', a.get('median'))}. "
-                    f"{b.get('label')}: {int(b.get('n_sales') or 0):,} بيعة، المعتاد {_money_text('ar', b.get('median'))}."
+                    f"{a.get('label')}: {int(a.get('n_sales') or 0):,} عملية بيع، المعتاد {_money_text('ar', a.get('median'))}. "
+                    f"{b.get('label')}: {int(b.get('n_sales') or 0):,} عملية بيع، المعتاد {_money_text('ar', b.get('median'))}."
                 )
             return (
                 f"{a.get('label')}: {int(a.get('n_sales') or 0):,} sales, typical {_money_text('en', a.get('median'))}. "
@@ -282,13 +282,13 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             return f"There are {int(total):,} unsold plates available."
         if name == "data.count_sold" and total is not None:
             if lang == "ar":
-                return f"البيوع المطابقة: {int(total):,}."
+                return f"المبيعات المطابقة: {int(total):,}."
             return f"There are {int(total):,} matching past sales."
         if name == "data.meta":
             n_sales = res.get("n_sales")
             n_unsold = res.get("n_unsold")
             if lang == "ar":
-                return f"الملف: {n_sales} بيعة، {n_unsold} غير مباع."
+                return f"الملف: {n_sales} عملية بيع، {n_unsold} غير مباع."
             return f"On file: {n_sales} sales, {n_unsold} unsold."
     return ""
 

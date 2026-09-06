@@ -403,6 +403,7 @@ TAB_WORDS = {
     "strategy": "pattern",
     "استراتيجية": "pattern",
     "استراتيجيه": "pattern",
+    "خطوات المزاد": "pattern",
     "unsold": "available",
     "غير مباعة": "available",
     "غير مباعه": "available",

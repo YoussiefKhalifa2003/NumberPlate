@@ -693,6 +693,11 @@ select, .ledger-bar input, .ledger-bar select {
   text-transform: uppercase;
   color: var(--muted);
 }
+html[dir="rtl"] .asof-money,
+html[dir="rtl"] .asof-range {
+  direction: rtl;
+  text-align: start;
+}
 .asof-money {
   margin: 4px 0 0;
   font-family: "IBM Plex Mono", monospace;
@@ -2852,7 +2857,8 @@ html[dir="rtl"] h1,
 html[dir="rtl"] h2,
 html[dir="rtl"] .chart-lead,
 html[dir="rtl"] .sk-card-title,
-html[dir="rtl"] .sk-lead {
+html[dir="rtl"] .sk-lead,
+html[dir="rtl"] .asof-kicker {
   letter-spacing: 0;
   text-transform: none;
 }
@@ -2888,9 +2894,13 @@ html[dir="rtl"] .money,
 html[dir="rtl"] .paid:not(td),
 html[dir="rtl"] .sold-for,
 html[dir="rtl"] .kpi-value,
-html[dir="rtl"] .range {
-  direction: ltr;
+html[dir="rtl"] .range,
+html[dir="rtl"] .asof,
+html[dir="rtl"] .forecast-note,
+html[dir="rtl"] .honest {
+  direction: rtl;
   unicode-bidi: isolate;
+  text-align: start;
   font-variant-numeric: lining-nums tabular-nums;
 }
 /* Keep the scrollport LTR so sticky headers share the same column boxes. */
@@ -2912,10 +2922,12 @@ html[dir="rtl"] table.ledger td {
 html[dir="rtl"] table.ledger td.paid,
 html[dir="rtl"] #available-table td.paid,
 html[dir="rtl"] #ledger td.paid,
-html[dir="rtl"] #strategy-table td.sk-fig {
-  direction: ltr;
+html[dir="rtl"] #strategy-table td.sk-fig,
+html[dir="rtl"] #pattern-table td.sk-fig {
+  direction: rtl;
   unicode-bidi: isolate;
   text-align: start;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .sk-page {
   display: flex;
@@ -3729,7 +3741,7 @@ html[dir="rtl"] #strategy-table th:nth-child(4),
 html[dir="rtl"] #strategy-table td.sk-fig,
 html[dir="rtl"] #pattern-table th:nth-child(4),
 html[dir="rtl"] #pattern-table td.sk-fig {
-  direction: ltr;
+  direction: rtl;
   unicode-bidi: isolate;
   text-align: center;
 }
@@ -4815,4 +4827,62 @@ html.market-night .ai-panel {
   .ai-think-dots i,
   .ai-presence.is-on::before { animation: none; }
   .ai-think-dots i { opacity: 0.7; }
+}
+
+/* Grey secondary copy: readable in EN and AR. Does not touch bold figures or plate graphics. */
+.chart-lead,
+.kpi-sub,
+.file-cite,
+.honest,
+.comps-lead,
+.note,
+.sales-count,
+.table-hint,
+.fit-foot .table-hint,
+.sk-lead,
+.sk-card-note,
+.sk-lots-lead,
+.prefs-lead,
+.compare-note,
+.asof-note,
+.asof-range,
+.asof-season,
+.forecast-note,
+.signal-sub,
+.pie-copy em,
+.bar-value,
+.bar-value em,
+.bar-sub,
+.slope-end em,
+.ring span,
+.status .sold-hist {
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.kpi-label,
+.signal-label,
+.asof-kicker,
+.controls label,
+.sales-filters label,
+.prefs-grid label > span,
+.prefs-label,
+.compare-mode,
+.bar-label,
+.sk-kicker,
+.sk-split-label,
+.usage-legend,
+.event-meta {
+  font-size: 13px;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+
+.sk-pat em,
+.sk-pick em,
+.sk-pager .sk-pat em {
+  font-size: 13px;
+  line-height: 1.35;
 }

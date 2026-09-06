@@ -271,11 +271,11 @@ const Assistant = (() => {
     if (r.name === "compare.show" && r.result.a && r.result.b) {
       const c = r.result;
       return t("ai_compare_now", {
-        a: c.a.label,
-        na: Number(c.a.n_sales || 0).toLocaleString(loc()),
+        a: fileLabel(c.a.label),
+        na: I18n.saleCount(c.a.n_sales),
         ma: money(c.a.median),
-        b: c.b.label,
-        nb: Number(c.b.n_sales || 0).toLocaleString(loc()),
+        b: fileLabel(c.b.label),
+        nb: I18n.saleCount(c.b.n_sales),
         mb: money(c.b.median),
       });
     }
@@ -327,6 +327,16 @@ const Assistant = (() => {
 
   function money(n) {
     return t("money_aed", { n: Number(n || 0).toLocaleString(loc()) });
+  }
+
+  function fileLabel(label) {
+    const s = String(label || "");
+    if (I18n.get() !== "ar") return s;
+    return I18n.tx(s)
+      .replace(/Auction (\d+) \((\d+)\)/g, (_, n, y) => t("side_auction", { n, year: y }))
+      .replace(/\bElectronic\b/g, I18n.channel("electronic"))
+      .replace(/\bLive\b/g, I18n.channel("live"))
+      .replace(/All sales/g, t("all_years"));
   }
 
   function tabName(tab) {
@@ -437,7 +447,32 @@ const Assistant = (() => {
     }
   }
 
-  async function execute(actions) {
+  function guessTab(text) {
+    const fold = String(text || "")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .toLowerCase();
+    const token = fold.replace(/[!?.،,]+$/g, "").trim();
+    if (/(بيع|sell).{0,24}(مزاد|auction)/.test(fold) || /ابي ابيع|ارغب في بيع|اود بيع|want to sell/.test(fold)) {
+      if (!/السوق|market|ماركت/.test(fold)) return "pattern";
+    }
+    if (/^(المزاد|مزاد|auction|the auction)$/.test(token)) return "pattern";
+    if (/خطوات|auction strategy|\bstrategy\b/.test(fold)) return "pattern";
+    if (/غير المباع|unsold/.test(fold)) return "available";
+    if (/مبيعات سابق|past sales/.test(fold)) return "book";
+    if (/تقدير|estimate|valuat/.test(fold)) return "value";
+    if (/مقارن|compare/.test(fold)) return "compare";
+    if (/السوق|\bmarket\b|ماركت/.test(fold)) return "market";
+    return "";
+  }
+
+  function goNamedTab(text) {
+    const dest = guessTab(text);
+    if (dest && typeof App !== "undefined" && App.showTab) App.showTab(dest);
+    return dest;
+  }
+
+  async function execute(actions, userText) {
     const results = [];
     const list = actions || [];
     const done = [];
@@ -471,7 +506,15 @@ const Assistant = (() => {
     }
     lastResults = results;
     const api = typeof PatternPlan !== "undefined" ? PatternPlan.api : null;
-    if (api && results.some((r) => r.ok && String(r.name).startsWith("strategy."))) {
+    const wanted = goNamedTab(userText);
+    const leftWizard =
+      (wanted && wanted !== "pattern") ||
+      results.some((r, i) => r.ok && r.name === "navigate" && list[i] && list[i].tab && list[i].tab !== "pattern");
+    const openedWizard =
+      !leftWizard &&
+      (results.some((r) => r.ok && String(r.name).startsWith("strategy.")) ||
+        results.some((r, i) => r.ok && r.name === "navigate" && list[i] && list[i].tab === "pattern"));
+    if (api && openedWizard) {
       try {
         if (!results.some((r) => r.ok && r.name === "strategy.go_step")) {
           api.gotoStep(api.firstIncompleteStep());
@@ -659,7 +702,7 @@ const Assistant = (() => {
       }
       const plan = await r.json();
       if ((plan.actions || []).length) think.setLine(actionLabel(plan.actions[0]));
-      const results = await execute(plan.actions || []);
+      const results = await execute(plan.actions || [], raw);
       think.stop();
       showToolFacts(plan.tool_results, plan.reply || plan.ask);
       const failed = results.find((x) => !x.ok);
@@ -683,8 +726,18 @@ const Assistant = (() => {
     } finally {
       clearTimeout(watchdog);
       think.stop();
-      // Every prompt gets an answer, even when the planner returned nothing to say.
-      if (!spoke) say(t("ai_ack_done"));
+      if (!spoke) {
+        const dest = goNamedTab(raw);
+        const nowKey = {
+          market: "ai_now_market",
+          pattern: "ai_now_pattern",
+          value: "ai_now_value",
+          book: "ai_now_book",
+          available: "ai_now_available",
+          compare: "ai_now_compare",
+        }[dest];
+        say(nowKey ? t(nowKey) : t("ai_ack_done"));
+      }
       sending = false;
       $("ai-send") && ($("ai-send").disabled = false);
       renderTips();

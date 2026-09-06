@@ -4,13 +4,24 @@ from __future__ import annotations
 
 import copy
 import re
+from datetime import date
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
-from .normalize import _fold, extract_entities, is_keep, parse_mix_count, split_turns
+from .normalize import (
+    _fold,
+    extract_entities,
+    is_keep,
+    looks_like_question,
+    parse_mix_count,
+    parse_tab,
+    split_turns,
+    wants_export,
+    wants_start_strategy,
+)
 from .prompt import ack_text, ask_text, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
@@ -40,9 +51,10 @@ LOOKUP_INTENTS = {
     "ask_total",
     "ask_biggest_auction",
     "prefs_show",
+    "ask_meta",
 }
 PREFS_INTENTS = {"prefs_save", "prefs_apply", "prefs_clear", "prefs_show"}
-DATA_QUESTION_INTENTS = {"ask_typical", "ask_total", "ask_biggest_auction", "prefs_show"}
+DATA_QUESTION_INTENTS = {"ask_typical", "ask_total", "ask_biggest_auction", "prefs_show", "ask_meta"}
 # Actions whose reply the client writes from the real result (count, view, both sides, price).
 _CLIENT_REPORTS = {"unsold.search", "sold.search", "market.filter", "compare.show", "estimate.value"}
 STRATEGY_KEYS = ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")
@@ -91,13 +103,13 @@ def rules_cover_turn(
         return True
     if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
         return True
+    if entities.get("tab") in {"market", "pattern", "value", "book", "available", "compare"}:
+        return True
     if not rule_actions:
         return False
     if entities.get("intent") in LOOKUP_INTENTS:
         return True
     if entities.get("set_lang") in ("en", "ar"):
-        return True
-    if entities.get("tab") and not any(entities.get(k) for k in STRATEGY_KEYS):
         return True
     if strategy_flow and any(entities.get(k) for k in ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed")):
         return True
@@ -109,13 +121,37 @@ _KIND_NAMES = {
     "ar": {"private": "خصوصي", "classic": "كلاسيك", "motorcycle": "دراجة نارية", "all": "كل الأنواع"},
 }
 _PATTERN_NAMES = {
-    "en": {"repdigit": "repeated digits", "palindrome": "palindromes", "round": "round numbers", "paired": "pairs"},
-    "ar": {"repdigit": "أرقام مكررة", "palindrome": "متناظرة", "round": "أصفار", "paired": "أزواج"},
+    "en": {
+        "repdigit": "all same digits",
+        "palindrome": "palindrome",
+        "round": "round (3+ zeros)",
+        "paired": "paired 4-digit",
+        "any": "any distinctive",
+    },
+    "ar": {
+        "repdigit": "كل الأرقام واحدة",
+        "palindrome": "يُقرأ من الجهتين",
+        "round": "رقم مستدير",
+        "paired": "أزواج رباعية",
+        "any": "أي مميّز",
+    },
 }
 _CHANNEL_NAMES = {
     "en": {"live": "live", "electronic": "electronic"},
     "ar": {"live": "حضوري", "electronic": "إلكتروني"},
 }
+_GLOSS_AR = (
+    ("استراتيجية المزاد", "خطوات المزاد"),
+    ("استراتيجيه المزاد", "خطوات المزاد"),
+    ("البيوع السابقة", "المبيعات السابقة"),
+    ("البيوع السابقه", "المبيعات السابقة"),
+    ("البيع الوسط", "وسط المبيعات"),
+    ("البيع المعتاد", "وسط المبيعات"),
+    ("السعر المعتاد", "وسط المبيعات"),
+    ("السعر الوسط", "وسط المبيعات"),
+    ("بيوعاً", "عملية بيع"),
+    ("بيعاً", "عملية بيع"),
+)
 _MONTH_AR = ["", "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
 _MONTH_EN = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -131,6 +167,75 @@ def _money_text(lang: str, n: Any, short: bool = False) -> str:
         return f"{num} مليون درهم" if lang == "ar" else f"AED {num} million"
     s = f"{v:,}"
     return f"{s} درهم" if lang == "ar" else f"AED {s}"
+
+
+def _sale_count(lang: str, n: Any) -> str:
+    try:
+        v = int(n or 0)
+    except (TypeError, ValueError):
+        v = 0
+    num = f"{v:,}"
+    if lang != "ar":
+        return "1 sale" if v == 1 else f"{num} sales"
+    if v == 0:
+        return "لا مبيعات"
+    if v == 1:
+        return "عملية بيع واحدة"
+    if v == 2:
+        return "عمليتا بيع"
+    if 3 <= v <= 10:
+        return f"{num} عمليات بيع"
+    return f"{num} عملية بيع"
+
+
+def _typical_word(lang: str) -> str:
+    return "وسط المبيعات" if lang == "ar" else "typical"
+
+
+def _mean_word(lang: str) -> str:
+    return "المتوسط" if lang == "ar" else "average"
+
+
+def _localize_side_label(lang: str, label: Any) -> str:
+    s = str(label or "")
+    if lang != "ar" or not s:
+        return s
+    s = re.sub(r"Auction (\d+) \((\d+)\)", r"المزاد \1 (\2)", s)
+    s = s.replace("Electronic", "إلكتروني").replace("Live", "حضوري")
+    return s.replace("All sales", "كل المبيعات")
+
+
+def _side_title(lang: str, res: dict[str, Any]) -> str:
+    side = res.get("side") if isinstance(res.get("side"), dict) else None
+    if side:
+        bits: list[str] = []
+        if side.get("auction") is not None:
+            year = side.get("year")
+            n = int(side["auction"])
+            bits.append(f"المزاد {n} ({year})" if lang == "ar" else f"Auction {n} ({year})")
+        elif side.get("year") not in (None, "", "all"):
+            bits.append(str(int(side["year"])))
+        ch = side.get("channel")
+        if ch in _CHANNEL_NAMES["en"]:
+            bits.append(_CHANNEL_NAMES[lang][ch])
+        if bits:
+            return " · ".join(bits)
+    return _localize_side_label(lang, res.get("label") or "")
+
+
+def _gloss_reply(lang: str, text: str) -> str:
+    """Rewrite leftover site wording so the model cannot leak old Arabic terms."""
+    s = str(text or "")
+    if not s or lang != "ar":
+        return s
+    for old, new in _GLOSS_AR:
+        s = s.replace(old, new)
+    s = s.replace("البيوع", "المبيعات")
+    s = re.sub(r"Auction strategy", "خطوات المزاد", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bPast sales\b", "المبيعات السابقة", s, flags=re.IGNORECASE)
+    s = re.sub(r"AED\s*([\d,.]+)", r"\1 درهم", s)
+    s = re.sub(r"\bAED\b", "درهم", s)
+    return s
 
 
 def _date_text(lang: str, iso: Any) -> str:
@@ -198,17 +303,19 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
                 return f"لا توجد مبيعات مسجلة لـ {label}." if lang == "ar" else f"No sales on file for {label}."
             med = _money_text(lang, res.get("median"))
             tot = _money_text(lang, res.get("total"), short=True)
+            sales = _sale_count(lang, n)
+            typical = _typical_word(lang)
             span = ""
             if res.get("date_first") and res.get("date_last") and str(res["date_first"])[:4] != str(res["date_last"])[:4]:
                 span = f" ({str(res['date_first'])[:4]}-{str(res['date_last'])[:4]})"
             if intent == "ask_total":
                 if lang == "ar":
-                    return f"{label}: {n:,} عملية بيع بمجموع {tot}، المعتاد {med}{span}."
-                return f"{_cap(label)}: {n:,} sales totalling {tot}, typical {med}{span}."
+                    return f"{label}: {sales} بمجموع {tot}، {typical} {med}{span}."
+                return f"{_cap(label)}: {sales} totalling {tot}, {typical} {med}{span}."
             mean = _money_text(lang, res.get("mean"))
             if lang == "ar":
-                return f"{label}: {n:,} عملية بيع، المعتاد {med}، المتوسط {mean}{span}."
-            return f"{_cap(label)}: {n:,} sales, typical {med}, average {mean}{span}."
+                return f"{label}: {sales}، {typical} {med}، {_mean_word(lang)} {mean}{span}."
+            return f"{_cap(label)}: {sales}, {typical} {med}, {_mean_word(lang)} {mean}{span}."
         if name == "data.auction_catalog":
             lots = res.get("biggest_by_lots") or {}
             money = res.get("biggest_by_total") or {}
@@ -238,14 +345,15 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             )
         if name == "data.compare_summary":
             a, b = res.get("a") or {}, res.get("b") or {}
+            typical = _typical_word(lang)
             if lang == "ar":
                 return (
-                    f"{a.get('label')}: {int(a.get('n_sales') or 0):,} عملية بيع، المعتاد {_money_text('ar', a.get('median'))}. "
-                    f"{b.get('label')}: {int(b.get('n_sales') or 0):,} عملية بيع، المعتاد {_money_text('ar', b.get('median'))}."
+                    f"{_side_title('ar', a)}: {_sale_count('ar', a.get('n_sales'))}، {typical} {_money_text('ar', a.get('median'))}. "
+                    f"{_side_title('ar', b)}: {_sale_count('ar', b.get('n_sales'))}، {typical} {_money_text('ar', b.get('median'))}."
                 )
             return (
-                f"{a.get('label')}: {int(a.get('n_sales') or 0):,} sales, typical {_money_text('en', a.get('median'))}. "
-                f"{b.get('label')}: {int(b.get('n_sales') or 0):,} sales, typical {_money_text('en', b.get('median'))}."
+                f"{_side_title('en', a)}: {_sale_count('en', a.get('n_sales'))}, {typical} {_money_text('en', a.get('median'))}. "
+                f"{_side_title('en', b)}: {_sale_count('en', b.get('n_sales'))}, {typical} {_money_text('en', b.get('median'))}."
             )
         if name == "data.estimate" and res.get("mid") is not None:
             num = res.get("number")
@@ -278,18 +386,18 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             return f"تفضيلاتك المحفوظة: {joined}." if lang == "ar" else f"Your saved preferences: {joined}."
         if name == "data.count_unsold" and total is not None:
             if lang == "ar":
-                return f"غير المباع: {int(total):,} لوحة."
+                return f"غير المباعة المطابقة: {int(total):,} لوحة."
             return f"There are {int(total):,} unsold plates available."
         if name == "data.count_sold" and total is not None:
             if lang == "ar":
-                return f"المبيعات المطابقة: {int(total):,}."
+                return f"المبيعات المطابقة: {_sale_count('ar', total)}."
             return f"There are {int(total):,} matching past sales."
         if name == "data.meta":
             n_sales = res.get("n_sales")
             n_unsold = res.get("n_unsold")
             if lang == "ar":
-                return f"الملف: {n_sales} عملية بيع، {n_unsold} غير مباع."
-            return f"On file: {n_sales} sales, {n_unsold} unsold."
+                return f"الملف: {_sale_count('ar', n_sales)}، {n_unsold} غير مباعة."
+            return f"On file: {_sale_count('en', n_sales)}, {n_unsold} unsold."
     return ""
 
 
@@ -520,12 +628,17 @@ DATA_TABS = ("book", "available", "market")
 
 
 _BUILD_WORDS = ("build", "rebuild", "regenerate", "كون", "كوّن", "ابني", "ابن", "اعد", "أعد", "جدد")
+_EXPORT_WORDS = ("export", "download", "excel", "xlsx", "تصدير", "صدر", "اكسل", "إكسل")
 
 
 def _says_build(text: str) -> bool:
     """An explicit build request, as opposed to a bare 'yes' or 'ok'."""
     low = (text or "").strip().lower()
     return any(w in low for w in _BUILD_WORDS)
+
+
+def _says_export(text: str) -> bool:
+    return wants_export(text)
 
 
 def _awaiting_yes(ui_state: dict[str, Any], strategy: dict[str, Any], last_assistant: str, lang: str) -> bool:
@@ -544,7 +657,9 @@ def _ambiguous_asks(lang: str) -> set[str]:
 
 def _picked_strategy(text: str) -> bool:
     fold = _fold(text)
-    return any(p in fold for p in ("strateg", "wizard", "استراتيج", "المزاد القادم"))
+    if wants_start_strategy(text):
+        return True
+    return any(p in fold for p in ("strateg", "wizard", "استراتيج", "خطوات", "المزاد القادم"))
 
 
 def _picked_filter(text: str) -> bool:
@@ -571,7 +686,99 @@ def _picked_filter(text: str) -> bool:
 
 
 def _asked_prefer(last_assistant: str) -> bool:
-    return (last_assistant or "") in {ask_text("en", "prefer"), ask_text("ar", "prefer")}
+    """True if the last bot line was the pattern question, even with a mix recap in front."""
+    last = (last_assistant or "").strip()
+    if not last:
+        return False
+    for pack in ("en", "ar"):
+        q = ask_text(pack, "prefer")
+        if last == q or q in last:
+            return True
+    fold = _fold(last)
+    if "?" not in last and "؟" not in last:
+        return False
+    return any(p in fold for p in ("pattern", "نمط", "انماط", "favour", "favor", "نتخطى", "نتخطي", "نتخطاها"))
+
+
+def _should_skip_prefer(entities: dict[str, Any], user_text: str, last_assistant: str) -> bool:
+    """They just got asked for patterns and didn't name one — treat that as skip."""
+    if entities.get("patterns"):
+        return False
+    if not _asked_prefer(last_assistant):
+        return False
+    if looks_like_question(user_text):
+        return False
+    if is_keep(user_text):
+        return False
+    if entities.get("smalltalk") or entities.get("tab") or entities.get("reset"):
+        return False
+    if entities.get("intent") in LOOKUP_INTENTS:
+        return False
+    if entities.get("change") or entities.get("revise") or entities.get("section"):
+        return False
+    if entities.get("wizard_step") is not None:
+        return False
+    if any(
+        entities.get(k)
+        for k in ("kind", "n_lots", "kind_mix", "amount_aed", "date", "q", "digits", "year", "auction")
+    ):
+        return False
+    return True
+
+
+def _connect_skip_prefer(lang: str, nxt: str) -> str:
+    lead = ask_text(lang, "prefer_skip")
+    nxt = (nxt or "").strip()
+    if not nxt:
+        return lead
+    if nxt.startswith(lead) or lead in nxt:
+        return nxt
+    return f"{lead} {nxt}"
+
+
+_TAB_LABEL = {
+    "en": {
+        "market": "Market",
+        "pattern": "Auction strategy",
+        "value": "Estimate",
+        "book": "Past sales",
+        "available": "Unsold",
+        "compare": "Compare",
+    },
+    "ar": {
+        "market": "السوق",
+        "pattern": "خطوات المزاد",
+        "value": "التقدير",
+        "book": "المبيعات السابقة",
+        "available": "غير المباعة",
+        "compare": "المقارنة",
+    },
+}
+
+
+def _nav_reply(lang: str, dest: str) -> str:
+    name = _TAB_LABEL["ar" if lang == "ar" else "en"].get(dest, dest)
+    if lang == "ar":
+        return f"تفضل، هذه {name}."
+    return f"Here you go — {name}."
+
+
+def _force_named_tab(
+    actions: list[dict[str, Any]],
+    entities: dict[str, Any],
+    user_text: str,
+) -> list[dict[str, Any]]:
+    """If they named a screen, the page must change. Never leave that to the model."""
+    dest = entities.get("tab") or parse_tab(user_text)
+    if dest not in _TAB_LABEL["en"]:
+        return actions
+    out = [a for a in actions if not (a.get("name") == "navigate" and a.get("tab") != dest)]
+    if not any(a.get("name") == "navigate" and a.get("tab") == dest for a in out):
+        out.insert(0, {"name": "navigate", "tab": dest})
+    wizard_vals = any(entities.get(k) for k in ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date"))
+    if dest != "pattern" and not wizard_vals:
+        out = [a for a in out if not str(a.get("name") or "").startswith("strategy.")]
+    return out
 
 
 def _asked_mix_slot(last_assistant: str, missing: list[str] | None = None) -> str | None:
@@ -669,6 +876,8 @@ def _kind_only_on_data_tab(entities: dict[str, Any], tab_now: str, text: str) ->
     fold = _fold(text)
     if any(p in fold for p in _SELL_CUES):
         return False
+    if any(_fold(p) in fold for p in ("unsold", "غير مباع", "غير المباع", "available", "المخزون")):
+        return False
     intent = entities.get("intent")
     if intent and intent not in ("search_unsold", "search_sold", "market_filter"):
         return False
@@ -686,8 +895,8 @@ def _fallback_plan(
     if entities.get("contains"):
         return PlanOut(reply=ask_text(lang, "exact_only"), ask=ask_text(lang, "exact_only"), confirm=False, lang=lang)
     if entities.get("smalltalk"):
-        q = ask_text(lang, "offline_ask")
-        return PlanOut(reply=q, ask=None, confirm=False, lang=lang)
+        hi = "أهلا. شو نعمل؟" if lang == "ar" else "Hi. What should we do?"
+        return PlanOut(reply=hi, ask=None, confirm=False, lang=lang)
     if not strategy_flow:
         q = hint_text(lang, tab) if tab else ask_text(lang, "offline_ask")
         return PlanOut(reply=q, ask=None, confirm=False, lang=lang)
@@ -922,6 +1131,16 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     lookup = intent in ("count_unsold", "count_sold", "search_unsold", "search_sold", "estimate")
     if entities.get("set_lang") in ("en", "ar"):
         actions.append({"name": "set_language", "lang": entities["set_lang"]})
+    if intent == "export":
+        actions.append({"name": "strategy.export_list"})
+        return actions
+    if intent == "wizard_step" or entities.get("wizard_step"):
+        n = entities.get("wizard_step")
+        if n in (1, 2, 3, 4):
+            if str(ui_state.get("tab") or "") != "pattern":
+                actions.append({"name": "navigate", "tab": "pattern"})
+            actions.append({"name": "strategy.go_step", "n": int(n)})
+            return actions
     kind = entities.get("kind")
     q = entities.get("q")
     tab = entities.get("tab")
@@ -983,6 +1202,9 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
             prefs = ui_state.get("prefs") if isinstance(ui_state.get("prefs"), dict) else {}
             actions.append({"name": "data.prefs_echo", "prefs": dict(prefs)})
             return actions
+        if intent == "ask_meta":
+            actions.append({"name": "data.meta"})
+            return actions
         if intent == "ask_biggest_auction":
             a = {"name": "data.auction_catalog", "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all"}
             if entities.get("year"):
@@ -1015,6 +1237,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
                     "reset": True,
                 }
             )
+            actions.insert(0, {"name": "navigate", "tab": "market"})
             return actions
         a: dict[str, Any] = {"name": "market.filter"}
         if kind in ("private", "classic", "motorcycle", "all"):
@@ -1026,6 +1249,9 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if entities.get("month"):
             shown_m = ui_state.get("market") if isinstance(ui_state.get("market"), dict) else {}
             year_ok = entities.get("year") or (shown_m.get("year") not in (None, "", "all"))
+            if not year_ok:
+                a["year"] = str(entities.get("year") or date.today().year)
+                year_ok = True
             if year_ok:
                 a["month"] = int(entities["month"])
         if entities.get("group_by"):
@@ -1040,12 +1266,8 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
             a["pattern"] = pattern
         if len(a) > 1:
             actions.append(a)
-            return actions
-        # Named Market, or we are elsewhere: open the tab. Already there with
-        # nothing extracted: leave it for the model instead of a no-op navigate.
-        here = str(ui_state.get("tab") or "")
-        if entities.get("tab") == "market" or here != "market":
-            actions.append({"name": "navigate", "tab": "market"})
+        # Always click the tab they named. A no-op click is better than leaving them stuck.
+        actions.insert(0, {"name": "navigate", "tab": "market"})
         return actions
 
     if intent == "count_unsold":
@@ -1344,8 +1566,13 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if entities.get("yes") and not _awaiting_yes(ui_state, strategy, last_assistant, lang):
         entities["yes"] = False
 
-    # "No" to "any patterns you want to favour?" means no preference, not a loop.
-    if not entities.get("patterns") and (entities.get("no") or entities.get("proceed")):
+    # Pattern question: a shrug, "no", or any answer that doesn't name a pattern is skip.
+    if _should_skip_prefer(entities, user_text, last_assistant):
+        entities["patterns"] = ["any"]
+        entities["proceed"] = True
+        if entities.get("yes"):
+            entities["yes"] = False
+    elif not entities.get("patterns") and (entities.get("no") or entities.get("proceed")):
         if _asked_prefer(last_assistant) or (entities.get("no") and missing[:1] == ["prefer"]):
             entities["patterns"] = ["any"]
             entities["proceed"] = True
@@ -1441,7 +1668,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             lang=lang,
         )
 
-    rule_actions = _entities_to_actions(entities, ui_state)
+    rule_actions = _force_named_tab(_entities_to_actions(entities, ui_state), entities, user_text)
     if entities.get("compare_ask"):
         key, vars_ = entities["compare_ask"]
         q = _ask_fmt(lang, key, vars_)
@@ -1591,13 +1818,15 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     pending_confirm = False
     for a in client_actions:
         if a.get("name") in CONFIRM_NAMES:
-            if user_confirmed:
+            if user_confirmed or (a.get("name") == "strategy.export_list" and _says_export(user_text)) or (
+                a.get("name") == "strategy.build_list" and _says_build(user_text)
+            ):
                 stripped.append(a)
             else:
                 pending_confirm = True
         else:
             stripped.append(a)
-    client_actions = stripped
+    client_actions = _force_named_tab(stripped, entities, user_text)
 
     sim = simulate(ui_state, client_actions)
     missing_after = missing_fields(sim.get("strategy") if isinstance(sim.get("strategy"), dict) else {})
@@ -1634,7 +1863,10 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             key = "change_lots"
         ask = ask_text(lang, key)
         if not reply:
-            reply = ask
+            if entities.get("patterns") == ["any"]:
+                reply = _connect_skip_prefer(lang, ask)
+            else:
+                reply = ask
 
     # Never parrot the last question. If we filled something, ask the next field.
     last = (last_assistant or "").strip()
@@ -1642,7 +1874,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         if missing_after:
             nxt = ask_text(lang, missing_after[0])
             if nxt != last:
-                reply = nxt
+                reply = _connect_skip_prefer(lang, nxt) if entities.get("patterns") == ["any"] else nxt
                 ask = nxt
             elif client_actions:
                 reply = ack_text(lang, "strategy")
@@ -1686,6 +1918,14 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         reply = ack_text(lang, "confirm_again")
         ask = None
 
+    dest_nav = next((a.get("tab") for a in client_actions if a.get("name") == "navigate"), None)
+    if dest_nav and dest_nav != "pattern":
+        confirm = False
+        dead = {ack_text(lang, "done"), ack_text(lang, "strategy"), "ماشي.", "ماشي", "تم.", "تم"}
+        if not reply or str(reply).strip() in dead or reply in wizard_questions:
+            reply = _nav_reply(lang, dest_nav)
+        ask = None
+
     plan = PlanOut(
         reply=reply or (ask or ""),
         actions=typed,
@@ -1719,16 +1959,20 @@ def _finalize(
         plan.reply = ask_text(lang, key)
         plan.ask = plan.ask or plan.reply
     raw_reply = str(plan.reply or "").strip()
-    plan.reply = _human(plan.reply)
+    plan.reply = _gloss_reply(lang, _human(plan.reply))
     if not plan.reply and raw_reply:
-        plan.reply = raw_reply
+        plan.reply = _gloss_reply(lang, raw_reply)
     if plan.ask:
-        plan.ask = _human(plan.ask)
+        plan.ask = _gloss_reply(lang, _human(plan.ask))
     if entities.get("smalltalk"):
         plan.ask = None
         plan.confirm = False
         if plan.reply in wizard_asks(lang):
             plan.reply = raw_reply if raw_reply not in wizard_asks(lang) else ""
+    dest = next((getattr(a, "tab", None) for a in plan.actions if a.name == "navigate"), None)
+    dead = {ack_text(lang, "done"), ack_text(lang, "strategy"), "ماشي.", "ماشي", "تم.", "تم", "Done.", "Got it."}
+    if dest and dest != "pattern" and (not plan.reply or plan.reply.strip() in dead):
+        plan.reply = _nav_reply(lang, dest)
     if not plan.reply:
         if entities.get("smalltalk"):
             plan.reply = raw_reply
@@ -1763,12 +2007,6 @@ _OPENERS = (
     "great",
     "no problem",
     "understood",
-    "alright",
-    "بالطبع",
-    "بالتأكيد",
-    "حتما",
-    "حسنا",
-    "تمام",
 )
 
 

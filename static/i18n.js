@@ -627,7 +627,7 @@ const I18n = (() => {
     ai_did_prefs_clear: "Preferences cleared",
     ai_side_auction: "auction {n} ({year})",
     ai_vs: "vs",
-    ai_compare_now: "{a}: {na} sales, typical {ma}. {b}: {nb} sales, typical {mb}.",
+    ai_compare_now: "{a}: {na}, typical {ma}. {b}: {nb}, typical {mb}.",
     ai_estimate_now: "{plate}: about {mid} today.",
     ai_estimate_asof: "{plate}: about {mid} today, around {asof} by {when}.",
     ai_tip_compare_1: "Compare 2025 vs 2024",
@@ -838,7 +838,7 @@ const I18n = (() => {
     pat_round_lead: "أصفار في الآخر",
     pat_seq_lead: "صاعد أو هابط",
     pat_pair_lead: "1122 أو 1212 أو 1221",
-    pat_any_lead: "بلا ميل إضافي",
+    pat_any_lead: "بدون تفضيل إضافي",
     pat_aabb: "أزواج مثل 1122",
     pat_abab: "تبادل مثل 1212",
     pat_abba: "مرآة مثل 1221",
@@ -893,15 +893,15 @@ const I18n = (() => {
     forecast_pool_sig: "لوحات {kind} ذات {digits} بقالب {signature}",
     forecast_pool_length: "لوحات {kind} ذات {digits} بلا نمط خاص",
     forecast_note_up:
-      "{pool} بيعت أعلى بنسبة {pct}% في آخر {months} شهراً ({n_recent} عملية بيع، الوسط {recent}) مقارنة بالفترة نفسها قبلها ({n_prior} عملية بيع، الوسط {prior}).",
+      "{pool} بيعت أعلى بنسبة {pct}% في آخر {months} شهراً ({n_recent} عملية بيع، وسط المبيعات {recent}) مقارنة بالفترة نفسها قبلها ({n_prior} عملية بيع، وسط المبيعات {prior}).",
     forecast_note_down:
-      "{pool} بيعت أقل بنسبة {pct}% في آخر {months} شهراً ({n_recent} عملية بيع، الوسط {recent}) مقارنة بالفترة نفسها قبلها ({n_prior} عملية بيع، الوسط {prior}).",
+      "{pool} بيعت أقل بنسبة {pct}% في آخر {months} شهراً ({n_recent} عملية بيع، وسط المبيعات {recent}) مقارنة بالفترة نفسها قبلها ({n_prior} عملية بيع، وسط المبيعات {prior}).",
     forecast_note_up_cat:
       "في هذه الفئة، اللوحات المشابهة من نوع {kind} بهذا الطول بيعت أعلى بنسبة {pct}% في آخر {months} شهراً مقارنة بالفترة نفسها قبلها.",
     forecast_note_down_cat:
       "في هذه الفئة، اللوحات المشابهة من نوع {kind} بهذا الطول بيعت أقل بنسبة {pct}% في آخر {months} شهراً مقارنة بالفترة نفسها قبلها.",
     forecast_note_steady:
-      "{pool} بيعت بمستوى مقارب في آخر {months} شهراً ({n_recent} عملية بيع، الوسط {recent}) مقارنة بالفترة نفسها قبلها ({n_prior} عملية بيع، الوسط {prior}).",
+      "{pool} بيعت بمستوى مقارب في آخر {months} شهراً ({n_recent} عملية بيع، وسط المبيعات {recent}) مقارنة بالفترة نفسها قبلها ({n_prior} عملية بيع، وسط المبيعات {prior}).",
     forecast_note_unclear:
       "المبيعات غير كافية لقراءة اتجاه {pool} ({n_recent} مقابل {n_prior} في آخر {months} شهراً وفي الفترة نفسها قبلها).",
     forecast_note_general:
@@ -957,21 +957,21 @@ const I18n = (() => {
     unsold_in_file: "{n} لوحة {kind} ما زالت غير مباعة",
     unsold_none: "لا لوحات {kind} غير مباعة لهذه التصفية",
     extra_cat: "الفئة {n}",
-    book_cite: "{n} بيعاً في Premium numbers sold at auction.xlsx، من {min} إلى {max}.",
+    book_cite: "{n} عملية بيع في Premium numbers sold at auction.xlsx، من {min} إلى {max}.",
     footer_count: "{unsold} غير مباعة · {sold} مباعة",
-    holdout: "في مبيعات ٢٠٢٦ التي أُخرجت من التدريب، الخطأ الوسط كان {err}.",
+    holdout: "في مبيعات ٢٠٢٦ التي أُخرجت من التدريب، متوسط الخطأ كان {err}.",
     based_on: "مبني على: سجل المبيعات ({sold} عملية بيع، {years}) + مخزون اللوحات المميزة ({unsold} لوحة).",
     buy_date: "تاريخ الشراء",
     err_date_range: "اختر تاريخاً خلال السنتين القادمتين.",
     asof_title: "حوالي {when}",
     asof_basis_trend: "مُرحَّل حسب اتجاه {pct} سنوياً للوحات المشابهة ({n} عملية بيع حديثة). رقم اليوم يبقى في الأعلى.",
     asof_basis_flat: "ثابت: لا توجد مبيعات حديثة كافية للوحات مشابهة لقراءة الاتجاه.",
-    asof_season: "{month} للوحات {kind} من {digits}: السعر المعتاد {med} عبر {n} عملية بيع.",
+    asof_season: "{month} للوحات {kind} من {digits}: وسط المبيعات {med} عبر {n} عملية بيع.",
     asof_season_thin: "مبيعات قليلة في {month} لهذا الطول، فلا قراءة موسمية.",
     sig_sold: "سجل المبيعات",
     sig_stock: "المخزون غير المباع",
     sig_calendar: "التقويم",
-    sig_sold_main: "{n} عملية بيع مشابهة، المعتاد {med}",
+    sig_sold_main: "{n} عملية بيع مشابهة، وسط المبيعات {med}",
     sig_sold_none: "لا توجد مقارنات قريبة",
     sig_sold_own: "{n} عملية بيع سابقة لهذه اللوحة · الاتجاه {trend}",
     sig_sold_trend: "اتجاه هذا الطول: {trend}",
@@ -1009,7 +1009,7 @@ const I18n = (() => {
     n_auctions_pl: "{n} مزادات",
     n_sales: "{n} عملية بيع",
     aed_total: "{money} مجموعاً",
-    typical_money: "الوسط {money}",
+    typical_money: "وسط المبيعات {money}",
     no_number: "بلا رقم",
     live_elec_split: "{live} حضوري / {elec} إلكتروني",
     loading_high: "جاري تحميل أعلى المبيعات…",
@@ -1049,7 +1049,7 @@ const I18n = (() => {
     sale_n: "{n} عملية بيع",
     sold_n: "{n} مباعة",
     unsold_n: "{n} غير مباعة",
-    typical_short: "الوسط {money}",
+    typical_short: "وسط المبيعات {money}",
     chart_typical: "↑ وسط المبيعات",
     chart_volume: "الحجم ←",
     starts_with: "يبدأ بـ {r} · {c} خانات",
@@ -1074,7 +1074,7 @@ const I18n = (() => {
     head_not_premium: "هذا ليس رقم مزاد مميّز. يُسعَّر مثل لوحة خماسية عامة حضورية، عادةً بضعة آلاف دراهم.",
     caveat_mix: "الملف يجمع البيع الحضوري (في القاعة) والبيع الإلكتروني.",
     caveat_rare: "المبيعات المشابهة لهذا النوع قليلة. خذ المدى، لا السعر الوسط.",
-    caveat_ordinary: "اللوحات العادية ليست في الملف المميّز. المدى قاعدة بالآلاف، لا بيعاً لهذا الرقم.",
+    caveat_ordinary: "اللوحات العادية ليست في الملف المميّز. المدى قاعدة بالآلاف، لا عملية بيع لهذا الرقم.",
     reason_d1: "رقم أحادي",
     reason_d2: "رقم ثنائي",
     reason_d3: "رقم ثلاثي",
@@ -1084,7 +1084,7 @@ const I18n = (() => {
     reason_mc: "دراجة نارية",
     reason_own: "بيع هذه اللوحة نفسها هو الدليل الأساس",
     reason_not_stock: "ليست في قائمة المخزون المميّز",
-    reason_general: "لوحة مزاد عام، ليست بيعاً مميّزاً",
+    reason_general: "لوحة مزاد عام، ليست عملية بيع مميّزة",
     reason_repdigit: "كل الأرقام واحدة",
     reason_same_several: "الرقم نفسه يتكرر عدة مرات",
     reason_round: "رقم مستدير (أصفار كثيرة في الآخر)",
@@ -1169,7 +1169,7 @@ const I18n = (() => {
     strategy_target_placeholder: "المبلغ",
     strategy_lots: "حجم القائمة",
     strategy_lots_title: "كم لوحة في القائمة",
-    strategy_lots_lead: "يملأ النظام ورقة المزاد بهذا العدد. ثمان لوحات قائمة قصيرة؛ ثمانون قائمة كاملة.",
+    strategy_lots_lead: "عدد اللوحات في القائمة. من ٨ إلى ٨٠.",
     strategy_lots_range: "من ٨ إلى ٨٠ لوحة",
     strategy_lots_less: "لوحات أقل",
     strategy_lots_more: "لوحات أكثر",
@@ -1257,7 +1257,7 @@ const I18n = (() => {
     pattern_step1_lead:
       "اختياري. يُقرأ من الجهتين، كل الأرقام واحدة، رقم مستدير، تسلسل، أزواج رباعية، يشبه سنة، تكرار متتالٍ، أو أي مميّز. التالي للتخطي.",
     pattern_step3: "النوع والعدد",
-    pattern_step3_lead: "من يدخل البيع، وكم لوحة.",
+    pattern_step3_lead: "ما النوع وكم اللوحة.",
     pattern_nudge: "اختياري. اختر نمطاً، أو التالي للتخطي.",
     pattern_nudge_sale: "حدد المبلغ، ثم اليوم.",
     pattern_need: "اختر نمط الرقم أولاً.",
@@ -1336,7 +1336,7 @@ const I18n = (() => {
     ai_we_online: "نحن متصلون",
     ai_we_offline: "غير متصل",
     ai_think_live: "Plate AI يفكّر",
-    ai_ack_done: "تم.",
+    ai_ack_done: "ماشي.",
     ai_hello: "مرحبًا، أنا Plate AI.",
     ai_greeting: "قل لي ما تريد، وأنا أعبّئ النماذج وأتنقل في الموقع بدلًا عنك.",
     ai_here_market: "أنت في السوق. اطلب سنة أو شهرًا أو نوعًا أو تجميعًا مختلفًا.",
@@ -1362,7 +1362,7 @@ const I18n = (() => {
     ai_did_prefs_clear: "مُسحت التفضيلات",
     ai_side_auction: "مزاد {n} ({year})",
     ai_vs: "مقابل",
-    ai_compare_now: "{a}: {na} عملية بيع، المعتاد {ma}. {b}: {nb} عملية بيع، المعتاد {mb}.",
+    ai_compare_now: "{a}: {na}، وسط المبيعات {ma}. {b}: {nb}، وسط المبيعات {mb}.",
     ai_estimate_now: "{plate}: حوالي {mid} اليوم.",
     ai_estimate_asof: "{plate}: حوالي {mid} اليوم، وحوالي {asof} بحلول {when}.",
     ai_tip_compare_1: "قارن 2025 مقابل 2024",
@@ -1384,7 +1384,7 @@ const I18n = (() => {
     ai_think_3: "أراجع المتاح",
     ai_think_4: "أجهّز الأمر",
     ai_executing: "جارٍ العمل في التطبيق…",
-    ai_done: "تم",
+    ai_done: "ماشي",
     ai_online: "متصل",
     ai_offline_chip: "غير متصل",
     ai_failed: "تعذّر إكمال ذلك.",
@@ -1612,11 +1612,45 @@ const I18n = (() => {
     return id || "";
   }
 
+  const CAT_EN = {
+    "First Category": 1,
+    "Category II": 2,
+    "Category V": 5,
+    "Category VI": 6,
+    "Class Ten": 10,
+    "Category XI": 11,
+    "Twelfth Category": 12,
+    "Class XIII": 13,
+    "Fourteenth Category": 14,
+    "Fifteenth Category": 15,
+    "Category Sixteen": 16,
+    "Seventeenth Category": 17,
+    "Eighteenth Category": 18,
+    "Nineteenth Category": 19,
+    "Category 20": 20,
+    "Category Twenty-first": 21,
+    "Category Twenty-Two": 22,
+    "Category Twenty-Three": 23,
+    "Class 50": 50,
+    Red: 0,
+  };
+
+  function enCategory(str) {
+    const raw = String(str || "").trim();
+    if (!raw) return null;
+    if (CAT_EN[raw] != null) return CAT_EN[raw];
+    const n = raw.match(/^Category\s+(\d+)$/i);
+    return n ? Number(n[1]) : null;
+  }
+
   function categoryTitle(id, fallback) {
     const n = Number(id);
     if (n === 0) return t("kind_classic");
     if (n === 50 && fallback && /jubilee/i.test(String(fallback))) return t("golden");
     if (Number.isFinite(n) && n > 0) return t("category_n", { n });
+    const fromName = enCategory(fallback);
+    if (fromName === 0) return t("kind_classic");
+    if (fromName != null) return t("category_n", { n: fromName });
     if (fallback) return tx(fallback);
     return "";
   }
@@ -1683,6 +1717,9 @@ const I18n = (() => {
 
     if (str === "Classic") return t("kind_classic");
     if (str === "Motorcycle" || str === "Motorcycles") return t("kind_motorcycle");
+    const namedCat = enCategory(str);
+    if (namedCat === 0) return t("kind_classic");
+    if (namedCat != null) return t("category_n", { n: namedCat });
 
     let m = str.match(/^Cat(?:egory)? (\d+)$/);
     if (m) return t("category_n", { n: m[1] });
@@ -1821,6 +1858,18 @@ const I18n = (() => {
         const out = parts.map((p) => tx(p.trim())).filter(Boolean);
         if (out.some((p, i) => p !== parts[i].trim())) return out.join(" ");
       }
+    }
+    if (isAr()) {
+      return str
+        .replace(/\bAED\b/g, t("aed"))
+        .replace(/استراتيجية المزاد/g, t("tab_strategy"))
+        .replace(/البيوع السابقة/g, t("tab_sales"))
+        .replace(/البيوع/g, "المبيعات")
+        .replace(/البيع الوسط/g, t("kpi_typical"))
+        .replace(/البيع المعتاد/g, t("kpi_typical"))
+        .replace(/السعر المعتاد/g, t("kpi_typical"))
+        .replace(/بيوعاً/g, "عملية بيع")
+        .replace(/بيعاً/g, "عملية بيع");
     }
     return str;
   }

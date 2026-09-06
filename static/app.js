@@ -666,8 +666,11 @@ function renderResult(data) {
 function catCell(c) {
   const title = I18n.categoryTitle(c.category_id, c.category_title);
   const raw = c.color_in_file || "";
-  if (raw && raw !== c.category_title && raw !== title) return `${title}<span class="raw-color">${raw}</span>`;
-  return title;
+  if (!raw || raw === c.category_title || raw === title) return title;
+  const localized = I18n.locLabel(raw);
+  if (!localized || localized === title) return title;
+  if (I18n.isAr() && /[A-Za-z]/.test(localized)) return title;
+  return `${title}<span class="raw-color">${localized}</span>`;
 }
 
 function renderBookHeader(meta) {

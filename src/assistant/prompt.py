@@ -12,6 +12,7 @@ ASK = {
         "kind": "Which kind are we selling: private, classic, motorcycle, or all of them?",
         "n_lots": "How many plates do you want to sell?",
         "prefer": "Any patterns you want me to favour, or skip?",
+        "prefer_skip": "All good, any distinctive is fine.",
         "auction_date": "What date are we aiming for?",
         "target_aed": "And what's the sales target in dirhams?",
         "kind_mix": "How should that split between private, classic, and motorcycle?",
@@ -42,11 +43,12 @@ ASK = {
         "prefs_empty": "No saved preferences yet. Tell me what you usually want and I'll remember it.",
     },
     "ar": {
-        "kind": "أي نوع نبيع: خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
-        "n_lots": "كم لوحة تريد أن تبيع؟",
-        "prefer": "هل هناك أنماط تفضّلها، أم نتخطى؟",
-        "auction_date": "ما التاريخ الذي نستهدفه؟",
-        "target_aed": "وكم المبيعات المستهدفة بالدراهم؟",
+        "kind": "أي نوع نبيع: خصوصي، كلاسيك، دراجة نارية، ولا الكل؟",
+        "n_lots": "كم لوحة تبي تبيع؟",
+        "prefer": "تبغى أنماط معينة، ولا نتخطاها؟",
+        "prefer_skip": "ماشي، نمشي على أي نمط.",
+        "auction_date": "أي تاريخ نبيه للمزاد؟",
+        "target_aed": "وكم نبي المبيعات المستهدفة بالدراهم؟",
         "kind_mix": "كيف يتوزع الخصوصي والكلاسيك والدراجة؟",
         "mix_private": "كم منها خصوصي؟",
         "mix_classic": "وكم كلاسيك؟",
@@ -94,12 +96,12 @@ ACK = {
     },
     "ar": {
         "navigate": "تفضل.",
-        "strategy": "تم.",
-        "build": "تم تكوين القائمة.",
-        "export": "تم حفظ الملف.",
+        "strategy": "ماشي.",
+        "build": "القائمة جاهزة.",
+        "export": "حفظت الملف.",
         "estimate": "هذا هو التقدير.",
-        "language": "تم التغيير.",
-        "done": "تم.",
+        "language": "حوّلت اللغة.",
+        "done": "ماشي.",
         "confirm_again": "هذه هي القائمة مجدداً.",
         "compare": "هذه هي المقارنة.",
         "prefs_save": "حفظتها. سأعتمدها كإعدادك الافتراضي من الآن.",
@@ -160,7 +162,8 @@ def screen_playbook(tab: str | None) -> str:
     extra = packs.get(tab or "")
     if not extra:
         extra = (
-            "If they named a screen, navigate there. Do not start Auction strategy unless they asked to sell or open that tab."
+            "- If they named a screen, navigate there. "
+            "Phrases like \"I want to sell\", \"ابي ابيع\", \"خطوات المزاد\", or \"Auction strategy\" open Auction strategy."
         )
     prefs = (
         "Saved preferences (ui_state.prefs) hold the user's usual kind, digits, patterns, category, budget, and buy date. "
@@ -204,6 +207,21 @@ def system_prompt(
 ) -> str:
     next_ask = ask_text(lang, missing[0]) if missing else ""
     lang_name = "Arabic" if lang == "ar" else "English"
+    if lang == "ar":
+        glossary = (
+            "- Site wording in Arabic (use these even if the user said an older word): "
+            "خطوات المزاد (never استراتيجية المزاد or Auction strategy); "
+            "المبيعات السابقة; غير المباعة; مبيعات (never بيوع); "
+            "وسط المبيعات for the typical/median sale (never المعتاد, البيع الوسط, البيع المعتاد); "
+            "المتوسط for the mean; درهم after the number (never AED). "
+            "Counts: عملية بيع واحدة / عمليتا بيع / عمليات بيع (3–10) / عملية بيع (11+)."
+        )
+    else:
+        glossary = (
+            "- Site wording in English: Auction strategy; Past sales; Unsold; "
+            "typical for the median sale (same word as the charts); average for the mean; "
+            "AED before the number."
+        )
     if filling_strategy:
         strategy_block = (
             "- Fill Auction strategy in this order only: kind → if all kinds, how many private then classic then motorcycle (total is the sum; never ask a separate list size) → otherwise how many plates → patterns (optional; skip is fine) → date → target → confirm → build.\n"
@@ -239,9 +257,11 @@ Voice:
 - Always put a real sentence in `reply`. Empty reply is not allowed.
 - One or two short sentences. Never both a summary and a restatement.
 - Ask one question at a time and never repeat a question already answered.
+- Arabic: warm Gulf-leaning MSA is fine (ماشي, تبي, يلا). Never a lone تم. After they skip patterns, ask the date in the same breath.
 - Banned on task turns: "Certainly", "Sure thing", "I'd be happy to", "As an AI", "Let me know if you need anything else",
   bullet lists, emoji, headings, and recapping what the user just said.
 - A brief thanks or hello may sound human. Do not hype a filter change.
+{glossary}
 
 Rules:
 - Output only the JSON object matching the schema. No markdown.

@@ -158,7 +158,7 @@ def compare_summary(
         c = compare(dict(a or {}), dict(b or {}), plate_type or "all", digits, pattern)
     except CompareError as exc:
         raise ValueError(str(exc)) from exc
-    keep = ("label", "n_sales", "total", "median", "mean", "n_auctions", "date_first", "date_last")
+    keep = ("label", "side", "n_sales", "total", "median", "mean", "n_auctions", "date_first", "date_last")
     return {
         "a": {k: c["a"].get(k) for k in keep},
         "b": {k: c["b"].get(k) for k in keep},

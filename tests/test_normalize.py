@@ -14,10 +14,13 @@ from src.assistant.normalize import (
     parse_section,
     parse_year,
     wants_start_strategy,
+    parse_tab,
     parse_patterns,
     is_keep,
     is_no,
+    is_shrug,
     is_smalltalk,
+    looks_like_question,
     wants_contains,
     wants_reset,
 )
@@ -52,6 +55,26 @@ def test_kind_synonyms():
     assert parse_kind("id like to place an auction") is None
     assert wants_start_strategy("id like to place an auction")
     assert wants_start_strategy("I want to place an auction")
+    assert wants_start_strategy("خطوات المزاد")
+    assert wants_start_strategy("استراتيجية المزاد")
+    assert parse_tab("خطوات المزاد") == "pattern"
+    assert parse_tab("الخطوات") == "pattern"
+    assert parse_tab("خطوات") == "pattern"
+    assert parse_tab("اعرض خطوات المزاد") == "pattern"
+    assert parse_tab("Auction strategy") == "pattern"
+    assert parse_tab("show me Auction strategy") == "pattern"
+    assert parse_tab("غير المباعة") == "available"
+    assert parse_tab("للسوق") == "market"
+    assert parse_tab("show me the value tab") == "value"
+    assert wants_start_strategy("I want to sell")
+    assert wants_start_strategy("ابي ابيع")
+    assert wants_start_strategy("أرغب في بيع لوحات في المزاد")
+    assert wants_start_strategy("أود بيع")
+    assert wants_start_strategy("المزاد")
+    assert wants_start_strategy("افتح المزاد")
+    assert not wants_start_strategy("المزاد الحي")
+    assert parse_patterns("فبراير") is None
+    assert parse_patterns("Looks like a year.") == ["year"]
     assert not wants_start_strategy("Show me auction 12")
 
 
@@ -63,6 +86,17 @@ def test_patterns():
     assert parse_patterns("متناظر") == ["palindrome"]
     assert parse_patterns("no") is None
     assert parse_patterns("no patterns") == ["any"]
+    assert parse_patterns("ليس مهما") == ["any"]
+    assert parse_patterns("ليس مهم") == ["any"]
+    assert parse_patterns("مش مهم") == ["any"]
+    assert parse_patterns("it's not important") == ["any"]
+    assert parse_patterns("not important") == ["any"]
+    assert parse_patterns("عادي") == ["any"]
+    assert parse_patterns("ما المهمة") is None
+    assert is_shrug("ليس مهما")
+    assert is_shrug("عادي")
+    assert looks_like_question("اشرح الأنماط؟")
+    assert not looks_like_question("ليس مهما")
     assert is_no("no")
     assert is_no("لا")
     assert not is_no("now")

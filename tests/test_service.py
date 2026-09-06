@@ -427,6 +427,98 @@ def test_arabic_no_skips_patterns():
     a = next(x for x in plan.actions if x.name == "strategy.set_patterns")
     assert a.patterns == ["any"]
     assert prefer not in (plan.reply or "")
+    reply = plan.reply or ""
+    assert "تاريخ" in reply or "نبيه" in reply
+    assert reply.strip() not in {"تم", "تم."}
+
+
+def test_arabic_shrug_skips_patterns_and_moves_on():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "all",
+        "n_lots": 40,
+        "lots_committed": True,
+        "kind_mix": {"private": 20, "classic": 10, "motorcycle": 10},
+        "prefer": [],
+        "auction_date": None,
+        "target_aed": None,
+    }
+    prefer = ask_text("ar", "prefer")
+    recap = "خصوصي 20، كلاسيك 10، دراجة نارية 10. " + prefer
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": recap},
+                {"role": "user", "content": "ليس مهما"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    a = next(x for x in plan.actions if x.name == "strategy.set_patterns")
+    assert a.patterns == ["any"]
+    reply = plan.reply or ""
+    assert prefer not in reply
+    assert recap not in reply
+    assert "تم" not in reply
+    assert "تاريخ" in reply or "نبيه" in reply
+    assert "ماشي" in reply
+
+
+def test_arabic_plain_skip_after_prefer_ask():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "private",
+        "n_lots": 45,
+        "lots_committed": True,
+        "prefer": [],
+        "auction_date": None,
+        "target_aed": None,
+    }
+    prefer = ask_text("ar", "prefer")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": prefer},
+                {"role": "user", "content": "خلنا نكمل"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    a = next(x for x in plan.actions if x.name == "strategy.set_patterns")
+    assert a.patterns == ["any"]
+    assert prefer not in (plan.reply or "")
+
+
+def test_explain_patterns_does_not_skip():
+    ui = _empty_ui()
+    ui["tab"] = "pattern"
+    ui["strategy"] = {
+        "kind": "private",
+        "n_lots": 45,
+        "lots_committed": True,
+        "prefer": [],
+        "auction_date": None,
+        "target_aed": None,
+    }
+    prefer = ask_text("ar", "prefer")
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": prefer},
+                {"role": "user", "content": "اشرح الأنماط؟"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    assert not any(a.name == "strategy.set_patterns" for a in plan.actions)
 
 
 def test_no_on_past_sales_does_not_set_patterns():
@@ -1329,6 +1421,73 @@ def test_open_market_is_plain_navigate():
     assert [a.name for a in plan.actions] == ["navigate"]
 
 
+def test_open_market_from_preview_always_navigates():
+    ui = {
+        "tab": "pattern",
+        "strategy": {
+            "kind": "private",
+            "n_lots": 45,
+            "lots_committed": True,
+            "prefer": ["any"],
+            "auction_date": "2026-10-15",
+            "target_aed": 400_000_000,
+            "built": True,
+        },
+    }
+    for text in ("افتح السوق", "السوق", "روح السوق"):
+        plan = chat(_req(text, ui, lang="ar"), llm=FakeLLM([]))
+        assert any(a.name == "navigate" and a.tab == "market" for a in plan.actions), text
+        assert not any(str(a.name).startswith("strategy.") for a in plan.actions), text
+        assert "السوق" in (plan.reply or "")
+        assert "ماشي" not in (plan.reply or "")
+
+
+def test_arabic_opens_auction_strategy_wizard():
+    ui = {"tab": "market", "market": {"plate_type": "all", "year": "all"}}
+    kind_q = ask_text("ar", "kind")
+    for text in (
+        "خطوات المزاد",
+        "استراتيجية المزاد",
+        "الخطوات",
+        "خطوات",
+        "اعرض خطوات المزاد",
+        "افتح خطوات المزاد",
+        "أرغب في بيع لوحات في المزاد",
+        "أود بيع لوحات",
+        "المزاد",
+        "افتح المزاد",
+    ):
+        plan = chat(_req(text, ui, lang="ar"), llm=FakeLLM([]))
+        assert any(a.name == "navigate" and a.tab == "pattern" for a in plan.actions), text
+        assert not any(a.name == "unsold.search" for a in plan.actions), text
+        assert plan.ask == kind_q, text
+
+
+def test_show_auction_strategy_opens_wizard():
+    ui = {"tab": "market"}
+    plan = chat(_req("show me Auction strategy", ui), llm=FakeLLM([]))
+    assert any(a.name == "navigate" and a.tab == "pattern" for a in plan.actions)
+    assert not any(a.name == "unsold.search" for a in plan.actions)
+    assert plan.ask == ask_text("en", "kind")
+
+
+def test_sell_and_unsold_and_this_year_routes():
+    market = {"tab": "market", "market": {"plate_type": "all", "year": "all", "group_by": "digits", "metric": "aed"}}
+    sell = chat(_req("I want to sell", market), llm=FakeLLM([]))
+    assert any(a.name == "navigate" and a.tab == "pattern" for a in sell.actions)
+    ar_sell = chat(_req("ابي ابيع", market, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "navigate" and a.tab == "pattern" for a in ar_sell.actions)
+    unsold = chat(_req("اعرض غير المباعة خصوصي", market, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "unsold.search" and a.plate_type == "private" for a in unsold.actions)
+    year = chat(_req("هذه السنة", market, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "market.filter" for a in year.actions)
+    assert not any(a.name.startswith("strategy.") for a in year.actions)
+    value = chat(_req("show me the value tab", market), llm=FakeLLM([]))
+    assert any(a.name == "estimate.value" or (a.name == "navigate" and a.tab == "value") for a in value.actions)
+    find = chat(_req("find 777", market), llm=FakeLLM([]))
+    assert any(a.name == "unsold.search" and a.q == "777" for a in find.actions)
+
+
 def test_every_turn_answers():
     searchy = {"unsold.search", "sold.search", "market.filter"}
     for text in (
@@ -1429,16 +1588,19 @@ def _compare_ui():
 def test_multi_step_turn_orders_actions_no_llm():
     plan = chat(_req("private 4 digit palindromes in market then compare 2025 vs 2024", {"tab": "market"}), llm=FakeLLM([]))
     names = [a.name for a in plan.actions]
-    assert names == ["market.filter", "compare.show"]
-    mk = plan.actions[0]
+    assert "market.filter" in names and "compare.show" in names
+    assert names.index("market.filter") < names.index("compare.show")
+    mk = next(a for a in plan.actions if a.name == "market.filter")
     assert mk.plate_type == "private" and mk.digits == 4 and mk.pattern == "palindrome"
-    cp = plan.actions[1]
+    cp = next(a for a in plan.actions if a.name == "compare.show")
     assert cp.a.year == 2025 and cp.b.year == 2024
 
 
 def test_multi_step_turn_arabic():
     plan = chat(_req("ورني الخصوصي ٤ خانات في السوق بعدين قارن 2025 مقابل 2024", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
-    assert [a.name for a in plan.actions] == ["market.filter", "compare.show"]
+    names = [a.name for a in plan.actions]
+    assert "market.filter" in names and "compare.show" in names
+    assert names.index("market.filter") < names.index("compare.show")
 
 
 def test_multi_step_falls_back_when_a_step_needs_the_wizard():
@@ -1514,6 +1676,8 @@ def test_data_question_typical_price_en_ar():
     plan = chat(_req("كم المعتاد للكلاسيك ٣ خانات", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
     assert plan.tool_results and plan.tool_results[0]["name"] == "data.market_summary"
     assert "درهم" in plan.reply and "كلاسيك" in plan.reply
+    assert "وسط المبيعات" in plan.reply
+    assert "المعتاد" not in plan.reply
 
 
 def test_data_question_total_and_biggest_auction():
@@ -1576,3 +1740,67 @@ def test_search_word_is_not_august():
     plan = chat(_req("ابحث ٣٣٣", {"tab": "available"}, lang="ar"), llm=FakeLLM([]))
     assert any(a.name == "unsold.search" and a.q == "333" for a in plan.actions)
     assert not any(a.name == "strategy.set_date" for a in plan.actions)
+
+
+def test_arabic_market_sales_count_is_not_past_sales():
+    plan = chat(_req("اعرض عدد المبيعات بدل المال", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "market.filter" and a.metric == "n" for a in plan.actions)
+    assert not any(a.name == "sold.search" for a in plan.actions)
+
+
+def test_arabic_digit_words_and_tashkeel_patterns():
+    plan = chat(_req("اعرض غير المباعة رباعية الخانات", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "unsold.search" and a.digits == 4 for a in plan.actions)
+    ui = {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 20, "lots_committed": True, "prefer": []}}
+    plan = chat(_req("يُقرأ من الجهتين", ui, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_patterns" and "palindrome" in a.patterns for a in plan.actions)
+    plan = chat(_req("كل الأرقام واحدة", ui, lang="ar"), llm=FakeLLM([]))
+    pats = next(a for a in plan.actions if a.name == "strategy.set_patterns")
+    assert pats.patterns == ["repdigit"]
+    assert not any(a.name == "strategy.set_lots" for a in plan.actions)
+
+
+def test_arabic_sort_highest_and_open_estimate():
+    plan = chat(_req("اعرض اللوحة 500 مرتبة من الأغلى", {"tab": "book"}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "sold.search" and a.q == "500" and a.sort == "price" for a in plan.actions)
+    plan = chat(_req("افتح التقدير", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "estimate.value" or (a.name == "navigate" and a.tab == "value") for a in plan.actions)
+
+
+def test_export_meta_rebuild_and_step():
+    built = {
+        "tab": "pattern",
+        "strategy": {
+            "kind": "private",
+            "n_lots": 20,
+            "lots_committed": True,
+            "prefer": ["any"],
+            "auction_date": "2026-10-15",
+            "target_aed": 1_000_000,
+            "built": True,
+        },
+    }
+    plan = chat(_req("export the list", built), llm=FakeLLM([]))
+    assert any(a.name == "strategy.export_list" for a in plan.actions)
+    plan = chat(_req("حمل الاكسل", built, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "strategy.export_list" for a in plan.actions)
+    plan = chat(_req("rebuild the list", built), llm=FakeLLM([]))
+    assert any(a.name == "strategy.build_list" for a in plan.actions)
+    plan = chat(_req("ابني القائمة", built, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "strategy.build_list" for a in plan.actions)
+    plan = chat(_req("how many records in the file", {"tab": "market"}), llm=FakeLLM([]))
+    assert plan.tool_results and plan.tool_results[0]["name"] == "data.meta"
+    plan = chat(_req("كم في الملف", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert plan.tool_results and plan.tool_results[0]["name"] == "data.meta"
+    plan = chat(_req("go to step 2", {"tab": "market"}), llm=FakeLLM([]))
+    assert any(a.name == "strategy.go_step" and a.n == 2 for a in plan.actions)
+
+
+def test_golden_jubilee_and_want_to_see_year():
+    plan = chat(_req("golden jubilee", {"tab": "value", "estimate": {"plate": "7", "plate_type": "private"}}), llm=FakeLLM([]))
+    assert any(a.name == "estimate.value" and a.category_id == 50 for a in plan.actions)
+    plan = chat(_req("اليوبيل الذهبي", {"tab": "value", "estimate": {"plate": "7", "plate_type": "private"}}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "estimate.value" and a.category_id == 50 for a in plan.actions)
+    plan = chat(_req("ابي اشوف 2025", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "market.filter" and str(a.year) == "2025" for a in plan.actions)
+

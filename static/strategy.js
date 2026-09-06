@@ -39,6 +39,7 @@ function createPlanner(cfg) {
   let viewStep = 1;
   let innerOpen = false;
   let built = false;
+  let builtFields = null; // JSON of the inputs the current list was built from
   const pager = Boolean(cfg.pager);
 
   function yearBounds() {
@@ -1066,6 +1067,7 @@ function createPlanner(cfg) {
       const data = await dataP;
       await reelP;
       render(data);
+      builtFields = JSON.stringify(fields);
       return data;
     } catch (err) {
       const msg = String((err && err.message) || "").trim();
@@ -1748,6 +1750,16 @@ function createPlanner(cfg) {
     return 4;
   }
 
+  // True when the list on screen was built from different inputs than the form holds now.
+  function isStale() {
+    if (!built || !builtFields) return false;
+    try {
+      return JSON.stringify(readForm()) !== builtFields;
+    } catch (err) {
+      return true; // form no longer valid as built, so the list cannot match it
+    }
+  }
+
   function getState() {
     const dt = selectedDate();
     const target = parseTarget(el("target").value);
@@ -1780,6 +1792,7 @@ function createPlanner(cfg) {
       step: viewStep,
       max_step: maxStep,
       built,
+      stale: isStale(),
       inflight,
       preview,
       limits: {

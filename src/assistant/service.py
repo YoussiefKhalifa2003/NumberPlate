@@ -519,6 +519,15 @@ def _prev_user_text(messages: list[dict[str, Any]]) -> str:
 DATA_TABS = ("book", "available", "market")
 
 
+_BUILD_WORDS = ("build", "rebuild", "regenerate", "كون", "كوّن", "ابني", "ابن", "اعد", "أعد", "جدد")
+
+
+def _says_build(text: str) -> bool:
+    """An explicit build request, as opposed to a bare 'yes' or 'ok'."""
+    low = (text or "").strip().lower()
+    return any(w in low for w in _BUILD_WORDS)
+
+
 def _awaiting_yes(ui_state: dict[str, Any], strategy: dict[str, Any], last_assistant: str, lang: str) -> bool:
     """A bare 'yes' only touches the wizard when the wizard actually asked something."""
     if (ui_state.get("tab") or "") == "pattern":
@@ -1599,7 +1608,10 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
 
     if user_confirmed and not missing_after:
         if not any(a.get("name") == "strategy.build_list" for a in client_actions):
-            if not (strategy or {}).get("built"):
+            strat_now = strategy or {}
+            # Build when there is no list yet, when the list on screen no longer matches the
+            # form (user changed something after building), or when they explicitly say "build".
+            if not strat_now.get("built") or strat_now.get("stale") or _says_build(user_text):
                 client_actions.append({"name": "strategy.build_list"})
                 confirm = False
 

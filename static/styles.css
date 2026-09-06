@@ -2088,6 +2088,10 @@ body.fit .ledger-bar { margin: 10px 0 2px; }
    around that floor rather than the other way round. */
 table.ledger th:first-child,
 table.ledger td:first-child { width: 176px; }
+#strategy-table th:first-child,
+#strategy-table td:first-child,
+#pattern-table th:first-child,
+#pattern-table td:first-child { width: auto; }
 
 #ledger th:nth-child(2), #ledger td:nth-child(2) { width: 15%; }
 #ledger th:nth-child(3), #ledger td:nth-child(3) { width: 16%; }
@@ -3403,6 +3407,34 @@ html[dir="rtl"] #strategy-table td.sk-fig {
   unicode-bidi: isolate;
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
+}
+html[dir="rtl"] .sk-preview-body {
+  direction: ltr;
+}
+html[dir="rtl"] .sk-preview-body > table.sk-list {
+  direction: rtl;
+}
+html[dir="rtl"] #strategy-table td.st-cat,
+html[dir="rtl"] #strategy-table td.st-plate,
+html[dir="rtl"] #pattern-table td.st-cat,
+html[dir="rtl"] #pattern-table td.st-plate {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: end;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+html[dir="rtl"] #strategy-table th:nth-child(4),
+html[dir="rtl"] #strategy-table td.sk-fig,
+html[dir="rtl"] #pattern-table th:nth-child(4),
+html[dir="rtl"] #pattern-table td.sk-fig {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: center;
+}
+html[dir="rtl"] #strategy-table .trend-pill,
+html[dir="rtl"] #pattern-table .trend-pill {
+  direction: rtl;
+  unicode-bidi: isolate;
 }
 #strategy-table .strategy-why,
 #pattern-table .strategy-why {

@@ -874,6 +874,132 @@ def price_trend(
     return dict(chosen)
 
 
+ASOF_MIN_FACTOR = 0.70
+ASOF_MAX_FACTOR = 1.35
+ASOF_SEASON_THIN = 20
+_SEASON: dict[tuple, dict] = {}
+
+
+def parse_iso_date(value) -> pd.Timestamp:
+    """Strict YYYY-MM-DD. Raises ValueError on anything else."""
+    s = str(value or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        raise ValueError("Date must be YYYY-MM-DD")
+    try:
+        ts = pd.Timestamp(s)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Date must be a real calendar date") from exc
+    if pd.isna(ts):
+        raise ValueError("Date must be a real calendar date")
+    return ts.normalize()
+
+
+def _months_between(start: pd.Timestamp, end: pd.Timestamp) -> int:
+    """Whole calendar months from start to end, never negative."""
+    months = (end.year - start.year) * 12 + (end.month - start.month)
+    if end.day < start.day:
+        months -= 1
+    return max(0, int(months))
+
+
+def season_context(plate_type: str, n_digits: int, month: int, sold: pd.DataFrame | None = None) -> dict:
+    """What this calendar month usually looks like for the same kind and length."""
+    kind = str(plate_type).strip().lower()
+    digits = int(n_digits)
+    month = int(month)
+    key = (kind, digits, month)
+    use_cache = sold is None  # only the loaded artifact is stable enough to cache
+    if use_cache:
+        cached = _SEASON.get(key)
+        if cached is not None:
+            return dict(cached)
+        _, sold, _ = load_artifacts()
+    out = {"month": month, "median": None, "n": 0, "n_all": 0, "all_median": None, "thin": True}
+    if sold is not None and not sold.empty:
+        base = sold[(sold["plate_type"] == kind) & (sold["n_digits"] == digits)]
+        pool = base[base["sale_date"].dt.month == month]
+        out["n_all"] = int(len(base))
+        out["n"] = int(len(pool))
+        if not base.empty:
+            all_med = base["sale_value"].median()
+            if pd.notna(all_med):
+                out["all_median"] = int(round(float(all_med)))
+        if not pool.empty:
+            med = pool["sale_value"].median()
+            if pd.notna(med):
+                out["median"] = int(round(float(med)))
+        out["thin"] = out["n"] < ASOF_SEASON_THIN
+    if use_cache:
+        _SEASON[key] = out
+    return dict(out)
+
+
+def as_of_estimate(
+    base: dict,
+    trend: dict,
+    plate_type: str,
+    n_digits: int,
+    target_date,
+    sold: pd.DataFrame | None = None,
+) -> dict:
+    """Carry today's estimate forward to a buy date using the 12-month trend.
+
+    The quantile model cannot extrapolate in time (trees hold the last month flat),
+    so the only honest signal is the observed trend for similar plates. It is
+    compounded per year and clamped. Season is reported, never multiplied in.
+    """
+    ts = parse_iso_date(target_date)
+    if sold is None:
+        _, sold, _ = load_artifacts()
+    last_sale = None
+    if sold is not None and not sold.empty:
+        last_sale = pd.Timestamp(sold["sale_date"].max()).normalize()
+    if last_sale is None or pd.isna(last_sale):
+        last_sale = pd.Timestamp.now().normalize()
+    months_ahead = _months_between(last_sale, ts)
+
+    pct = trend.get("pct") if trend else None
+    thick = bool(trend) and str(trend.get("direction") or "unclear") != "unclear" and pct is not None
+    factor = 1.0
+    basis = "flat"
+    if thick and months_ahead > 0:
+        rate = float(pct) / 100.0
+        factor = (1.0 + rate) ** (months_ahead / 12.0)
+        factor = min(ASOF_MAX_FACTOR, max(ASOF_MIN_FACTOR, factor))
+        basis = "trend"
+    elif thick:
+        basis = "trend"
+
+    def _apply(v) -> int:
+        return _round_money(float(v) * factor)
+
+    mid = _apply(base["mid"])
+    low = _apply(base["low"])
+    high = _apply(base["high"])
+    if low >= mid:
+        low = _round_money(mid * 0.75)
+    if high <= mid:
+        high = _round_money(mid * 1.25)
+
+    return {
+        "date": str(ts.date()),
+        "month": int(ts.month),
+        "year": int(ts.year),
+        "months_ahead": months_ahead,
+        "from_date": str(last_sale.date()),
+        "factor": round(float(factor), 4),
+        "pct_year": float(pct) if thick else None,
+        "basis": basis,
+        "thin": not thick,
+        "n_recent": int((trend or {}).get("n_recent") or 0),
+        "scope": (trend or {}).get("scope"),
+        "mid": int(mid),
+        "low": int(low),
+        "high": int(high),
+        "season": season_context(plate_type, n_digits, int(ts.month), sold),
+    }
+
+
 def _strong_premium_pattern(feats: dict) -> bool:
     """Patterns that belong on the distinctive / premium list even as 5-digit plates."""
     if feats["n_digits"] <= 4:
@@ -1334,7 +1460,12 @@ def estimate_price(
     return result
 
 
-def predict_plate(number, plate_type: str = "private", category_id: int = 17) -> dict:
+def predict_plate(
+    number,
+    plate_type: str = "private",
+    category_id: int = 17,
+    target_date: str | None = None,
+) -> dict:
     priced = estimate_price(number, plate_type, category_id)
     plate_type = priced["plate_type"]
     category_id = priced["category_id"]
@@ -1396,6 +1527,58 @@ def predict_plate(number, plate_type: str = "private", category_id: int = 17) ->
         for r in comps.itertuples()
     ]
 
+    trend = price_trend(
+        plate_type,
+        int(feats["n_digits"]),
+        int(category_id),
+        premium=premium,
+        feats=feats,
+    )
+    base = {"mid": blended["p50"], "low": blended["p10"], "high": blended["p90"]}
+    as_of = None
+    if target_date:
+        _, sold_df, _ = load_artifacts()
+        as_of = as_of_estimate(base, trend, plate_type, int(feats["n_digits"]), target_date, sold_df)
+
+    comp_median = None
+    if n_comps:
+        med = comps["sale_value"].median()
+        if pd.notna(med):
+            comp_median = int(round(float(med)))
+    last_comp = None
+    if n_comps and "sale_date" in comps.columns:
+        mx = comps["sale_date"].max()
+        if pd.notna(mx):
+            last_comp = str(pd.Timestamp(mx).date())
+    signals = {
+        "sold": {
+            "n_comps": n_comps,
+            "median": comp_median,
+            "last_sale": last_comp,
+            "own_sales": len(listing.get("sold_history") or []),
+            "trend_direction": trend.get("direction"),
+            "trend_pct": trend.get("pct"),
+        },
+        "stock": {
+            "in_inventory": bool(listing.get("in_inventory")),
+            "transferable": bool(listing.get("transferable", True)),
+            "similar_unsold": int(listing.get("similar_unsold") or 0),
+            "distinguished": bool(listing.get("distinguished")),
+        },
+        "calendar": (
+            {
+                "date": as_of["date"],
+                "months_ahead": as_of["months_ahead"],
+                "basis": as_of["basis"],
+                "mid": as_of["mid"],
+                "season_median": as_of["season"]["median"],
+                "season_n": as_of["season"]["n"],
+            }
+            if as_of
+            else None
+        ),
+    }
+
     return {
         "plate": feats["plate_display"],
         "plate_type": plate_type,
@@ -1419,12 +1602,8 @@ def predict_plate(number, plate_type: str = "private", category_id: int = 17) ->
         "n_comps": n_comps,
         "book_for_length": bucket,
         "market": "premium" if premium else "general",
-        "trend": price_trend(
-            plate_type,
-            int(feats["n_digits"]),
-            int(category_id),
-            premium=premium,
-            feats=feats,
-        ),
+        "trend": trend,
+        "as_of": as_of,
+        "signals": signals,
         **listing,
     }

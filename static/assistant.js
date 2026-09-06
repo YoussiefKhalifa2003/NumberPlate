@@ -191,9 +191,28 @@ const Assistant = (() => {
       "sold.search": "ai_act_sold",
       "market.filter": "ai_act_market",
       "estimate.value": "ai_act_estimate",
+      "compare.show": "ai_act_compare",
+      "prefs.save": "ai_act_prefs_save",
+      "prefs.apply": "ai_act_prefs_apply",
+      "prefs.clear": "ai_act_prefs_clear",
       "data.meta": "ai_act_meta",
     };
-    return t(keys[name] || "ai_executing", { value: pretty });
+    const shown = name === "compare.show" ? compareLabel(a) : pretty;
+    return t(keys[name] || "ai_executing", { value: shown });
+  }
+
+  function sideLabel(s) {
+    if (!s) return "";
+    const bits = [];
+    if (s.auction != null) bits.push(t("ai_side_auction", { n: s.auction, year: s.year }));
+    else if (s.year != null) bits.push(String(s.year));
+    if (s.channel) bits.push(I18n.channel(s.channel));
+    return bits.join(" ");
+  }
+
+  function compareLabel(a) {
+    if (!a) return "";
+    return `${sideLabel(a.a)} ${t("ai_vs")} ${sideLabel(a.b)}`.trim();
   }
 
   // One compact chip per finished action; the whole turn shares a single status line.
@@ -214,12 +233,18 @@ const Assistant = (() => {
       "sold.search": "ai_did_sold",
       "market.filter": "ai_did_market",
       "estimate.value": "ai_did_estimate",
+      "compare.show": "ai_did_compare",
+      "prefs.save": "ai_did_prefs_save",
+      "prefs.apply": "ai_did_prefs_apply",
+      "prefs.clear": "ai_did_prefs_clear",
       "data.meta": "ai_did_meta",
     };
     const name = a && a.name;
     if (!keys[name]) return "";
     let value = "";
     if (name === "navigate") value = tabName(a.tab);
+    else if (name === "compare.show") value = compareLabel(a);
+    else if (name === "estimate.value" && a.date) value = formatConfirmDate(a.date);
     else if (name === "strategy.set_kind") value = I18n.kind(String(a.kind || ""));
     else if (name === "strategy.set_kind_mix") {
       value = ["private", "classic", "motorcycle"]
@@ -234,17 +259,52 @@ const Assistant = (() => {
   }
 
   // A filter action with no reply from the planner still owes the user the count.
+  // One sentence per reporting action, in the order they ran, so a multi-step turn reads as one reply.
+  function resultCopy(r) {
+    if (!r || !r.ok || !r.result) return "";
+    if (r.name === "unsold.search" || r.name === "sold.search") {
+      if (r.result.total == null) return "";
+      const n = Number(r.result.total);
+      return n === 0 ? t("ai_search_zero") : t("ai_search_n", { n: n.toLocaleString(loc()) });
+    }
+    if (r.name === "market.filter") return t("ai_market_now", { view: marketView(r.result) });
+    if (r.name === "compare.show" && r.result.a && r.result.b) {
+      const c = r.result;
+      return t("ai_compare_now", {
+        a: c.a.label,
+        na: Number(c.a.n_sales || 0).toLocaleString(loc()),
+        ma: money(c.a.median),
+        b: c.b.label,
+        nb: Number(c.b.n_sales || 0).toLocaleString(loc()),
+        mb: money(c.b.median),
+      });
+    }
+    if (r.name === "estimate.value" && r.result.mid != null) {
+      if (r.result.as_of_mid != null) {
+        return t("ai_estimate_asof", {
+          plate: r.result.plate,
+          mid: money(r.result.mid),
+          when: formatConfirmDate(r.result.target_date),
+          asof: money(r.result.as_of_mid),
+        });
+      }
+      return t("ai_estimate_now", { plate: r.result.plate, mid: money(r.result.mid) });
+    }
+    return "";
+  }
+
   function searchCopy(results) {
     const list = results || [];
-    const hit = list.filter((r) => r.ok && (r.name === "unsold.search" || r.name === "sold.search")).pop();
-    if (hit && hit.result && hit.result.total != null) {
-      const n = Number(hit.result.total);
-      if (n === 0) return t("ai_search_zero");
-      return t("ai_search_n", { n: n.toLocaleString(loc()) });
-    }
-    const mk = list.filter((r) => r.ok && r.name === "market.filter").pop();
-    if (mk && mk.result) return t("ai_market_now", { view: marketView(mk.result) });
-    return "";
+    const seen = new Set();
+    const parts = [];
+    // Keep the last result per action name, in run order.
+    [...list].reverse().forEach((r) => {
+      if (!r || seen.has(r.name)) return;
+      seen.add(r.name);
+      const line = resultCopy(r);
+      if (line) parts.unshift(line);
+    });
+    return parts.join(" ");
   }
 
   function marketView(v) {
@@ -356,7 +416,22 @@ const Assistant = (() => {
           reset: a.reset,
         });
       case "estimate.value":
-        return App.estimate(a.number, a.plate_type, a.category_id);
+        return App.estimate(a.number, a.plate_type, a.category_id, a.date);
+      case "compare.show":
+        return App.compare({ a: a.a, b: a.b, plate_type: a.plate_type, digits: a.digits, pattern: a.pattern });
+      case "prefs.save":
+        return App.prefsSave({
+          kind: a.kind,
+          digits: a.digits,
+          patterns: a.patterns,
+          category_id: a.category_id,
+          budget_aed: a.budget_aed,
+          target_date: a.target_date,
+        });
+      case "prefs.apply":
+        return App.prefsApply(a.tab);
+      case "prefs.clear":
+        return App.prefsClear();
       default:
         return { ok: false, error: t("ai_unsupported") };
     }
@@ -624,11 +699,37 @@ const Assistant = (() => {
     value: ["ai_tip_estimate_1", "ai_tip_estimate_2", "ai_tip_estimate_3"],
     book: ["ai_tip_sold_1", "ai_tip_sold_2", "ai_tip_sold_3"],
     available: ["ai_tip_unsold_1", "ai_tip_unsold_2", "ai_tip_unsold_3"],
+    compare: ["ai_tip_compare_1", "ai_tip_compare_2", "ai_tip_compare_3"],
   };
 
   function currentTab() {
     const tab = typeof App !== "undefined" ? App.getUiState().tab : "";
     return TIPS[tab] ? tab : "market";
+  }
+
+  // Chips follow what is on screen, not only which tab is open.
+  function stateTips(tab, st) {
+    const keys = [...(TIPS[tab] || TIPS.market)];
+    const s = st || {};
+    if (tab === "market") {
+      const m = s.market || {};
+      if (m.year && m.year !== "all") keys.splice(0, 1, "ai_tip_market_compare_year");
+      if (m.plate_type && m.plate_type !== "all" && m.digits) keys.splice(1, 1, "ai_tip_save_pref");
+    } else if (tab === "value") {
+      const e = s.estimate || {};
+      if (e.last && !e.last.target_date) keys.splice(0, 1, "ai_tip_estimate_asof");
+      if (e.last) keys.splice(1, 1, "ai_tip_estimate_compare_channel");
+    } else if (tab === "compare") {
+      const c = s.compare || {};
+      if (c.a && c.b) keys.splice(0, 1, "ai_tip_compare_swap");
+    } else if (tab === "book" || tab === "available") {
+      const f = tab === "book" ? s.book : s.unsold;
+      if (f && f.plate_type && f.digits) keys.splice(2, 1, "ai_tip_save_pref");
+    }
+    if (s.prefs && Object.keys(s.prefs).length && tab !== "compare" && !keys.includes("ai_tip_use_prefs")) {
+      keys.splice(keys.length - 1, 1, "ai_tip_use_prefs");
+    }
+    return keys;
   }
 
   function tabCopy(kind) {
@@ -655,7 +756,8 @@ const Assistant = (() => {
       return;
     }
     const tab = currentTab();
-    const keys = TIPS[tab] || TIPS.market;
+    const st = typeof App !== "undefined" ? App.getUiState() : {};
+    const keys = stateTips(tab, st);
     row.innerHTML = "";
     keys.forEach((k) => {
       const text = t(k);

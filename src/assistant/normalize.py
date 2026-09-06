@@ -11,17 +11,31 @@ EASTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890
 KIND_WORDS: dict[str, str] = {
     "private": "private",
     "privet": "private",
+    "privat": "private",
+    "pirvate": "private",
+    "prviate": "private",
     "خصوصي": "private",
+    "خصوصيه": "private",
     "خاصة": "private",
     "خاص": "private",
     "خصوصى": "private",
     "classic": "classic",
+    "clasic": "classic",
+    "classik": "classic",
     "كلاسيك": "classic",
+    "كلاسك": "classic",
     "كلاسيكية": "classic",
     "motorcycle": "motorcycle",
     "motorcycles": "motorcycle",
+    "motorcyle": "motorcycle",
+    "motorcicle": "motorcycle",
+    "motorbike": "motorcycle",
+    "motor bike": "motorcycle",
+    "bike": "motorcycle",
     "moto": "motorcycle",
     "دراجة": "motorcycle",
+    "دراجات": "motorcycle",
+    "موتوسايكل": "motorcycle",
     "دراجه": "motorcycle",
     "نارية": "motorcycle",
     "موتوسيكل": "motorcycle",
@@ -71,13 +85,26 @@ START_STRATEGY_PHRASES = (
 PATTERN_WORDS: dict[str, str] = {
     "palindrome": "palindrome",
     "palindromes": "palindrome",
+    "palindrom": "palindrome",
+    "palindromic": "palindrome",
+    "palendrome": "palindrome",
+    "mirror": "palindrome",
+    "reads the same backwards": "palindrome",
     "متناظر": "palindrome",
+    "مرايه": "palindrome",
+    "مرآة": "palindrome",
     "متناظرة": "palindrome",
     "يقرأ من الجهتين": "palindrome",
     "يقرا من الجهتين": "palindrome",
     "repdigit": "repdigit",
+    "repdigits": "repdigit",
+    "rep digit": "repdigit",
+    "rep-digit": "repdigit",
+    "repeated digits": "repdigit",
     "same digits": "repdigit",
+    "same number": "repdigit",
     "all same": "repdigit",
+    "all the same": "repdigit",
     "repeating": "repdigit",
     "repeats": "repdigit",
     "نفس الأرقام": "repdigit",
@@ -333,7 +360,38 @@ MONTHS = {
     "december": 12,
     "dec": 12,
     "ديسمبر": 12,
+    # Levantine / Iraqi month names, folded (no hamza, ه for ة).
+    "كانون الثاني": 1,
+    "شباط": 2,
+    "اذار": 3,
+    "نيسان": 4,
+    "ايار": 5,
+    "حزيران": 6,
+    "تموز": 7,
+    "اب": 8,
+    "ايلول": 9,
+    "تشرين الاول": 10,
+    "تشرين الثاني": 11,
+    "كانون الاول": 12,
 }
+
+# Number words, EN + AR, for lots / digits / categories / splits. Never applied to plate numbers.
+_NUM_WORDS: dict[str, int] = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+    "seventy": 70, "eighty": 80,
+    "واحد": 1, "واحده": 1, "اثنين": 2, "اثنان": 2, "ثنتين": 2, "ثلاث": 3, "ثلاثه": 3, "اربع": 4, "اربعه": 4,
+    "خمس": 5, "خمسه": 5, "ست": 6, "سته": 6, "سبع": 7, "سبعه": 7, "ثمان": 8, "ثماني": 8, "ثمانيه": 8,
+    "تسع": 9, "تسعه": 9, "عشر": 10, "عشره": 10, "عشرين": 20, "ثلاثين": 30, "اربعين": 40, "خمسين": 50,
+    "ستين": 60, "سبعين": 70, "ثمانين": 80,
+}
+
+# "then", "after that", "بعدين", "ثم": one message, several steps.
+_TURN_SPLIT = re.compile(
+    r"\s*(?:,\s*)?(?:\band then\b|\bthen\b|\bafter that\b|\bafterwards\b|;|"
+    r"(?<![\u0600-\u06ff])(?:بعدين|وبعدين|ثم|وبعدها|بعدها|وبعد ذلك)(?![\u0600-\u06ff]))\s*"
+)
 
 TAB_WORDS = {
     "market": "market",
@@ -352,7 +410,139 @@ TAB_WORDS = {
     "sold": "book",
     "البيوع": "book",
     "المبيعات السابقة": "book",
+    "compare": "compare",
+    "comparison": "compare",
+    "مقارنة": "compare",
+    "مقارنه": "compare",
+    "المقارنة": "compare",
+    "المقارنه": "compare",
+    "قارن": "compare",
 }
+
+# Compare: two sides named in one breath.
+COMPARE_CUES = (
+    "compare",
+    "comparison",
+    "versus",
+    " vs ",
+    " vs. ",
+    "against",
+    "side by side",
+    "قارن",
+    "مقارنة",
+    "مقارنه",
+    "مقابل",
+    " ضد ",
+)
+
+PREFS_CLEAR_PHRASES = (
+    "forget my preferences",
+    "forget my preference",
+    "forget my prefs",
+    "clear my preferences",
+    "clear my preference",
+    "clear my prefs",
+    "delete my preferences",
+    "delete my preference",
+    "remove my preferences",
+    "reset my preferences",
+    "reset my preference",
+    "forget what i like",
+    "forget my settings",
+    "امسح تفضيلاتي",
+    "احذف تفضيلاتي",
+    "انسى تفضيلاتي",
+    "انس تفضيلاتي",
+    "الغ تفضيلاتي",
+    "صفر تفضيلاتي",
+)
+
+PREFS_SAVE_PHRASES = (
+    "remember",
+    "save my preferences",
+    "save my preference",
+    "save my prefs",
+    "save as my preference",
+    "save this as my preference",
+    "save these as my preferences",
+    "save this as my default",
+    "make this my default",
+    "make these my defaults",
+    "set my preferences",
+    "set my defaults",
+    "update my preferences",
+    "i usually",
+    "i normally",
+    "i always",
+    "my usual is",
+    "احفظ تفضيلاتي",
+    "احفظ هذا كتفضيل",
+    "احفظ هذي",
+    "احفظ هذه",
+    "خزن تفضيلاتي",
+    "تذكر",
+    "تذكّر",
+    "خلها الافتراضي",
+    "خليها الافتراضي",
+    "عادة ابي",
+    "عادة اريد",
+    "عادة اشتري",
+    "دايما ابي",
+    "دائما اريد",
+)
+
+PREFS_SHOW_PHRASES = (
+    "what are my preferences",
+    "what's my preference",
+    "what are my prefs",
+    "show my preferences",
+    "show me my preferences",
+    "list my preferences",
+    "my saved preferences",
+    "what did you save",
+    "what have you saved",
+    "what do you remember",
+    "what do you have saved",
+    "ما تفضيلاتي",
+    "ما هي تفضيلاتي",
+    "شو تفضيلاتي",
+    "وش تفضيلاتي",
+    "اعرض تفضيلاتي",
+    "ورني تفضيلاتي",
+    "وريني تفضيلاتي",
+    "تفضيلاتي المحفوظه",
+    "تفضيلاتي المحفوظة",
+    "ماذا حفظت",
+    "شو حفظت",
+    "وش حفظت",
+    "شو تتذكر",
+    "ماذا تتذكر",
+)
+
+PREFS_APPLY_PHRASES = (
+    "use my preferences",
+    "use my preference",
+    "use my prefs",
+    "apply my preferences",
+    "apply my preference",
+    "apply my prefs",
+    "apply my defaults",
+    "use my defaults",
+    "use my usual",
+    "my usual settings",
+    "my usual filters",
+    "my preferences",
+    "my prefs",
+    "what i like",
+    "استخدم تفضيلاتي",
+    "طبق تفضيلاتي",
+    "طبّق تفضيلاتي",
+    "حط تفضيلاتي",
+    "خلي تفضيلاتي",
+    "تفضيلاتي",
+    "اعداداتي المعتاده",
+    "اعداداتي المعتادة",
+)
 
 
 def ascii_digits(text: str) -> str:
@@ -364,6 +554,121 @@ def _fold(text: str) -> str:
     s = s.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ة", "ه").replace("ى", "ي")
     s = s.replace("\u0640", "")
     return s.lower().strip()
+
+
+_WORD_RE = re.compile(
+    r"(?<![a-z0-9\u0600-\u06ff])(و?)("
+    + "|".join(sorted(map(re.escape, _NUM_WORDS), key=len, reverse=True))
+    + r")(?![a-z0-9\u0600-\u06ff])"
+)
+
+
+def words_to_digits(fold: str) -> str:
+    """'twenty five plates' -> '25 plates', 'خمس وعشرين لوحه' -> '25 لوحه'. Whole words only."""
+    if not fold:
+        return fold
+
+    def _sub(m: re.Match) -> str:
+        return (m.group(1) or "") + str(_NUM_WORDS[m.group(2)])
+
+    out = _WORD_RE.sub(_sub, fold)
+    # tens + units: "20 5" (EN order) or "5 و20" (AR order) -> 25
+    out = re.sub(r"(?<!\d)([2-8]0)[\s-]+([1-9])(?!\d)", lambda m: str(int(m.group(1)) + int(m.group(2))), out)
+    out = re.sub(r"(?<!\d)([1-9])\s*و\s*([2-8]0)(?!\d)", lambda m: str(int(m.group(1)) + int(m.group(2))), out)
+    return out
+
+
+def split_turns(text: str) -> list[str]:
+    """One message with several steps: 'private 4 digit in market then compare 2025 vs 2024'."""
+    raw = ascii_digits(text or "").strip()
+    if not raw:
+        return [raw]
+    parts = [p.strip(" ,.;") for p in _TURN_SPLIT.split(raw)]
+    parts = [p for p in parts if len(p) >= 3]
+    return parts if len(parts) > 1 else [raw]
+
+
+_REL_MONTH = (
+    ("this month", 0),
+    ("current month", 0),
+    ("هذا الشهر", 0),
+    ("هذي الشهر", 0),
+    ("الشهر الحالي", 0),
+    ("الشهر هذا", 0),
+    ("last month", -1),
+    ("previous month", -1),
+    ("الشهر الماضي", -1),
+    ("الشهر الفايت", -1),
+    ("الشهر اللي راح", -1),
+    ("الشهر السابق", -1),
+    ("next month", 1),
+    ("coming month", 1),
+    ("الشهر القادم", 1),
+    ("الشهر الجاي", 1),
+    ("الشهر المقبل", 1),
+)
+
+
+def parse_relative_month(text: str) -> tuple[int, int] | None:
+    """(year, month) for 'this month', 'last month', 'next month' and the Arabic forms."""
+    fold = _fold(text)
+    today = date.today()
+    for phrase, off in _REL_MONTH:
+        if _fold(phrase) in fold:
+            y, m = today.year, today.month + off
+            if m < 1:
+                y, m = y - 1, 12
+            elif m > 12:
+                y, m = y + 1, 1
+            return y, m
+    m = re.search(r"(?:in|after|بعد)\s+(\d{1,2})\s*(?:months?|شهر|شهور|اشهر)", words_to_digits(fold))
+    if m:
+        n = int(m.group(1))
+        if 1 <= n <= 36:
+            y, mo = today.year, today.month + n
+            while mo > 12:
+                y, mo = y + 1, mo - 12
+            return y, mo
+    return None
+
+
+_DIGIT_STEP_UP = (
+    "one more digit",
+    "more digits",
+    "add a digit",
+    "another digit",
+    "longer numbers",
+    "زيد خانه",
+    "زد خانه",
+    "خانه زياده",
+    "خانه اكثر",
+    "زيد الخانات",
+    "ارقام اطول",
+)
+_DIGIT_STEP_DOWN = (
+    "one less digit",
+    "one fewer digit",
+    "fewer digits",
+    "less digits",
+    "drop a digit",
+    "remove a digit",
+    "shorter numbers",
+    "نقص خانه",
+    "خفف خانه",
+    "قلل الخانات",
+    "خانه اقل",
+    "ارقام اقصر",
+)
+
+
+def parse_digit_step(text: str) -> int | None:
+    """+1 / -1 for 'one more digit', 'fewer digits', 'زيد خانة', 'خانة أقل'."""
+    fold = _fold(text)
+    if any(_fold(p) in fold for p in _DIGIT_STEP_UP):
+        return 1
+    if any(_fold(p) in fold for p in _DIGIT_STEP_DOWN):
+        return -1
+    return None
 
 
 def parse_amount(text: str) -> int | None:
@@ -444,6 +749,9 @@ def parse_date(text: str, limits: dict | None = None) -> str | None:
         return _valid_iso(y, mo, d, limits)
     for name, mo in MONTHS.items():
         if name not in fold:
+            continue
+        # Short names ("اب", "mar") only as whole words, so "ابحث" is not August.
+        if len(name) <= 3 and not re.search(rf"(?<![a-z\u0600-\u06ff]){re.escape(name)}(?![a-z\u0600-\u06ff])", fold):
             continue
         # The day must be a 1-2 digit token: "july 2025" names a month and a year, not day 20.
         m = re.search(
@@ -537,6 +845,8 @@ def parse_patterns(text: str) -> list[str] | None:
 
 def parse_lots(text: str) -> int | None:
     fold = _fold(text)
+    if any(p in fold for p in ("plate", "lot", "لوحة", "لوحه", "لوحات", "total", "اجمالي", "how many", "عدد")):
+        fold = words_to_digits(fold)
     # "500 plates" is often a mistake vs 8-80; still extract
     m = re.search(
         r"\b(\d{1,3})\s+(?:(?:private|classic|motorcycle|خصوصي|كلاسيك|دراجة|نارية)\s+)?(?:plates?|lots?|لوحة|لوحه|لوحات)\b",
@@ -569,7 +879,7 @@ def parse_lots(text: str) -> int | None:
 
 def parse_category(text: str) -> int | None:
     """Private-plate category 1–50. Needs the word category, so plate 17 stays a plate."""
-    fold = _fold(text)
+    fold = words_to_digits(_fold(text))
     m = re.search(r"\b(?:category|cat\.?|فئة|فئه|الفئة|الفئه)\s*(?:#|no\.?|number|رقم)?\s*(\d{1,2})\b", fold)
     if not m:
         return None
@@ -580,7 +890,7 @@ def parse_category(text: str) -> int | None:
 
 
 def parse_digits(text: str) -> int | None:
-    fold = _fold(text)
+    fold = words_to_digits(_fold(text))
     m = re.search(r"\b([1-5])\s*-?\s*digits?\b", fold)
     if m:
         return int(m.group(1))
@@ -615,7 +925,7 @@ def parse_auction_no(text: str) -> str | None:
 
 
 def parse_kind_mix(text: str, *, partial: bool = False) -> dict[str, int] | None:
-    fold = _fold(text)
+    fold = words_to_digits(_fold(text))
     found: dict[str, int] = {}
     groups = {
         "private": [p for p, k in KIND_WORDS.items() if k == "private"],
@@ -638,7 +948,7 @@ def parse_kind_mix(text: str, *, partial: bool = False) -> dict[str, int] | None
 
 def parse_mix_count(text: str) -> int | None:
     """A single 0–80 answer to 'how many private/classic/motorcycle?'."""
-    fold = _fold(text)
+    fold = words_to_digits(_fold(text))
     token = fold.strip()
     if re.fullmatch(r"\d{1,2}", token):
         n = int(token)
@@ -662,6 +972,17 @@ def parse_plate_q(text: str) -> str | None:
     cat = parse_category(text)
     if cat is not None:
         candidates = [c for c in candidates if int(c) != cat]
+    if len(candidates) > 1:
+        # "estimate 500 by march 2027": a year next to a month name or a time cue is not a plate.
+        has_month = parse_month_no(text) is not None
+        kept = []
+        for c in candidates:
+            if len(c) == 4 and 1950 <= int(c) <= 2035:
+                cue = re.search(rf"(?:in|by|for|during|year|until|سنة|سنه|عام|في|خلال|حتى|لغاية)\s+{c}\b", fold)
+                if has_month or cue:
+                    continue
+            kept.append(c)
+        candidates = kept
     skip_ctx = ("million", "مليون", "thousand", "dirham", "aed", "target")
     if len(candidates) == 1:
         n = candidates[0]
@@ -822,12 +1143,123 @@ def _has_screen_lookup(text: str, tab: str | None) -> bool:
         return True
     if tab in ("available", "book", "value") and parse_plate_q(text) is not None:
         return True
+    if tab == "value" and parse_buy_date(text):
+        return True
+    if tab == "compare" and (parse_compare(text) or kind):
+        return True
     return False
+
+
+_TYPICAL_CUES = (
+    "typical price",
+    "typical sale",
+    "typical value",
+    "average price",
+    "average sale",
+    "average value",
+    "median price",
+    "median sale",
+    "usually sell",
+    "usually go",
+    "normally sell",
+    "normally go",
+    "on average",
+    "what do they go for",
+    "what does it usually",
+    "المعتاد",
+    "متوسط السعر",
+    "متوسط سعر",
+    "متوسط البيع",
+    "كم متوسط",
+    "كم المتوسط",
+    "عاده تنباع",
+    "عادة تنباع",
+    "عاده تروح",
+    "بكم تنباع",
+    "بكم تروح",
+    "وسيط السعر",
+)
+_TOTAL_CUES = (
+    "total sales",
+    "total sold",
+    "total revenue",
+    "sales total",
+    "sum of sales",
+    "how much did they sell",
+    "how much was sold",
+    "how much sold",
+    "how much money",
+    "how much in sales",
+    "how much revenue",
+    "كم باعوا",
+    "كم باعت",
+    "كم مجموع",
+    "اجمالي البيوع",
+    "اجمالي المبيعات",
+    "اجمالي البيع",
+    "مجموع البيوع",
+    "مجموع المبيعات",
+    "كم بلغت",
+    "كم وصلت المبيعات",
+    "كم وصلت البيوع",
+    "كم الايرادات",
+    "كم فلوس",
+)
+_BIGGEST_CUES = (
+    "biggest auction",
+    "largest auction",
+    "best auction",
+    "top auction",
+    "busiest auction",
+    "strongest auction",
+    "which auction",
+    "what auction",
+    "اكبر مزاد",
+    "اي مزاد",
+    "اضخم مزاد",
+    "افضل مزاد",
+    "اقوى مزاد",
+    "اكثر مزاد",
+)
+
+
+def parse_data_question(text: str) -> str | None:
+    """Question shapes answered from data in one sentence, no LLM.
+
+    ask_typical: "typical price for 3-digit classic", "كم المعتاد للخصوصي ٤ خانات"
+    ask_total: "how much did they sell in 2025", "كم باعوا في 2025"
+    ask_biggest_auction: "which auction was biggest", "اكبر مزاد"
+    """
+    fold = _fold(text)
+    if any(_fold(p) in fold for p in _BIGGEST_CUES):
+        return "ask_biggest_auction"
+    if any(_fold(p) in fold for p in _TOTAL_CUES):
+        return "ask_total"
+    if any(_fold(p) in fold for p in _TYPICAL_CUES):
+        q = parse_plate_q(text)
+        digits = parse_digits(text)
+        cat = parse_category(text)
+        if q is not None and (str(digits) == q or str(cat) == q):
+            q = None
+        if q is None:
+            return "ask_typical"
+    return None
 
 
 def parse_intent(text: str, tab: str | None = None) -> str | None:
     """`tab` is the screen the user is looking at; it settles otherwise ambiguous asks."""
     fold = _fold(text)
+    prefs = parse_prefs_intent(text)
+    if prefs:
+        return prefs
+    if is_compare(text) and not wants_start_strategy(text):
+        return "compare"
+    # A question about numbers is answered in text on any screen, Compare included.
+    data_q = parse_data_question(text)
+    if data_q:
+        return data_q
+    if tab == "compare" and parse_compare(text):
+        return "compare"
     if parse_amount(text) and any(p in fold for p in ("target", "مستهدف", "million", "مليون", "dirham", "درهم")):
         return None
     countish = any(
@@ -850,11 +1282,58 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
     ) and not unsoldish
     estimateish = any(p in fold for p in ("estimate", "value this", "value ", "قدّر", "قدر ", "قدر السعر", "سعر اللوح"))
     valuing = any(
-        p in fold for p in ("worth", "how much is", "how much for", "value this", "كم تساوي", "كم سعر", "سعر اللوح")
+        p in fold
+        for p in (
+            "worth",
+            "how much is",
+            "how much for",
+            "how much would",
+            "how much will",
+            "go for",
+            "fetch",
+            "sell for",
+            "price of",
+            "price for",
+            "value this",
+            "كم تساوي",
+            "كم سعر",
+            "سعر اللوح",
+            "بكم",
+            "كم تجيب",
+            "كم راح تجيب",
+            "كم بتجيب",
+        )
     )
     auction_hit = bool(re.search(r"\bauction\s*#?\s*\d", fold) or re.search(r"\bمزاد\s*#?\s*\d", fold))
-    wantish = any(p in fold for p in ("i want", "want to", "ابي", "أريد", "اريد", "ابغى", "خلينا نعمل", "استراتيج"))
-    showish = any(p in fold for p in ("show me", "show ", "find ", "display ", "اعرض", "ابحث", "ورني"))
+    wantish = any(
+        p in fold
+        for p in ("i want", "want to", "i'd like", "ابي", "أريد", "اريد", "ابغى", "ودي", "بغيت", "ابيك", "خلينا نعمل", "خلنا نسوي", "استراتيج")
+    )
+    showish = any(
+        p in fold
+        for p in (
+            "show me",
+            "show ",
+            "find ",
+            "display ",
+            "pull up",
+            "bring up",
+            "let me see",
+            "اعرض",
+            "ابحث",
+            "ورني",
+            "وريني",
+            "ورنا",
+            "عطني",
+            "عطنا",
+            "طلع لي",
+            "خلنا نشوف",
+            "خلني اشوف",
+            "نشوف",
+            "دور على",
+            "دور لي",
+        )
+    )
     refineish = any(
         p in fold
         for p in (
@@ -904,7 +1383,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         or (tab in ("available", "book", "value") and named_kind in ("private", "classic", "motorcycle"))
         or (tab == "value" and parse_category(text) is not None)
     )
-    use_refine = refineish and tab in ("available", "book", "market", "value") and _has_screen_lookup(text, tab)
+    use_refine = refineish and tab in ("available", "book", "market", "value", "compare") and _has_screen_lookup(text, tab)
     if countish and unsoldish:
         return "count_unsold"
     if countish and soldish:
@@ -918,6 +1397,18 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
             return None
         return "estimate"
     if tab == "value" and parse_plate_q(text):
+        return "estimate"
+    # On Estimate, a month or date is the buy date ("if I buy it in October"), not the wizard.
+    if (
+        tab == "value"
+        and parse_buy_date(text)
+        and not wantish
+        and not _mentions_auction_date(fold)
+        and parse_amount(text) is None
+        and parse_lots(text) is None
+    ):
+        return "estimate"
+    if (estimateish or valuing) and parse_buy_date(text) and not _mentions_auction_date(fold):
         return "estimate"
     if wants_reset(text):
         if unsoldish or tab == "available":
@@ -948,6 +1439,8 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
             return "market_filter"
         if tab == "value":
             return "estimate"
+        if tab == "compare":
+            return "compare"
         if tab == "pattern" and not showish:
             return None
         return "search_unsold"
@@ -1227,17 +1720,161 @@ def wants_reset(text: str) -> bool:
 
 def parse_language(text: str) -> str | None:
     """Explicit language switch only. 'in arabic', 'switch to english', 'بالعربي'."""
-    fold = _fold(text)
+    fold = re.sub(r"[\u064b-\u0652]", "", _fold(text))  # drop tashkeel: حوّل -> حول
     wants = any(
         p in fold
-        for p in ("switch", "change", "speak", "talk", "use ", " in ", "بالـ", "تحدث", "حول", "غير", "بال")
+        for p in ("switch", "change", "speak", "talk", "use ", " in ", "بالـ", "تحدث", "حول", "غير", "بال", "للانجليزي", "للعربي", "انجليزي من فضلك", "عربي من فضلك")
     )
-    ar = any(p in fold for p in ("arabic", "عربي", "العربية", "بالعربي"))
-    en = any(p in fold for p in ("english", "انجليزي", "إنجليزي", "الانجليزية", "بالانجليزي"))
+    ar = any(p in fold for p in ("arabic", "عربي", "العربية", "بالعربي", "للعربي"))
+    en = any(p in fold for p in ("english", "انجليزي", "إنجليزي", "الانجليزية", "بالانجليزي", "للانجليزي", "انقليزي"))
     if ar and not en:
         return "ar" if wants or fold.strip() in ("arabic", "عربي", "العربية") else None
     if en and not ar:
         return "en" if wants or fold.strip() in ("english", "انجليزي", "إنجليزي") else None
+    return None
+
+
+def buy_date_limits() -> dict[str, str]:
+    """Estimate buy-by window: last year through two years ahead, same as the wizard picker."""
+    y = date.today().year
+    return {"date_min": f"{y - 1}-01-01", "date_max": f"{y + 2}-12-31"}
+
+
+def _mentions_auction_date(fold: str) -> bool:
+    return bool(re.search(r"\bauction\b", fold) and "date" in fold) or ("موعد المزاد" in fold) or ("تاريخ المزاد" in fold)
+
+
+def parse_buy_date(text: str) -> str | None:
+    """A buy-by date for Estimate. Full dates, or a month name (first of that month).
+
+    "in October", "by October 2027", "next month", "اشتري في اكتوبر".
+    """
+    limits = buy_date_limits()
+    full = parse_date(text, limits)
+    if full:
+        return full
+    fold = _fold(text)
+    today = date.today()
+    if any(p in fold for p in ("next month", "الشهر القادم", "الشهر الجاي", "الشهر المقبل")):
+        y, m = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+        return _valid_iso(y, m, 1, limits)
+    if any(p in fold for p in ("next year", "السنة القادمة", "السنه القادمه", "السنة الجاية", "العام القادم", "العام المقبل")):
+        return _valid_iso(today.year + 1, 1, 1, limits)
+    mo = parse_month_no(text)
+    if mo is None:
+        return None
+    ym = re.search(r"\b(20\d{2})\b", fold)
+    if ym:
+        return _valid_iso(int(ym.group(1)), mo, 1, limits)
+    return _next_occurrence(mo, 1, limits)
+
+
+def is_compare(text: str) -> bool:
+    fold = f" {_fold(text)} "
+    return any(_fold(c) in fold for c in COMPARE_CUES)
+
+
+def parse_compare_side_name(text: str) -> str | None:
+    """Which side a follow-up targets on the Compare screen."""
+    fold = _fold(text)
+    if any(p in fold for p in ("side a", "left side", "the left", "first side", "first one", "الاول", "الاولى", "اليسار", "الجهة الاولى", "الطرف الاول")):
+        return "a"
+    if any(p in fold for p in ("side b", "right side", "the right", "second side", "second one", "the other", "الثاني", "الثانية", "الثانيه", "اليمين", "الاخر", "الآخر", "الطرف الثاني")):
+        return "b"
+    return None
+
+
+def parse_compare(text: str) -> dict[str, Any] | None:
+    """Two sides from one sentence. Years, auction numbers, or channels.
+
+    Returns {"years": [a, b]} | {"auctions": [a, b], "year": y | None} | {"channels": [a, b]}
+    plus any single-side hints, or None when nothing pairs up.
+    """
+    fold = _fold(text)
+    out: dict[str, Any] = {}
+    today = date.today()
+
+    if re.search(r"(latest|last|most recent|newest)\s+(two|2)\s+auctions?", fold) or any(
+        p in fold for p in ("اخر مزادين", "آخر مزادين", "اخر مزادان", "احدث مزادين", "اخر 2 مزاد")
+    ):
+        out["latest_two"] = True
+    if (
+        re.search(r"\b(swap|flip|reverse|switch)\b.*\b(sides?|them|it)\b", fold)
+        or fold.strip() in ("swap", "flip", "swap sides", "بدله", "بدلهم", "بدلها", "اعكس", "اعكسهم", "عكس", "بدل")
+        or any(p in fold for p in ("بدل الطرفين", "بدّل الطرفين", "اعكس", "عكس الطرفين", "بدل الجهتين", "بدل الاطراف", "اقلبهم"))
+    ):
+        out["swap"] = True
+    if any(p in fold for p in ("this length", "same length", "this digit", "هذا الطول", "نفس الطول", "نفس الخانات")):
+        out["same_length"] = True
+
+    # Channels: live vs electronic, in either order.
+    elec = bool(re.search(r"electronic|online|الكتروني|اونلاين", fold))
+    live = bool(re.search(r"\blive\b|in the room|حضوري|بالقاعه|في القاعه", fold))
+    if elec and live:
+        e_pos = re.search(r"electronic|online|الكتروني|اونلاين", fold).start()
+        l_pos = re.search(r"\blive\b|in the room|حضوري|بالقاعه|في القاعه", fold).start()
+        out["channels"] = ["live", "electronic"] if l_pos < e_pos else ["electronic", "live"]
+
+    # Auction numbers: "auction 70 vs 71", "auctions 70 and 71", "مزاد 70 و 71".
+    m = re.search(
+        r"(?:auctions?|مزاد|مزادات|المزاد)\s*#?\s*(\d{1,4})\s*(?:vs\.?|versus|and|against|to|with|&|,|مقابل|و|ضد)\s*(?:auction|مزاد|المزاد)?\s*#?\s*(\d{1,4})",
+        fold,
+    )
+    if m:
+        out["auctions"] = [int(m.group(1)), int(m.group(2))]
+    else:
+        hits = re.findall(r"(?:auction|مزاد|المزاد)\s*#?\s*(\d{1,4})\b", fold)
+        if len(hits) >= 2:
+            out["auctions"] = [int(hits[0]), int(hits[1])]
+        elif len(hits) == 1:
+            out["auction"] = int(hits[0])
+
+    # Years: two 4-digit years, or this/last year words.
+    years = [int(y) for y in re.findall(r"\b(19\d{2}|20\d{2})\b", fold)]
+    words: list[tuple[int, int]] = []
+    for phrase, off in (
+        ("this year", 0),
+        ("current year", 0),
+        ("هذه السنه", 0),
+        ("هذي السنه", 0),
+        ("السنه الحاليه", 0),
+        ("العام الحالي", 0),
+        ("last year", -1),
+        ("previous year", -1),
+        ("السنه الماضيه", -1),
+        ("العام الماضي", -1),
+        ("السنه اللي قبل", -1),
+    ):
+        pf = _fold(phrase)
+        for mm in re.finditer(re.escape(pf), fold):
+            words.append((mm.start(), today.year + off))
+    if words:
+        # Merge positional order of word-years and digit-years.
+        pos_years = [(mm.start(), int(mm.group(1))) for mm in re.finditer(r"\b(19\d{2}|20\d{2})\b", fold)]
+        merged = sorted(pos_years + words, key=lambda p: p[0])
+        years = [y for _, y in merged]
+    if "auctions" in out and len(years) == 1:
+        out["year"] = years[0]
+    elif len(years) >= 2 and "auctions" not in out:
+        out["years"] = [years[0], years[1]]
+    elif len(years) == 1 and "auctions" not in out:
+        out["year"] = years[0]
+
+    if not out:
+        return None
+    return out
+
+
+def parse_prefs_intent(text: str) -> str | None:
+    fold = _fold(text)
+    if any(_fold(p) in fold for p in PREFS_CLEAR_PHRASES):
+        return "prefs_clear"
+    if any(_fold(p) in fold for p in PREFS_SHOW_PHRASES):
+        return "prefs_show"
+    if any(_fold(p) in fold for p in PREFS_SAVE_PHRASES):
+        return "prefs_save"
+    if any(_fold(p) in fold for p in PREFS_APPLY_PHRASES):
+        return "prefs_apply"
     return None
 
 
@@ -1286,6 +1923,30 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
     if not tab and wants_start_strategy(raw):
         tab = "pattern"
     intent = parse_intent(raw, tab or current_tab)
+    compare = parse_compare(raw) if (intent == "compare" or (tab or current_tab) == "compare") else None
+    if compare and compare.get("years") and q and q in {str(y) for y in compare["years"]}:
+        q = None
+    if compare and compare.get("auctions"):
+        auction = None
+        if q and int(q) in compare["auctions"]:
+            q = None
+    if intent == "compare" and year and compare and (compare.get("years") or compare.get("year") is not None):
+        year = None
+    here = tab or current_tab
+    month = parse_month_no(raw)
+    # "last month" on Market / Past sales is a year + month filter.
+    rel = parse_relative_month(raw) if month is None and here in ("market", "book") else None
+    if rel and not parse_buy_date(raw):
+        year = year or str(rel[0])
+        month = rel[1]
+    # "one more digit" / "خانة أقل" step from the digits already on screen.
+    step = parse_digit_step(raw)
+    if digits is None and step:
+        shown_key = {"market": "market", "available": "unsold", "book": "book", "compare": "compare"}.get(here or "")
+        shown = (ui_state or {}).get(shown_key) if shown_key else None
+        cur = shown.get("digits") if isinstance(shown, dict) else None
+        if isinstance(cur, int) and 1 <= cur <= 5:
+            digits = min(5, max(1, cur + step))
     out: dict[str, Any] = {
         "kind": kind,
         "kind_mix": mix,
@@ -1293,6 +1954,9 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "amount_aed": amount,
         "n_lots": lots,
         "date": parse_date(raw, limits),
+        "buy_date": parse_buy_date(raw),
+        "compare": compare,
+        "compare_side": parse_compare_side_name(raw),
         "q": q,
         "digits": digits,
         "category": category,
@@ -1301,7 +1965,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "sort": parse_sort(raw),
         "channel": parse_channel(raw),
         "sold_pattern": parse_sold_pattern(raw),
-        "month": parse_month_no(raw),
+        "month": month,
         "group_by": parse_market_group(raw),
         "metric": parse_market_metric(raw),
         "tab": tab,
@@ -1327,6 +1991,7 @@ SCREEN_INTENT = {
     "book": "search_sold",
     "market": "market_filter",
     "value": "estimate",
+    "compare": "compare",
 }
 
 # Market is the home screen: a bare kind still starts Auction strategy.
@@ -1335,7 +2000,8 @@ _SCREEN_FIELDS = {
     "available": ("q", "digits", "kind", "reset"),
     "book": ("q", "digits", "kind", "year", "month", "channel", "sold_pattern", "auction", "sort", "reset"),
     "market": ("digits", "year", "month", "channel", "sold_pattern", "group_by", "metric", "reset"),
-    "value": ("q", "kind", "category"),
+    "value": ("q", "kind", "category", "buy_date"),
+    "compare": ("compare", "year", "channel", "auction", "digits", "kind", "sold_pattern"),
 }
 
 
@@ -1347,7 +2013,9 @@ def bind_screen_intent(entities: dict[str, Any], text: str) -> None:
     if here not in SCREEN_INTENT:
         return
     fold = _fold(text)
-    if entities.get("n_lots") or entities.get("amount_aed") or entities.get("date") or entities.get("kind_mix"):
+    if entities.get("n_lots") or entities.get("amount_aed") or entities.get("kind_mix"):
+        return
+    if entities.get("date") and not (here == "value" and not _mentions_auction_date(fold)):
         return
     if entities.get("proceed") or wants_start_strategy(text):
         return

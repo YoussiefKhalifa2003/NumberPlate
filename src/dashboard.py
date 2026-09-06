@@ -388,6 +388,7 @@ def _event_row(chunk: pd.DataFrame) -> dict:
         "n": int(len(chunk)),
         "median": _money(chunk["sale_value"].median()),
         "max": _money(chunk["sale_value"].max()),
+        "total": _money(chunk["sale_value"].sum()),
         "electronic": int(len(elec)),
         "live": live_n,
     }
@@ -754,3 +755,145 @@ def filter_sales(
     if pattern in ("repdigit", "palindrome", "round", "paired"):
         out = out[_pattern_mask(out, pattern)]
     return out
+
+
+# ---------------------------------------------------------------------------
+# Compare: two slices side by side. Auctions are keyed (year, number) because
+# auction numbers repeat across years.
+
+
+class CompareError(ValueError):
+    pass
+
+
+def auction_catalog(plate_type: str = "all") -> list[dict]:
+    """Every auction night on file, flat: year, number, date, lots, typical, live/electronic split."""
+    _, sold, _ = load_artifacts()
+    view = _filter(sold, plate_type, None)
+    if view.empty or "auction_number" not in view.columns:
+        return []
+    view = view.copy()
+    view["auction_number"] = view["auction_number"].fillna(0)
+    view["year"] = view["sale_date"].dt.year.astype(int)
+    rows = []
+    for (year, _auc), chunk in view.groupby(["year", "auction_number"]):
+        row = _event_row(chunk)
+        row["year"] = int(year)
+        rows.append(row)
+    rows.sort(key=lambda r: r["date"], reverse=True)
+    return rows
+
+
+def resolve_auction_year(auction: int, plate_type: str = "all") -> list[int]:
+    """Years in which this auction number ran. Empty when unknown, 2+ when ambiguous."""
+    years = sorted({int(r["year"]) for r in auction_catalog(plate_type) if int(r["auction_number"]) == int(auction)})
+    return years
+
+
+def _side_view(base: pd.DataFrame, side: dict) -> pd.DataFrame:
+    view = base
+    year = side.get("year")
+    auction = side.get("auction")
+    channel = side.get("channel")
+    if auction is not None and year is None:
+        raise CompareError("An auction needs its year")
+    if year not in (None, "", "all"):
+        view = view[view["sale_date"].dt.year == int(year)]
+    if auction is not None and "auction_number" in view.columns:
+        view = view[view["auction_number"].fillna(0).astype(int) == int(auction)]
+    view = filter_sales(view, channel if channel in ("live", "electronic") else None, None)
+    return view
+
+
+def _side_label(side: dict) -> str:
+    bits = []
+    if side.get("auction") is not None:
+        bits.append(f"Auction {int(side['auction'])} ({int(side['year'])})")
+    elif side.get("year") not in (None, "", "all"):
+        bits.append(str(int(side["year"])))
+    if side.get("channel") in ("live", "electronic"):
+        bits.append("Electronic" if side["channel"] == "electronic" else "Live")
+    return " · ".join(bits) or "All sales"
+
+
+def _by_category(view: pd.DataFrame, limit: int = 8) -> list[dict]:
+    if view.empty:
+        return []
+    priv = view[view["plate_type"] == "private"] if "plate_type" in view.columns else view
+    if priv.empty:
+        return []
+    rows = []
+    for cid, g in priv.groupby("category_id"):
+        title = "Golden Jubilee" if int(cid) == 50 else str(g["category_title"].iloc[0])
+        rows.append(
+            {
+                "id": str(int(cid)),
+                "label": title,
+                "n": int(len(g)),
+                "total": _money(g["sale_value"].sum()),
+                "median": _money(g["sale_value"].median()),
+            }
+        )
+    rows.sort(key=lambda r: r["total"], reverse=True)
+    return rows[:limit]
+
+
+def slice_summary(
+    plate_type: str = "all",
+    digits: int | None = None,
+    pattern: str | None = None,
+    side: dict | None = None,
+) -> dict:
+    """One side of a comparison. Same keys as overview where it matters."""
+    _, sold, _ = load_artifacts()
+    side = dict(side or {})
+    base = filter_sales(_filter(sold, plate_type, digits), None, pattern)
+    view = _side_view(base, side)
+    kinds_src = _side_view(filter_sales(_filter(sold, "all", digits), None, pattern), side)
+    digit_src = _side_view(filter_sales(_filter(sold, plate_type, None), None, pattern), side)
+    dates = view["sale_date"] if not view.empty else None
+    return {
+        "side": side,
+        "label": _side_label(side),
+        "n_sales": int(len(view)),
+        "total": _money(view["sale_value"].sum()) if len(view) else 0,
+        "mean": _money(view["sale_value"].mean()) if len(view) else 0,
+        "median": _money(view["sale_value"].median()) if len(view) else 0,
+        "p10": _money(view["sale_value"].quantile(0.10)) if len(view) else 0,
+        "p90": _money(view["sale_value"].quantile(0.90)) if len(view) else 0,
+        "n_auctions": _n_auctions(view),
+        "date_first": str(dates.min().date()) if dates is not None else "",
+        "date_last": str(dates.max().date()) if dates is not None else "",
+        "kinds": _kinds(kinds_src, None),
+        "by_digits": _digit_cliff(digit_src),
+        "patterns": _pattern_lift(view),
+        "channel": _channel(view),
+        "by_category": _by_category(view),
+        "top": _top_sales(view, 3),
+    }
+
+
+def compare(
+    a: dict,
+    b: dict,
+    plate_type: str = "all",
+    digits: int | None = None,
+    pattern: str | None = None,
+) -> dict:
+    left = slice_summary(plate_type, digits, pattern, a)
+    right = slice_summary(plate_type, digits, pattern, b)
+    if left["n_sales"] == 0 and right["n_sales"] == 0:
+        raise CompareError("No sales on either side")
+
+    def delta(key: str) -> dict:
+        x, y = left.get(key) or 0, right.get(key) or 0
+        return {"a": x, "b": y, "abs": int(y) - int(x), "pct": _pct_change(y, x)}
+
+    return {
+        "plate_type": plate_type,
+        "digits": digits,
+        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired") else None,
+        "a": left,
+        "b": right,
+        "deltas": {k: delta(k) for k in ("n_sales", "total", "median", "mean")},
+    }

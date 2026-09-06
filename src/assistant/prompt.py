@@ -34,6 +34,12 @@ ASK = {
         "change_date": "Want a different auction date, or keep the one we have?",
         "change_price": "And the target in dirhams: keep it, or set a new amount?",
         "change_lots": "How many plates: keep the current count, or a new number?",
+        "hint_compare": "You're on Compare. Name two sides: two years, two auctions, or live vs electronic. Try \"2025 vs 2024\", \"auction 70 vs 71\", or \"live vs electronic\". You can also narrow both sides by kind or digit length.",
+        "compare_need_two": "What should I compare? Two years, two auction numbers, or live vs electronic.",
+        "compare_which_year": "Auction {n} ran in more than one year ({years}). Which year?",
+        "compare_unknown_auction": "I can't find auction {n} in the sales file.",
+        "prefs_what": "What should I remember? Kind, digit length, patterns, category, budget, or a buy date.",
+        "prefs_empty": "No saved preferences yet. Tell me what you usually want and I'll remember it.",
     },
     "ar": {
         "kind": "أي نوع نبيع: خصوصي، كلاسيك، دراجة نارية، أم الكل؟",
@@ -61,6 +67,12 @@ ASK = {
         "change_date": "هل تريد تاريخ مزاد مختلف، أم نبقي التاريخ الحالي؟",
         "change_price": "والمبيعات المستهدفة بالدراهم: نبقيها، أم رقم جديد؟",
         "change_lots": "كم لوحة: نبقي العدد الحالي، أم رقم جديد؟",
+        "hint_compare": "أنت في المقارنة. سمّ طرفين: سنتين، أو مزادين، أو حضوري مقابل إلكتروني. جرّب «2025 مقابل 2024» أو «مزاد 70 مقابل 71» أو «حضوري مقابل إلكتروني». ويمكنك تضييق الطرفين بالنوع أو عدد الخانات.",
+        "compare_need_two": "ماذا أقارن؟ سنتين، أو رقمي مزادين، أو حضوري مقابل إلكتروني.",
+        "compare_which_year": "المزاد {n} أقيم في أكثر من سنة ({years}). أي سنة تقصد؟",
+        "compare_unknown_auction": "لا أجد المزاد {n} في ملف البيوع.",
+        "prefs_what": "ماذا أحفظ لك؟ النوع، عدد الخانات، الأنماط، الفئة، الميزانية، أو تاريخ الشراء.",
+        "prefs_empty": "لا توجد تفضيلات محفوظة بعد. قل لي ماذا تريد عادةً وسأحفظه.",
     },
 }
 
@@ -75,6 +87,10 @@ ACK = {
         "language": "Switched.",
         "done": "Done.",
         "confirm_again": "Here's the list again.",
+        "compare": "Here's the comparison.",
+        "prefs_save": "Saved. I'll use that as your default from now on.",
+        "prefs_apply": "Applied your preferences.",
+        "prefs_clear": "Forgotten. Back to the plain defaults.",
     },
     "ar": {
         "navigate": "تفضل.",
@@ -85,6 +101,10 @@ ACK = {
         "language": "تم التغيير.",
         "done": "تم.",
         "confirm_again": "هذه هي القائمة مجدداً.",
+        "compare": "هذه هي المقارنة.",
+        "prefs_save": "حفظتها. سأعتمدها كإعدادك الافتراضي من الآن.",
+        "prefs_apply": "طبّقت تفضيلاتك.",
+        "prefs_clear": "نسيتها. رجعنا للإعدادات العادية.",
     },
 }
 
@@ -124,11 +144,17 @@ def screen_playbook(tab: str | None) -> str:
             "\"How many\" counts matching sales via data.count_sold."
         ),
         "value": (
-            "Screen: Estimate. Set kind, plate number, and private category with estimate.value. "
-            "Kind or category alone must keep the number already on the form."
+            "Screen: Estimate. Set kind, plate number, private category, and an optional buy date with estimate.value. "
+            "A month or date here is the buy date (`date`, YYYY-MM-DD), never the auction date. "
+            "Kind, category, or date alone must keep the number already on the form. "
+            "The result shows today's figure and an as-of figure for the buy date, plus three signals: sold book, unsold stock, calendar."
         ),
         "pattern": (
             "Screen: Auction strategy. Fill kind → lots or the all-kinds split → optional patterns → date → target → confirm."
+        ),
+        "compare": (
+            "Screen: Compare. Two sides, each a year, an auction (year + number), or a channel. Emit compare.show with both sides. "
+            "A single new value replaces side b unless they name a side. Kind, digits, and pattern narrow both sides."
         ),
     }
     extra = packs.get(tab or "")
@@ -136,7 +162,12 @@ def screen_playbook(tab: str | None) -> str:
         extra = (
             "If they named a screen, navigate there. Do not start Auction strategy unless they asked to sell or open that tab."
         )
-    return f"- {extra}"
+    prefs = (
+        "Saved preferences (ui_state.prefs) hold the user's usual kind, digits, patterns, category, budget, and buy date. "
+        "\"Remember ...\" is prefs.save, \"use my preferences\" is prefs.apply, \"forget my preferences\" is prefs.clear. "
+        "Never ask for something already in ui_state or prefs."
+    )
+    return f"- {extra}\n- {prefs}"
 
 
 def wizard_asks(lang: str) -> set[str]:
@@ -220,7 +251,11 @@ Rules:
 - Kind split (strategy.set_kind_mix) only when kind is all.
 - Do not call strategy.build_list or strategy.export_list unless the user clearly confirmed (yes / نعم).
 - For Market year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
-- For Estimate, emit estimate.value. Include `number` when they named a plate, `plate_type` when they named a kind, and `category_id` (1–50) when they named a private category. Number may be omitted to open the tab or set kind/category only.
+- For Estimate, emit estimate.value. Include `number` when they named a plate, `plate_type` when they named a kind, `category_id` (1–50) when they named a private category, and `date` (YYYY-MM-DD) when they named when they want to buy. Number may be omitted to open the tab or set kind/category/date only.
+- For Compare, emit compare.show with sides a and b. For preferences, emit prefs.save / prefs.apply / prefs.clear.
+- Questions about numbers are answered from data tools, never from memory: data.count_unsold / data.count_sold (how many), data.market_summary (typical price, total sold for a slice), data.auction_catalog (which auction was biggest), data.estimate (what a plate is worth, optionally by a date), data.compare_summary (two slices as numbers), data.prefs_echo (what did you save). Quote only their results.
+- Several steps in one message ("... then ...", "بعدين"): emit the actions in the order the user said them.
+- ui_state.visible_summary is what the user sees right now. Quote it instead of asking for it, and use it to resolve "same but ...", "the other one", "make it 5 digits".
 - Never put a number in `reply` unless it appeared in the user text, ui_state, extracted entities, or a tool result.
 - If the user says they don't care about patterns, use strategy.set_patterns with ["any"].
 - If unsure what to change on the page, emit no actions and ask one short question. Still write a reply.

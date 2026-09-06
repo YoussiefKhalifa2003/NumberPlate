@@ -17,12 +17,15 @@ import pandas as pd
 from src.clean import CATEGORY_TITLES, DATA_DIR
 from src.inventory import EXAMPLES_PATH
 from src.dashboard import (
+    CompareError,
+    auction_catalog,
     auction_event,
+    compare as market_compare,
     overview as market_overview,
     series as market_series,
     timeline as market_timeline,
 )
-from src.predict import load_artifacts, predict_plate, _auction_label, _safe_auction_no, _safe_str
+from src.predict import load_artifacts, parse_iso_date, predict_plate, _auction_label, _safe_auction_no, _safe_str
 from src.queries import QueryError, available_query, sold_query
 from src.strategy import StrategyError, export_csv, historic_hint, plan_lots, typical_sold_map
 
@@ -39,6 +42,21 @@ class PredictIn(BaseModel):
     number: str = Field(min_length=1, max_length=6)
     plate_type: str = "private"
     category_id: int = 17
+    target_date: str | None = None
+
+
+class CompareSideIn(BaseModel):
+    year: int | None = None
+    auction: int | None = None
+    channel: str | None = None
+
+
+class CompareIn(BaseModel):
+    plate_type: str = "all"
+    digits: int | None = None
+    pattern: str | None = None
+    a: CompareSideIn
+    b: CompareSideIn
 
 
 class StrategyIn(BaseModel):
@@ -86,6 +104,15 @@ def meta():
         "n_sales": market["n_sales"],
         "n_unsold": int(len(inv)),
         "examples": examples,
+        "sources": [
+            {
+                "id": "sold_book",
+                "n": int(market["n_sales"]),
+                "date_min": market["date_min"],
+                "date_max": market["date_max"],
+            },
+            {"id": "inventory", "n": int(len(inv))},
+        ],
     }
 
 
@@ -194,6 +221,46 @@ def market_auction_route(
     return data
 
 
+@app.get("/api/market/auctions")
+def market_auctions_route(plate_type: str = "all"):
+    if plate_type not in ("private", "classic", "motorcycle", "all"):
+        raise HTTPException(400, "Unknown plate kind")
+    return {"auctions": auction_catalog(plate_type)}
+
+
+def _compare_side(side: CompareSideIn) -> dict:
+    out: dict = {}
+    if side.year is not None:
+        out["year"] = int(side.year)
+    if side.auction is not None:
+        if side.year is None:
+            raise HTTPException(400, "An auction needs its year")
+        out["auction"] = int(side.auction)
+    if side.channel:
+        out["channel"] = _market_channel(side.channel)
+    if not out:
+        raise HTTPException(400, "Each side needs a year, an auction, or a channel")
+    return out
+
+
+@app.post("/api/market/compare")
+def market_compare_route(body: CompareIn):
+    if body.plate_type not in ("private", "classic", "motorcycle", "all"):
+        raise HTTPException(400, "Unknown plate kind")
+    if body.digits is not None and not (1 <= body.digits <= 5):
+        raise HTTPException(400, "Digits must be 1 to 5")
+    try:
+        return market_compare(
+            _compare_side(body.a),
+            _compare_side(body.b),
+            body.plate_type,
+            body.digits,
+            _market_pattern(body.pattern),
+        )
+    except CompareError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/api/predict")
 def predict(body: PredictIn):
     raw = body.number.strip().replace(" ", "")
@@ -202,8 +269,14 @@ def predict(body: PredictIn):
     n = int(raw)
     if n < 1 or n > 99999:
         raise HTTPException(400, "Plates here are 1 to 5 digits")
+    target = (body.target_date or "").strip() or None
+    if target:
+        try:
+            parse_iso_date(target)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     try:
-        return predict_plate(n, body.plate_type, body.category_id)
+        return predict_plate(n, body.plate_type, body.category_id, target_date=target)
     except Exception as exc:
         raise HTTPException(400, str(exc)) from exc
 

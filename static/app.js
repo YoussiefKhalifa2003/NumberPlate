@@ -307,18 +307,47 @@ function bindTabs() {
       $("panel-book").classList.toggle("is-on", btn.dataset.tab === "book");
       if ($("panel-pattern")) $("panel-pattern").classList.toggle("is-on", btn.dataset.tab === "pattern");
       $("panel-market").classList.toggle("is-on", btn.dataset.tab === "market");
+      if ($("panel-compare")) $("panel-compare").classList.toggle("is-on", btn.dataset.tab === "compare");
       syncFit(btn.dataset.tab);
       applyTheme();
-      if (btn.dataset.tab === "book") loadLedger();
-      if (btn.dataset.tab === "available") loadAvailable();
-      if (btn.dataset.tab === "market") loadMarket();
+      const prefilled = autoApplyPrefs(btn.dataset.tab);
+      if (btn.dataset.tab === "book" && !prefilled) loadLedger();
+      if (btn.dataset.tab === "available" && !prefilled) loadAvailable();
+      if (btn.dataset.tab === "market" && !prefilled) loadMarket();
+      if (btn.dataset.tab === "compare") loadCompare();
       if (btn.dataset.tab === "pattern" && typeof PatternPlan !== "undefined") PatternPlan.load();
       if (typeof Assistant !== "undefined" && Assistant.onTab) Assistant.onTab(btn.dataset.tab);
     });
   });
 }
 
-async function valuePlate(number, type, categoryId) {
+function estimateDateBounds() {
+  const y = new Date().getFullYear();
+  return { min: `${y - 1}-01-01`, max: `${y + 2}-12-31` };
+}
+
+function cleanIsoDate(raw) {
+  const s = String(raw || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+  const b = estimateDateBounds();
+  if (s < b.min || s > b.max) return "";
+  return s;
+}
+
+function setEstimateDate(raw) {
+  const el = $("estimate-date");
+  if (!el) return "";
+  const iso = cleanIsoDate(raw);
+  el.value = iso;
+  return iso;
+}
+
+function currentEstimateDate() {
+  const el = $("estimate-date");
+  return el ? cleanIsoDate(el.value) : "";
+}
+
+async function valuePlate(number, type, categoryId, targetDate) {
   setEstimateNumber(number);
   $("plate-type").value = type;
   setSkin(type);
@@ -327,12 +356,107 @@ async function valuePlate(number, type, categoryId) {
     $("plate-cat-chip").textContent = String(categoryId);
   }
   syncDigitClass();
-  const data = await jpost("/api/predict", {
+  const date = targetDate === undefined ? currentEstimateDate() : setEstimateDate(targetDate);
+  const body = {
     number: String(number),
     plate_type: type,
     category_id: Number(categoryId),
-  });
+  };
+  if (date) body.target_date = date;
+  const data = await jpost("/api/predict", body);
   renderResult(data);
+}
+
+function monthYearLabel(iso) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(iso || ""));
+  if (!m) return String(iso || "");
+  return `${I18n.monthName(Number(m[2]))} ${m[1]}`;
+}
+
+function renderAsOf(el, asOf, plateType, nDigits) {
+  if (!el) return;
+  if (!asOf) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  const when = monthYearLabel(asOf.date);
+  const pct = asOf.pct_year != null ? `${asOf.pct_year > 0 ? "+" : ""}${asOf.pct_year}%` : "";
+  const basis =
+    asOf.basis === "trend"
+      ? t("asof_basis_trend", { pct, n: String(asOf.n_recent || 0) })
+      : t("asof_basis_flat");
+  const season = asOf.season || {};
+  const monthName = I18n.monthName(asOf.month);
+  const seasonLine =
+    season.median != null && !season.thin
+      ? t("asof_season", {
+          month: monthName,
+          kind: I18n.kind(plateType),
+          digits: I18n.digitsLabel(nDigits),
+          med: aed(season.median),
+          n: String(season.n || 0),
+        })
+      : t("asof_season_thin", { month: monthName });
+  el.hidden = false;
+  el.className = `asof is-${asOf.basis}${asOf.thin ? " is-thin" : ""}`;
+  el.innerHTML = `<p class="asof-kicker">${t("asof_title", { when })}</p>
+    <p class="asof-money">${aed(asOf.mid)}</p>
+    <p class="asof-range">${t("range_to", { low: aed(asOf.low), high: aed(asOf.high) })}</p>
+    <p class="asof-note">${basis}</p>
+    <p class="asof-note asof-season">${seasonLine}</p>`;
+}
+
+function renderSignals(data) {
+  const el = $("signals-strip");
+  if (!el) return;
+  const s = data && data.signals;
+  if (!s) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  const sold = s.sold || {};
+  const stock = s.stock || {};
+  const cal = s.calendar;
+  const trendWord = sold.trend_direction ? t("forecast_" + sold.trend_direction) : t("dash");
+  const soldMain = sold.n_comps
+    ? t("sig_sold_main", { n: String(sold.n_comps), med: sold.median != null ? aed(sold.median) : t("dash") })
+    : t("sig_sold_none");
+  const soldSub = sold.own_sales
+    ? t("sig_sold_own", { n: String(sold.own_sales), trend: trendWord })
+    : t("sig_sold_trend", { trend: trendWord });
+  const stockMain = stock.in_inventory
+    ? stock.transferable
+      ? t("sig_stock_listed")
+      : t("sig_stock_locked")
+    : t("sig_stock_not_listed");
+  const stockSub = t("sig_stock_similar", { n: Number(stock.similar_unsold || 0).toLocaleString() });
+  const calMain = cal ? t("sig_cal_main", { when: monthYearLabel(cal.date), mid: aed(cal.mid) }) : t("sig_cal_none");
+  const calSub = cal
+    ? cal.season_median != null && cal.season_n >= 20
+      ? t("sig_cal_season", { med: aed(cal.season_median), n: String(cal.season_n) })
+      : t("sig_cal_basis_" + (cal.basis || "flat"))
+    : t("sig_cal_hint");
+  const card = (key, main, sub) =>
+    `<div class="signal ${key}"><p class="signal-label">${t("sig_" + key)}</p><p class="signal-main">${main}</p><p class="signal-sub">${sub}</p></div>`;
+  el.hidden = false;
+  el.innerHTML = card("sold", soldMain, soldSub) + card("stock", stockMain, stockSub) + card("calendar", calMain, calSub);
+}
+
+function renderBasedOn(meta) {
+  const el = $("based-on");
+  if (!el || !meta) return;
+  const src = meta.sources || [];
+  const book = src.find((x) => x.id === "sold_book") || { n: meta.n_sales, date_min: meta.date_min, date_max: meta.date_max };
+  const inv = src.find((x) => x.id === "inventory") || { n: meta.n_unsold };
+  const y1 = String(book.date_min || "").slice(0, 4);
+  const y2 = String(book.date_max || "").slice(0, 4);
+  el.textContent = t("based_on", {
+    sold: Number(book.n || 0).toLocaleString(),
+    years: y1 && y2 ? `${y1}-${y2}` : "",
+    unsold: Number(inv.n || 0).toLocaleString(),
+  });
 }
 
 function catChip(c) {
@@ -507,7 +631,9 @@ function renderResult(data) {
   banner.innerHTML = `<p>${headlineFor(data)}</p>${extra}`;
   $("slip-id").textContent = `${data.plate} · ${I18n.categoryTitle(data.category_id, data.category_title)} · ${I18n.kind(data.plate_type)}`;
   $("slip-mid").textContent = aed(data.mid);
+  renderAsOf($("slip-asof"), data.as_of, data.plate_type, data.n_digits);
   renderForecast($("slip-forecast"), data.trend, data.plate_type, data.n_digits);
+  renderSignals(data);
   $("slip-range").textContent = t("range_to", { low: aed(data.low), high: aed(data.high) });
   $("slip-conf").textContent = t(`conf_${data.confidence}`) || t("conf_low");
   const caveats = (data.caveats || []).map((c) => I18n.tx(c)).filter(Boolean);
@@ -1256,6 +1382,7 @@ function renderFooter(meta) {
   if (t2026 && t2026.medae) {
     $("holdout-note").textContent = t("holdout", { err: aed(t2026.medae) });
   }
+  renderBasedOn(meta);
 }
 
 function bindLang() {
@@ -1328,10 +1455,17 @@ function refreshLang() {
     }
   }
   if (typeof PatternPlan !== "undefined" && PatternPlan.refresh) PatternPlan.refresh();
+  if ($("panel-compare") && $("panel-compare").classList.contains("is-on")) {
+    fillComparePick("a");
+    fillComparePick("b");
+    if (compareUi.data) renderCompare(compareUi.data);
+  }
+  if (prefsPanelOpen()) fillPrefsPanel();
+  else renderPrefsSaved();
   applyTheme();
 }
 
-const APP_TABS = ["market", "pattern", "value", "book", "available"];
+const APP_TABS = ["market", "pattern", "value", "book", "available", "compare"];
 
 function showTab(tab) {
   const name = String(tab || "");
@@ -1353,6 +1487,8 @@ function getUiState() {
         low: lastEstimate.low,
         high: lastEstimate.high,
         status: lastEstimate.status,
+        target_date: lastEstimate.as_of ? lastEstimate.as_of.date : null,
+        as_of_mid: lastEstimate.as_of ? lastEstimate.as_of.mid : null,
       }
     : null;
   return {
@@ -1391,10 +1527,58 @@ function getUiState() {
       plate: $("plate-number") ? $("plate-number").value.trim() : "",
       plate_type: $("plate-type") ? $("plate-type").value : "private",
       category_id: $("category") && $("category").value ? Number($("category").value) : null,
+      target_date: currentEstimateDate() || null,
       last: est,
     },
     strategy: typeof PatternPlan !== "undefined" && PatternPlan.api ? PatternPlan.api.getState() : null,
+    compare: compareStateForUi(),
+    prefs: typeof Prefs !== "undefined" ? Prefs.summary() : null,
+    visible_summary: visibleSummary(tab, est),
   };
+}
+
+// One plain line about what the user is looking at, so the assistant never asks for it.
+function visibleSummary(tab, est) {
+  try {
+    if (tab === "market") {
+      const bits = [
+        marketUi.year === ALL_YEARS ? "all years" : String(marketUi.year),
+        marketUi.month ? I18n.monthName(Number(marketUi.month)) : "",
+        $("market-type") ? $("market-type").value : "all",
+        $("market-digits") && $("market-digits").value ? `${$("market-digits").value} digits` : "",
+        marketUi.channelPick || "",
+        marketUi.patternPick || "",
+      ].filter(Boolean);
+      return `Market: ${bits.join(", ")}`;
+    }
+    if (tab === "available") {
+      const d = $("av-digits") && $("av-digits").value ? `${$("av-digits").value} digits` : "";
+      return `Unsold: ${[$("av-type") ? $("av-type").value : "", d, $("av-q") ? $("av-q").value.trim() : ""].filter(Boolean).join(", ")}; ${avState.total ?? 0} plates listed`;
+    }
+    if (tab === "book") {
+      const d = $("book-digits") && $("book-digits").value ? `${$("book-digits").value} digits` : "";
+      const bits = [$("book-type") ? $("book-type").value : "", d, $("book-year") ? $("book-year").value.trim() : "", $("book-channel") ? $("book-channel").value : "", $("book-pattern") ? $("book-pattern").value : ""].filter(Boolean);
+      return `Past sales: ${bits.join(", ")}; ${state.total ?? 0} sales listed`;
+    }
+    if (tab === "value") {
+      if (!est) return "Estimate: form is empty, no result yet";
+      const asof = est.as_of_mid != null ? `, as of ${est.target_date} about ${est.as_of_mid}` : "";
+      return `Estimate: ${est.plate_type} ${est.plate}${est.category_id ? ` category ${est.category_id}` : ""} is about AED ${est.mid} today${asof}`;
+    }
+    if (tab === "compare") {
+      const c = compareStateForUi() || {};
+      const side = (s) => (s ? [s.auction != null ? `auction ${s.auction}` : "", s.year != null ? String(s.year) : "", s.channel || ""].filter(Boolean).join(" ") : "");
+      return `Compare: A = ${side(c.a) || "empty"}, B = ${side(c.b) || "empty"}${c.plate_type && c.plate_type !== "all" ? `, ${c.plate_type}` : ""}${c.digits ? `, ${c.digits} digits` : ""}`;
+    }
+    if (tab === "pattern") {
+      const s = typeof PatternPlan !== "undefined" && PatternPlan.api ? PatternPlan.api.getState() : null;
+      if (!s) return "Auction strategy: not started";
+      return `Auction strategy: kind ${s.kind || "?"}, lots ${s.n_lots ?? "?"}, date ${s.auction_date || "?"}, target ${s.target_aed ?? "?"}${s.built ? ", list built" : ""}`;
+    }
+  } catch (e) {
+    return "";
+  }
+  return "";
 }
 
 async function searchUnsold(opts) {
@@ -1540,7 +1724,7 @@ async function filterMarket(opts) {
   };
 }
 
-async function estimateFromApp(number, plateType, categoryId) {
+async function estimateFromApp(number, plateType, categoryId, targetDate) {
   const kinds = ["private", "classic", "motorcycle"];
   const type = kinds.includes(plateType) ? plateType : $("plate-type") ? $("plate-type").value : "private";
   showTab("value");
@@ -1549,6 +1733,9 @@ async function estimateFromApp(number, plateType, categoryId) {
   if (type === "private" && categoryId != null && categoryId !== "") {
     $("category").value = String(categoryId);
     $("plate-cat-chip").textContent = String(categoryId);
+  }
+  if (targetDate != null && targetDate !== "") {
+    if (!setEstimateDate(targetDate)) return { ok: false, error: t("err_date_range") };
   }
   const typed = String(number == null ? "" : number).replace(/\D/g, "").slice(0, 5);
   const n = typed
@@ -1563,6 +1750,7 @@ async function estimateFromApp(number, plateType, categoryId) {
         opened: true,
         plate_type: type,
         category_id: type === "private" && $("category") ? Number($("category").value) : null,
+        target_date: currentEstimateDate() || null,
       },
     };
   }
@@ -1577,7 +1765,17 @@ async function estimateFromApp(number, plateType, categoryId) {
   return {
     ok: true,
     result: d
-      ? { plate: d.plate, plate_type: d.plate_type, category_id: d.category_id, mid: d.mid, low: d.low, high: d.high, status: d.status }
+      ? {
+          plate: d.plate,
+          plate_type: d.plate_type,
+          category_id: d.category_id,
+          mid: d.mid,
+          low: d.low,
+          high: d.high,
+          status: d.status,
+          target_date: d.as_of ? d.as_of.date : null,
+          as_of_mid: d.as_of ? d.as_of.mid : null,
+        }
       : {},
   };
 }
@@ -1591,6 +1789,627 @@ function setLanguage(lang) {
   return { ok: true, result: { lang: I18n.get() } };
 }
 
+/* ------------------------------------------------------------------ */
+/* Compare tab                                                         */
+/* ------------------------------------------------------------------ */
+
+const compareUi = {
+  a: { mode: "year", year: null, auction: null, channel: null },
+  b: { mode: "year", year: null, auction: null, channel: null },
+  data: null,
+  catalog: null,
+  catalogKind: null,
+  years: null,
+  loadSeq: 0,
+  seeded: false,
+};
+
+function sideOut(s) {
+  const out = {};
+  if (s.mode === "year" && s.year != null) out.year = Number(s.year);
+  if (s.mode === "auction" && s.auction) {
+    const [y, n] = String(s.auction).split("-").map(Number);
+    if (y && n != null) {
+      out.year = y;
+      out.auction = n;
+    }
+  }
+  if (s.mode === "channel" && s.channel) out.channel = s.channel;
+  return out;
+}
+
+function sideFromAction(raw) {
+  const s = { mode: "year", year: null, auction: null, channel: null };
+  if (!raw) return s;
+  if (raw.auction != null && raw.year != null) {
+    s.mode = "auction";
+    s.auction = `${Number(raw.year)}-${Number(raw.auction)}`;
+  } else if (raw.channel) {
+    s.mode = "channel";
+    s.channel = raw.channel;
+  } else if (raw.year != null) {
+    s.mode = "year";
+    s.year = Number(raw.year);
+  }
+  return s;
+}
+
+function compareStateForUi() {
+  if (!$("compare-type")) return null;
+  return {
+    plate_type: $("compare-type").value || "all",
+    digits: $("compare-digits").value ? Number($("compare-digits").value) : null,
+    pattern: $("compare-pattern").value || null,
+    a: sideOut(compareUi.a),
+    b: sideOut(compareUi.b),
+    loaded: Boolean(compareUi.data),
+  };
+}
+
+async function ensureCompareLists() {
+  const kind = $("compare-type").value || "all";
+  if (!compareUi.years) {
+    try {
+      const tl = await jget("/api/market/timeline?plate_type=all");
+      compareUi.years = ((tl && tl.years) || []).map((y) => y.year).sort((a, b) => b - a);
+    } catch (e) {
+      compareUi.years = [];
+    }
+  }
+  if (!compareUi.catalog || compareUi.catalogKind !== kind) {
+    try {
+      const cat = await jget(`/api/market/auctions?plate_type=${encodeURIComponent(kind)}`);
+      compareUi.catalog = (cat && cat.auctions) || [];
+      compareUi.catalogKind = kind;
+    } catch (e) {
+      compareUi.catalog = [];
+      compareUi.catalogKind = kind;
+    }
+  }
+}
+
+function auctionOptionLabel(row) {
+  const d = formatIsoShort(row.date);
+  return t("auction_option", { n: row.auction_number, date: d, lots: Number(row.n || 0).toLocaleString() });
+}
+
+function formatIsoShort(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!m) return String(iso || "");
+  const mon = I18n.monthName(Number(m[2])).slice(0, 3);
+  return I18n.isAr() ? `${Number(m[3])} ${I18n.monthName(Number(m[2]))} ${m[1]}` : `${Number(m[3])} ${mon} ${m[1]}`;
+}
+
+function fillComparePick(side) {
+  const s = compareUi[side];
+  const sel = document.querySelector(`.compare-pick[data-side="${side}"]`);
+  const modeSel = document.querySelector(`.compare-mode[data-side="${side}"]`);
+  if (!sel || !modeSel) return;
+  modeSel.value = s.mode;
+  let html = "";
+  if (s.mode === "year") {
+    const years = compareUi.years || [];
+    if (s.year == null && years.length) s.year = side === "a" ? years[0] : years[1] != null ? years[1] : years[0];
+    html = years.map((y) => `<option value="${y}">${y}</option>`).join("");
+    sel.innerHTML = html;
+    if (s.year != null) sel.value = String(s.year);
+  } else if (s.mode === "auction") {
+    const cat = compareUi.catalog || [];
+    if (!s.auction && cat.length) {
+      const pick = side === "a" ? cat[1] || cat[0] : cat[0];
+      s.auction = `${pick.year}-${pick.auction_number}`;
+    }
+    html = cat.map((r) => `<option value="${r.year}-${r.auction_number}">${auctionOptionLabel(r)}</option>`).join("");
+    sel.innerHTML = html;
+    if (s.auction) sel.value = s.auction;
+    if (sel.value !== s.auction && cat.length) s.auction = sel.value;
+  } else {
+    if (!s.channel) s.channel = side === "a" ? "live" : "electronic";
+    html = ["live", "electronic"].map((c) => `<option value="${c}">${I18n.channel(c)}</option>`).join("");
+    sel.innerHTML = html;
+    sel.value = s.channel;
+  }
+}
+
+function readComparePick(side) {
+  const s = compareUi[side];
+  const sel = document.querySelector(`.compare-pick[data-side="${side}"]`);
+  if (!sel) return;
+  if (s.mode === "year") s.year = sel.value ? Number(sel.value) : null;
+  else if (s.mode === "auction") s.auction = sel.value || null;
+  else s.channel = sel.value || null;
+}
+
+function compareSideTitle(summary) {
+  if (!summary) return "";
+  const side = summary.side || {};
+  const bits = [];
+  if (side.auction != null) bits.push(t("side_auction", { n: side.auction, year: side.year }));
+  else if (side.year != null) bits.push(String(side.year));
+  if (side.channel) bits.push(I18n.channel(side.channel));
+  return bits.join(" · ") || t("all_years");
+}
+
+function renderCompareSide(side, s) {
+  const title = $(`compare-title-${side}`);
+  const box = $(`compare-kpis-${side}`);
+  if (!title || !box) return;
+  title.textContent = compareSideTitle(s);
+  if (!s || !s.n_sales) {
+    box.innerHTML = kpiCell(t("kpi_sales"), "0", t("compare_empty_side"));
+    return;
+  }
+  const span = s.date_first && s.date_last ? `${formatIsoShort(s.date_first)} - ${formatIsoShort(s.date_last)}` : "";
+  box.innerHTML =
+    kpiCell(t("kpi_sales"), Number(s.n_sales).toLocaleString(), I18n.auctionCount(s.n_auctions)) +
+    kpiCell(t("kpi_total"), aed(s.total), span) +
+    kpiCell(t("kpi_median"), aed(s.median), t("range_to", { low: aed(s.p10), high: aed(s.p90) })) +
+    kpiCell(t("kpi_mean"), aed(s.mean), s.top && s.top[0] ? t("compare_top", { plate: s.top[0].plate_number, v: aed(s.top[0].sale_value) }) : "");
+}
+
+function deltaCell(label, d, isMoney) {
+  if (!d) return "";
+  const abs = Number(d.abs || 0);
+  const sign = abs > 0 ? "+" : abs < 0 ? "-" : "";
+  const shown = isMoney ? aed(Math.abs(abs)) : Math.abs(abs).toLocaleString();
+  const pct = d.pct == null ? t("dash") : `${d.pct > 0 ? "+" : ""}${d.pct}%`;
+  const cls = abs > 0 ? "is-up" : abs < 0 ? "is-down" : "";
+  return `<div class="kpi delta ${cls}">
+    <p class="kpi-label">${label}</p>
+    <p class="kpi-value">${sign}${shown}</p>
+    <p class="kpi-sub">${pct} · ${t("delta_dir")}</p>
+  </div>`;
+}
+
+function mergeRows(aRows, bRows, keyOf, labelOf, valueOf) {
+  const map = new Map();
+  (aRows || []).forEach((r) => {
+    const k = keyOf(r);
+    map.set(k, { id: k, label: labelOf(r), a: valueOf(r), b: 0 });
+  });
+  (bRows || []).forEach((r) => {
+    const k = keyOf(r);
+    const cur = map.get(k) || { id: k, label: labelOf(r), a: 0, b: 0 };
+    cur.b = valueOf(r);
+    map.set(k, cur);
+  });
+  return [...map.values()].filter((r) => r.a || r.b);
+}
+
+function renderCompareCharts(data) {
+  const wrap = $("compare-charts");
+  if (!wrap) return;
+  if (!data || typeof Charts === "undefined" || !Charts.groupedBars) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  const keys = [
+    { id: "a", label: compareSideTitle(data.a), color: "var(--ink)" },
+    { id: "b", label: compareSideTitle(data.b), color: "var(--up)" },
+  ];
+  const digitRows = mergeRows(
+    data.a.by_digits,
+    data.b.by_digits,
+    (r) => String(r.n_digits),
+    (r) => I18n.digitsLabel(r.n_digits),
+    (r) => r.median
+  ).sort((x, y) => Number(x.id) - Number(y.id));
+  const gopts = { keys, bothValues: true, labelWidth: "118px" };
+  Charts.groupedBars($("compare-chart-digits"), digitRows, gopts);
+  const kindRows = mergeRows(data.a.kinds, data.b.kinds, (r) => r.id, (r) => I18n.kind(r.id), (r) => r.median);
+  Charts.groupedBars($("compare-chart-kinds"), kindRows, gopts);
+  const patRows = mergeRows(data.a.patterns, data.b.patterns, (r) => r.id, (r) => I18n.pattern(r.id), (r) => r.median);
+  Charts.groupedBars($("compare-chart-patterns"), patRows, gopts);
+  const catRows = mergeRows(
+    data.a.by_category,
+    data.b.by_category,
+    (r) => r.id,
+    (r) => I18n.categoryTitle(Number(r.id), r.label),
+    (r) => r.median
+  );
+  Charts.groupedBars($("compare-chart-category"), catRows, gopts);
+}
+
+function renderCompare(data) {
+  compareUi.data = data;
+  const note = $("compare-note");
+  if (!data) {
+    renderCompareSide("a", null);
+    renderCompareSide("b", null);
+    $("compare-deltas").innerHTML = "";
+    renderCompareCharts(null);
+    return;
+  }
+  renderCompareSide("a", data.a);
+  renderCompareSide("b", data.b);
+  const d = data.deltas || {};
+  $("compare-deltas").innerHTML =
+    deltaCell(t("kpi_sales"), d.n_sales, false) +
+    deltaCell(t("kpi_total"), d.total, true) +
+    deltaCell(t("kpi_median"), d.median, true) +
+    deltaCell(t("kpi_mean"), d.mean, true);
+  const shared = [];
+  if (data.plate_type && data.plate_type !== "all") shared.push(I18n.kind(data.plate_type));
+  if (data.digits) shared.push(I18n.digitsLabel(data.digits));
+  if (data.pattern) shared.push(I18n.pattern(data.pattern));
+  note.textContent = t("compare_note", {
+    a: compareSideTitle(data.a),
+    b: compareSideTitle(data.b),
+    shared: shared.length ? shared.join(" · ") : I18n.kind("all"),
+  });
+  renderCompareCharts(data);
+}
+
+async function loadCompare() {
+  if (!$("compare-type")) return;
+  const seq = ++compareUi.loadSeq;
+  await ensureCompareLists();
+  if (seq !== compareUi.loadSeq) return;
+  fillComparePick("a");
+  fillComparePick("b");
+  const a = sideOut(compareUi.a);
+  const b = sideOut(compareUi.b);
+  if (!Object.keys(a).length || !Object.keys(b).length) {
+    renderCompare(null);
+    $("compare-note").textContent = t("compare_pick_two");
+    return;
+  }
+  const body = {
+    plate_type: $("compare-type").value || "all",
+    digits: $("compare-digits").value ? Number($("compare-digits").value) : null,
+    pattern: $("compare-pattern").value || null,
+    a,
+    b,
+  };
+  try {
+    const data = await jpost("/api/market/compare", body);
+    if (seq !== compareUi.loadSeq) return;
+    renderCompare(data);
+  } catch (err) {
+    if (seq !== compareUi.loadSeq) return;
+    renderCompare(null);
+    $("compare-note").textContent = err.message || t("err_market");
+  }
+}
+
+function applyComparePreset(name) {
+  const years = compareUi.years || [];
+  const cat = compareUi.catalog || [];
+  if (name === "years") {
+    const y = new Date().getFullYear();
+    const cur = years.includes(y) ? y : years[0];
+    const prev = years.includes(cur - 1) ? cur - 1 : years[1] != null ? years[1] : cur;
+    compareUi.a = { mode: "year", year: prev, auction: null, channel: null };
+    compareUi.b = { mode: "year", year: cur, auction: null, channel: null };
+  } else if (name === "channels") {
+    compareUi.a = { mode: "channel", year: null, auction: null, channel: "live" };
+    compareUi.b = { mode: "channel", year: null, auction: null, channel: "electronic" };
+  } else if (name === "auctions" && cat.length >= 2) {
+    compareUi.a = { mode: "auction", year: null, auction: `${cat[1].year}-${cat[1].auction_number}`, channel: null };
+    compareUi.b = { mode: "auction", year: null, auction: `${cat[0].year}-${cat[0].auction_number}`, channel: null };
+  } else if (name === "swap") {
+    const tmp = compareUi.a;
+    compareUi.a = compareUi.b;
+    compareUi.b = tmp;
+  }
+  loadCompare();
+}
+
+function bindCompare() {
+  if (!$("compare-type")) return;
+  ["compare-type", "compare-digits", "compare-pattern"].forEach((id) =>
+    $(id).addEventListener("change", () => {
+      if (id === "compare-type") {
+        compareUi.catalog = null;
+        if (compareUi.a.mode === "auction") compareUi.a.auction = null;
+        if (compareUi.b.mode === "auction") compareUi.b.auction = null;
+      }
+      loadCompare();
+    })
+  );
+  $("compare-filters").addEventListener("submit", (e) => e.preventDefault());
+  document.querySelectorAll(".compare-mode").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      const side = sel.dataset.side;
+      compareUi[side].mode = sel.value;
+      loadCompare();
+    })
+  );
+  document.querySelectorAll(".compare-pick").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      readComparePick(sel.dataset.side);
+      loadCompare();
+    })
+  );
+  document.querySelectorAll("[data-preset]").forEach((btn) => btn.addEventListener("click", () => applyComparePreset(btn.dataset.preset)));
+  if ($("compare-swap")) $("compare-swap").addEventListener("click", () => applyComparePreset("swap"));
+  document.querySelectorAll(".compare-open").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const side = sideOut(compareUi[btn.dataset.side]);
+      openBook({
+        plate_type: $("compare-type").value,
+        digits: $("compare-digits").value,
+        pattern: $("compare-pattern").value,
+        year: side.year,
+        auction: side.auction,
+        channel: side.channel,
+      });
+    })
+  );
+}
+
+async function compareFromApp(opts) {
+  const o = opts || {};
+  const kinds = ["private", "classic", "motorcycle", "all"];
+  const patterns = ["", "repdigit", "palindrome", "round", "paired"];
+  if (!$("compare-type")) return { ok: false, error: t("err_market") };
+  if (o.plate_type && kinds.includes(o.plate_type)) $("compare-type").value = o.plate_type;
+  if (o.digits !== undefined) $("compare-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
+  if (o.pattern !== undefined) $("compare-pattern").value = o.pattern && patterns.includes(o.pattern) ? o.pattern : "";
+  if (o.a) compareUi.a = sideFromAction(o.a);
+  if (o.b) compareUi.b = sideFromAction(o.b);
+  compareUi.catalog = null;
+  showTab("compare");
+  await loadCompare();
+  const d = compareUi.data;
+  if (!d) return { ok: false, error: $("compare-note").textContent || t("err_market") };
+  return {
+    ok: true,
+    result: {
+      a: { label: compareSideTitle(d.a), n_sales: d.a.n_sales, median: d.a.median, total: d.a.total },
+      b: { label: compareSideTitle(d.b), n_sales: d.b.n_sales, median: d.b.median, total: d.b.total },
+      deltas: d.deltas,
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Preferences                                                         */
+/* ------------------------------------------------------------------ */
+
+function prefsPanelOpen() {
+  return $("prefs-panel") && !$("prefs-panel").hidden;
+}
+
+function togglePrefsPanel(force) {
+  const panel = $("prefs-panel");
+  const btn = $("prefs-btn");
+  if (!panel || !btn) return;
+  const open = force === undefined ? panel.hidden : Boolean(force);
+  panel.hidden = !open;
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.classList.toggle("is-on", open);
+  if (open) fillPrefsPanel();
+}
+
+function fillPrefsCategories() {
+  const sel = $("prefs-category");
+  if (!sel || !lastMeta) return;
+  const keep = sel.value;
+  sel.innerHTML =
+    `<option value="">${t("any")}</option>` +
+    lastMeta.categories.map((c) => `<option value="${c.category_id}">${I18n.categoryTitle(c.category_id, c.category_title)}</option>`).join("");
+  sel.value = keep;
+}
+
+function fillPrefsPanel() {
+  if (typeof Prefs === "undefined" || !$("prefs-panel")) return;
+  const p = Prefs.get();
+  fillPrefsCategories();
+  $("prefs-kind").value = p.kind || "";
+  $("prefs-digits").value = p.digits ? String(p.digits) : "";
+  $("prefs-category").value = p.category_id ? String(p.category_id) : "";
+  $("prefs-category-wrap").hidden = Boolean(p.kind) && p.kind !== "private";
+  $("prefs-budget").value = p.budget_aed ? Number(p.budget_aed).toLocaleString("en-AE") : "";
+  const b = estimateDateBounds();
+  $("prefs-date").min = b.min;
+  $("prefs-date").max = b.max;
+  $("prefs-date").value = p.target_date || "";
+  $("prefs-auto").checked = Prefs.autoOn();
+  const chips = $("prefs-pattern-chips");
+  chips.innerHTML = Prefs.PATTERNS.map(
+    (id) =>
+      `<button type="button" class="prefs-chip${(p.patterns || []).includes(id) ? " is-on" : ""}" data-pat="${id}">${I18n.pattern(id)}</button>`
+  ).join("");
+  chips.querySelectorAll(".prefs-chip").forEach((chip) => chip.addEventListener("click", () => chip.classList.toggle("is-on")));
+  renderPrefsSaved();
+}
+
+function renderPrefsSaved() {
+  const el = $("prefs-saved");
+  if (!el || typeof Prefs === "undefined") return;
+  const p = Prefs.get();
+  if (Prefs.isEmpty()) {
+    el.textContent = t("prefs_none");
+    $("prefs-btn").classList.remove("has-prefs");
+    return;
+  }
+  $("prefs-btn").classList.add("has-prefs");
+  const bits = [];
+  if (p.kind) bits.push(I18n.kind(p.kind));
+  if (p.digits) bits.push(I18n.digitsLabel(p.digits));
+  if (p.patterns && p.patterns.length) bits.push(p.patterns.map((x) => I18n.pattern(x)).join(", "));
+  if (p.category_id) bits.push(t("category_n", { n: p.category_id }));
+  if (p.budget_aed) bits.push(aed(p.budget_aed));
+  if (p.target_date) bits.push(monthYearLabel(p.target_date));
+  el.textContent = t("prefs_summary", { list: bits.join(" · ") });
+}
+
+function readPrefsPanel() {
+  const pats = [...$("prefs-pattern-chips").querySelectorAll(".prefs-chip.is-on")].map((c) => c.dataset.pat);
+  return {
+    kind: $("prefs-kind").value || null,
+    digits: $("prefs-digits").value ? Number($("prefs-digits").value) : null,
+    patterns: pats,
+    category_id: $("prefs-category").value ? Number($("prefs-category").value) : null,
+    budget_aed: $("prefs-budget").value ? Number($("prefs-budget").value.replace(/[^\d]/g, "")) : null,
+    target_date: $("prefs-date").value || null,
+  };
+}
+
+function currentTabName() {
+  return document.querySelector(".tab.is-on")?.dataset.tab || "market";
+}
+
+// Apply saved preferences onto one tab, through the same setters the UI and the assistant use.
+async function applyPrefs(tab) {
+  if (typeof Prefs === "undefined" || Prefs.isEmpty()) return { ok: false, error: t("prefs_none") };
+  const p = Prefs.get();
+  const name = APP_TABS.includes(tab) ? tab : currentTabName();
+  const searchKind = p.kind && p.kind !== "all" ? p.kind : undefined;
+  if (name === "market") {
+    await filterMarket({ plate_type: p.kind || undefined, digits: p.digits ?? undefined, pattern: Prefs.toMarketPattern(p.patterns) || undefined });
+  } else if (name === "available") {
+    await searchUnsold({ plate_type: searchKind, digits: p.digits ?? null });
+  } else if (name === "book") {
+    await searchSold({
+      plate_type: searchKind,
+      digits: p.digits ?? null,
+      pattern: Prefs.toMarketPattern(p.patterns) || null,
+      category_id: searchKind === "private" ? p.category_id ?? null : null,
+    });
+  } else if (name === "value") {
+    showTab("value");
+    if (searchKind) {
+      $("plate-type").value = searchKind;
+      setSkin(searchKind);
+    }
+    if (p.category_id && $("plate-type").value === "private") {
+      $("category").value = String(p.category_id);
+      $("plate-cat-chip").textContent = String(p.category_id);
+    }
+    if (p.target_date) setEstimateDate(p.target_date);
+  } else if (name === "compare") {
+    if ($("compare-type") && p.kind) $("compare-type").value = p.kind;
+    if ($("compare-digits")) $("compare-digits").value = p.digits ? String(p.digits) : "";
+    if ($("compare-pattern")) $("compare-pattern").value = Prefs.toMarketPattern(p.patterns) || "";
+    compareUi.catalog = null;
+    showTab("compare");
+    await loadCompare();
+  } else if (name === "pattern") {
+    showTab("pattern");
+    const api = typeof PatternPlan !== "undefined" ? PatternPlan.api : null;
+    if (api) {
+      const st = api.getState() || {};
+      if (p.kind && !st.kind) api.setKind(p.kind);
+      if (p.patterns && p.patterns.length && !(st.prefer || []).length) api.setPrefer(p.patterns);
+      if (p.budget_aed && !st.target_aed && p.budget_aed >= 50000) api.setTarget(p.budget_aed);
+      if (p.target_date && !st.auction_date) api.setDate(p.target_date);
+      try {
+        api.gotoStep(api.firstIncompleteStep());
+      } catch (e) {
+        /* keep step */
+      }
+    }
+  }
+  Prefs.markApplied(name);
+  return { ok: true, result: { tab: name, prefs: Prefs.summary() } };
+}
+
+// Once per tab per session, when the toggle is on. Returns true when it took over the tab's load.
+function autoApplyPrefs(tab) {
+  if (typeof Prefs === "undefined" || !Prefs.autoOn() || Prefs.isEmpty()) return false;
+  if (!["market", "available", "book", "value", "compare"].includes(tab)) return false;
+  if (Prefs.wasApplied(tab)) return false;
+  Prefs.markApplied(tab);
+  if (tab === "value") {
+    const p = Prefs.get();
+    const kind = p.kind && p.kind !== "all" ? p.kind : null;
+    if (kind && !$("plate-number").value) {
+      $("plate-type").value = kind;
+      setSkin(kind);
+    }
+    if (p.category_id && $("plate-type").value === "private") {
+      $("category").value = String(p.category_id);
+      $("plate-cat-chip").textContent = String(p.category_id);
+    }
+    if (p.target_date && !$("estimate-date").value) setEstimateDate(p.target_date);
+    return false;
+  }
+  if (tab === "compare") {
+    const p = Prefs.get();
+    if (p.kind) $("compare-type").value = p.kind;
+    if (p.digits) $("compare-digits").value = String(p.digits);
+    const mp = Prefs.toMarketPattern(p.patterns);
+    if (mp) $("compare-pattern").value = mp;
+    return false;
+  }
+  // Data tabs: the apply call runs the load itself.
+  setTimeout(() => applyPrefs(tab), 0);
+  return true;
+}
+
+function prefsSaveFromApp(partial) {
+  if (typeof Prefs === "undefined") return { ok: false, error: t("err_boot", { msg: "prefs" }) };
+  const before = Prefs.summary();
+  const after = Prefs.set(partial || {}, true);
+  if (JSON.stringify(Prefs.summary()) === JSON.stringify(before) && Prefs.isEmpty()) {
+    return { ok: false, error: t("prefs_nothing") };
+  }
+  if (prefsPanelOpen()) fillPrefsPanel();
+  renderPrefsSaved();
+  return { ok: true, result: { prefs: Prefs.summary(), saved_at: after.saved_at } };
+}
+
+function prefsClearFromApp() {
+  if (typeof Prefs === "undefined") return { ok: false, error: t("err_boot", { msg: "prefs" }) };
+  Prefs.clear();
+  if (prefsPanelOpen()) fillPrefsPanel();
+  renderPrefsSaved();
+  return { ok: true, result: { prefs: {} } };
+}
+
+function bindPrefs() {
+  if (!$("prefs-btn") || typeof Prefs === "undefined") return;
+  $("prefs-btn").addEventListener("click", () => togglePrefsPanel());
+  document.addEventListener("click", (e) => {
+    if (!prefsPanelOpen()) return;
+    const wrap = document.querySelector(".prefs-wrap");
+    if (wrap && !wrap.contains(e.target)) togglePrefsPanel(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && prefsPanelOpen()) togglePrefsPanel(false);
+  });
+  $("prefs-kind").addEventListener("change", () => {
+    const k = $("prefs-kind").value;
+    $("prefs-category-wrap").hidden = Boolean(k) && k !== "private";
+  });
+  $("prefs-budget").addEventListener("input", (e) => {
+    const digits = e.target.value.replace(/[^\d]/g, "");
+    e.target.value = digits ? Number(digits).toLocaleString("en-AE") : "";
+  });
+  $("prefs-auto").addEventListener("change", () => Prefs.setAuto($("prefs-auto").checked));
+  $("prefs-save").addEventListener("click", () => {
+    Prefs.set(readPrefsPanel(), false);
+    Prefs.setAuto($("prefs-auto").checked);
+    fillPrefsPanel();
+    flashPrefs(t("prefs_saved_flash"));
+  });
+  $("prefs-apply").addEventListener("click", async () => {
+    Prefs.set(readPrefsPanel(), false);
+    Prefs.setAuto($("prefs-auto").checked);
+    fillPrefsPanel();
+    const out = await applyPrefs(currentTabName());
+    flashPrefs(out.ok ? t("prefs_applied_flash", { tab: t("tab_" + ({ pattern: "strategy", value: "estimate", book: "sales", available: "unsold" }[out.result.tab] || out.result.tab)) }) : out.error);
+    togglePrefsPanel(false);
+  });
+  $("prefs-clear").addEventListener("click", () => {
+    Prefs.clear();
+    fillPrefsPanel();
+    flashPrefs(t("prefs_cleared_flash"));
+  });
+  renderPrefsSaved();
+}
+
+function flashPrefs(msg) {
+  const el = $("prefs-saved");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("is-flash");
+  setTimeout(() => el.classList.remove("is-flash"), 1400);
+}
+
 const App = {
   showTab,
   getUiState,
@@ -1599,6 +2418,10 @@ const App = {
   filterMarket,
   estimate: estimateFromApp,
   setLanguage,
+  compare: compareFromApp,
+  prefsSave: prefsSaveFromApp,
+  prefsApply: applyPrefs,
+  prefsClear: prefsClearFromApp,
 };
 
 async function boot() {
@@ -1607,12 +2430,14 @@ async function boot() {
   bindTabs();
   bindTheme();
   bindSaleModal();
+  bindCompare();
+  bindPrefs();
   const meta = await jget("/api/meta");
   lastMeta = meta;
   fillCategories(meta.categories);
   renderBookHeader(meta);
   renderFooter(meta);
-  loadMarket();
+  if (!autoApplyPrefs("market")) loadMarket();
 
   $("plate-type").addEventListener("change", () => setSkin($("plate-type").value));
   $("category").addEventListener("change", () => {
@@ -1627,6 +2452,20 @@ async function boot() {
   if ($("estimate-number")) {
     $("estimate-number").addEventListener("input", (e) => {
       setEstimateNumber(e.target.value);
+    });
+  }
+  if ($("estimate-date")) {
+    const b = estimateDateBounds();
+    $("estimate-date").min = b.min;
+    $("estimate-date").max = b.max;
+    $("estimate-date").addEventListener("change", () => {
+      // A result is on screen: re-price for the new date without another click.
+      if (!lastEstimate) return;
+      const n = $("plate-number").value.trim();
+      if (!n) return;
+      const type = $("plate-type").value;
+      const cat = type === "classic" ? 0 : type === "motorcycle" ? 1 : $("category").value;
+      valuePlate(n, type, cat).catch(() => {});
     });
   }
   $("value-form").addEventListener("submit", (e) => {

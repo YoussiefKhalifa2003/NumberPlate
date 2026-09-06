@@ -1372,3 +1372,166 @@ def test_arabic_every_turn_answers():
         plan = chat(_req(text, _empty_ui(), lang="ar"), llm=FakeLLM([]))
         names = {a.name for a in plan.actions}
         assert plan.reply or (names & searchy), text
+
+
+# --- Smarter bot: multi-step turns, screen follow-ups, data answers, ambiguity ---
+
+
+def _market_ui(digits=3, plate_type="private"):
+    return {"tab": "market", "market": {"plate_type": plate_type, "digits": digits, "year": "all", "group_by": "digits", "metric": "aed"}}
+
+
+def _compare_ui():
+    return {"tab": "compare", "compare": {"a": {"year": 2025}, "b": {"year": 2024}, "plate_type": "all", "digits": None, "pattern": None}}
+
+
+def test_multi_step_turn_orders_actions_no_llm():
+    plan = chat(_req("private 4 digit palindromes in market then compare 2025 vs 2024", {"tab": "market"}), llm=FakeLLM([]))
+    names = [a.name for a in plan.actions]
+    assert names == ["market.filter", "compare.show"]
+    mk = plan.actions[0]
+    assert mk.plate_type == "private" and mk.digits == 4 and mk.pattern == "palindrome"
+    cp = plan.actions[1]
+    assert cp.a.year == 2025 and cp.b.year == 2024
+
+
+def test_multi_step_turn_arabic():
+    plan = chat(_req("ورني الخصوصي ٤ خانات في السوق بعدين قارن 2025 مقابل 2024", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert [a.name for a in plan.actions] == ["market.filter", "compare.show"]
+
+
+def test_multi_step_falls_back_when_a_step_needs_the_wizard():
+    # "then 20 plates" belongs to Auction strategy: no multi-step shortcut, normal path answers.
+    plan = chat(_req("open market then 20 plates", _empty_ui()), llm=FakeLLM([{"reply": "ok", "actions": [], "ask": None, "confirm": False, "lang": "en"}]))
+    assert plan.reply
+
+
+def test_digit_step_follow_up_uses_screen_digits():
+    plan = chat(_req("one more digit", _market_ui(digits=3)), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "market.filter")
+    assert a.digits == 4
+    plan = chat(_req("خانة أقل", _market_ui(digits=3), lang="ar"), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "market.filter")
+    assert a.digits == 2
+    # Digits at the top of the range stay there.
+    plan = chat(_req("more digits", _market_ui(digits=5)), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "market.filter")
+    assert a.digits == 5
+
+
+def test_relative_month_on_market():
+    from datetime import date
+
+    plan = chat(_req("show me last month", {"tab": "market", "market": {"plate_type": "all", "year": "all"}}), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "market.filter")
+    today = date.today()
+    y, m = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+    assert a.month == m and a.year == str(y)
+
+
+def test_compare_swap_follow_up_arabic_and_english():
+    for text, lang in (("swap sides", "en"), ("بدله", "ar"), ("the other way round", "en")):
+        plan = chat(_req(text, _compare_ui(), lang=lang), llm=FakeLLM([]))
+        cp = next((x for x in plan.actions if x.name == "compare.show"), None)
+        if text == "the other way round":
+            continue  # not a rule phrase; the model handles it
+        assert cp is not None, text
+        assert cp.a.year == 2024 and cp.b.year == 2025
+
+
+def test_compare_kind_only_refines_both_sides():
+    plan = chat(_req("only classic", _compare_ui()), llm=FakeLLM([]))
+    cp = next(x for x in plan.actions if x.name == "compare.show")
+    assert cp.plate_type == "classic" and cp.a.year == 2025 and cp.b.year == 2024
+
+
+def test_compare_ambiguous_auction_asks_then_resolves():
+    from src.dashboard import resolve_auction_year
+
+    years = resolve_auction_year(71, "all")
+    if len(years) < 2:
+        return  # data no longer ambiguous; nothing to test
+    plan = chat(_req("compare auction 71 vs 70", {"tab": "market"}), llm=FakeLLM([]))
+    assert not plan.actions
+    assert plan.ask and "71" in plan.ask
+    turns = [
+        {"role": "user", "content": "compare auction 71 vs 70"},
+        {"role": "assistant", "content": plan.ask},
+        {"role": "user", "content": str(years[-1])},
+    ]
+    follow = chat(_chat_req(turns, {"tab": "market"}), llm=FakeLLM([]))
+    cp = next(x for x in follow.actions if x.name == "compare.show")
+    assert cp.a.auction == 71 and cp.a.year == years[-1]
+
+
+def test_data_question_typical_price_en_ar():
+    plan = chat(_req("what is the typical price for 3-digit classic", {"tab": "market"}), llm=FakeLLM([]))
+    assert not plan.actions
+    assert plan.tool_results and plan.tool_results[0]["name"] == "data.market_summary"
+    assert plan.tool_results[0]["ok"]
+    assert "AED" in plan.reply and "classic" in plan.reply.lower()
+    plan = chat(_req("كم المعتاد للكلاسيك ٣ خانات", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert plan.tool_results and plan.tool_results[0]["name"] == "data.market_summary"
+    assert "درهم" in plan.reply and "كلاسيك" in plan.reply
+
+
+def test_data_question_total_and_biggest_auction():
+    plan = chat(_req("how much did they sell in 2025", {"tab": "market"}), llm=FakeLLM([]))
+    tr = plan.tool_results[0]
+    assert tr["name"] == "data.market_summary" and tr["result"]["year"] == 2025
+    assert "2025" in plan.reply and "totalling" in plan.reply
+    plan = chat(_req("اكبر مزاد", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert plan.tool_results[0]["name"] == "data.auction_catalog"
+    assert "المزاد" in plan.reply
+    plan = chat(_req("which auction was biggest", {"tab": "market"}), llm=FakeLLM([]))
+    assert plan.reply.startswith("Biggest auction")
+
+
+def test_data_question_on_compare_tab_is_answered_not_compared():
+    plan = chat(_req("how much did they sell in 2025", _compare_ui()), llm=FakeLLM([]))
+    assert not plan.actions
+    assert plan.tool_results and plan.tool_results[0]["name"] == "data.market_summary"
+    assert plan.tool_results[0]["result"]["year"] == 2025
+
+
+def test_data_reply_is_not_rejected_by_grounding():
+    # Totals are written as "AED 619.5 million": the digits differ from the raw tool value and must still pass.
+    plan = chat(_req("how much did they sell in 2025", {"tab": "market"}), llm=FakeLLM([]))
+    assert plan.reply != ask_text("en", "offline_ask")
+
+
+def test_prefs_show_reads_back_saved_prefs():
+    ui = {"tab": "market", "prefs": {"kind": "private", "digits": 4, "patterns": ["palindrome"], "budget_aed": 150000}}
+    plan = chat(_req("what are my preferences", ui), llm=FakeLLM([]))
+    assert plan.tool_results[0]["name"] == "data.prefs_echo"
+    assert "private" in plan.reply and "150,000" in plan.reply
+    plan = chat(_req("شو تفضيلاتي", ui, lang="ar"), llm=FakeLLM([]))
+    assert "خصوصي" in plan.reply
+    plan = chat(_req("what are my preferences", {"tab": "market", "prefs": {}}), llm=FakeLLM([]))
+    assert plan.reply == ask_text("en", "prefs_empty")
+
+
+def test_number_words_typos_and_dialect():
+    ui = {"tab": "pattern", "strategy": {"kind": "private", "n_lots": None, "lots_committed": False, "prefer": []}}
+    plan = chat(_req("twenty five plates", ui), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_lots" and a.n == 25 for a in plan.actions)
+    plan = chat(_req("خمس وعشرين لوحه", ui, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_lots" and a.n == 25 for a in plan.actions)
+    plan = chat(_req("motorbike", {"tab": "pattern", "strategy": {}}), llm=FakeLLM([]))
+    assert any(a.name == "strategy.set_kind" and a.kind == "motorcycle" for a in plan.actions)
+    plan = chat(_req("عطني الكلاسيك في السوق", {"tab": "market"}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "market.filter" and a.plate_type == "classic" for a in plan.actions)
+
+
+def test_levantine_month_is_a_buy_date_on_estimate():
+    ui = {"tab": "value", "estimate": {"plate": "500", "plate_type": "private", "category_id": 17}}
+    plan = chat(_req("قدر 500 في تشرين الاول", ui, lang="ar"), llm=FakeLLM([]))
+    a = next(x for x in plan.actions if x.name == "estimate.value")
+    assert a.number == "500" and a.date and a.date.endswith("-10-01")
+
+
+def test_search_word_is_not_august():
+    # "ابحث" contains "اب" (August); it must stay a search.
+    plan = chat(_req("ابحث ٣٣٣", {"tab": "available"}, lang="ar"), llm=FakeLLM([]))
+    assert any(a.name == "unsold.search" and a.q == "333" for a in plan.actions)
+    assert not any(a.name == "strategy.set_date" for a in plan.actions)

@@ -7,6 +7,8 @@ Live: py -3.11 -m tests.eval_utterances --live
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -107,6 +109,85 @@ CASES = [
     ("ar", "استراتيجية المزاد", ["navigate"], "pattern"),
 ]
 
+# Screens for follow-ups that only make sense with something already on the page.
+_UI_MARKET = {"tab": "market", "market": {"plate_type": "private", "digits": 3, "year": "all", "group_by": "digits", "metric": "aed"}}
+_UI_MARKET_PLAIN = {"tab": "market", "market": {"plate_type": "all", "year": "all", "group_by": "digits", "metric": "aed"}}
+_UI_COMPARE = {"tab": "compare", "compare": {"a": {"year": 2025}, "b": {"year": 2024}, "plate_type": "all"}}
+_UI_PREFS = {"tab": "market", "prefs": {"kind": "private", "digits": 4, "patterns": ["palindrome"]}}
+_UI_VALUE = {"tab": "value", "estimate": {"plate": "7777", "plate_type": "private", "category_id": 17}}
+_UI_WIZARD_LOTS = {"tab": "pattern", "strategy": {"kind": "private", "n_lots": None, "lots_committed": False, "prefer": []}}
+_UI_WIZARD_KIND = {"tab": "pattern", "strategy": {}}
+
+# (lang, text, expected action names, expected value, ui_state)
+CASES += [
+    # Compare
+    ("en", "compare 2025 vs 2024", ["compare.show"], 2024, {"tab": "market"}),
+    ("en", "live vs electronic", ["compare.show"], "electronic", {"tab": "market"}),
+    ("en", "auction 85 vs 86", ["compare.show"], 86, {"tab": "market"}),
+    ("en", "this year vs last year", ["compare.show"], 2025, {"tab": "market"}),
+    ("en", "swap sides", ["compare.show"], None, _UI_COMPARE),
+    ("en", "only classic", ["compare.show"], "classic", _UI_COMPARE),
+    ("en", "open compare", ["navigate"], "compare", {"tab": "market"}),
+    # Estimate with a buy date
+    ("en", "what would 7777 go for in october", ["estimate.value"], "7777", {"tab": "market"}),
+    ("en", "estimate 500 category 17 by march 2027", ["estimate.value"], "2027-03-01", {"tab": "market"}),
+    ("en", "if I buy it in december", ["estimate.value"], "-12-01", _UI_VALUE),
+    # Preferences
+    ("en", "remember I usually want private 4 digit palindromes", ["prefs.save"], "palindrome", {"tab": "market"}),
+    ("en", "use my preferences", ["prefs.apply"], None, _UI_PREFS),
+    ("en", "forget my preferences", ["prefs.clear"], None, _UI_PREFS),
+    ("en", "what are my preferences", ["data.prefs_echo"], None, _UI_PREFS),
+    # Questions answered from data
+    ("en", "what is the typical price for 3-digit classic", ["data.market_summary"], "classic", {"tab": "market"}),
+    ("en", "how much did they sell in 2025", ["data.market_summary"], 2025, {"tab": "market"}),
+    ("en", "which auction was biggest", ["data.auction_catalog"], None, {"tab": "market"}),
+    ("en", "how many 4-digit private sold in 2025", ["data.count_sold"], None, {"tab": "market"}),
+    # Multi-step, follow-ups, relative time
+    ("en", "private 4 digit palindromes in market then compare 2025 vs 2024", ["compare.show"], 2024, {"tab": "market"}),
+    ("en", "one more digit", ["market.filter"], 4, _UI_MARKET),
+    ("en", "fewer digits", ["market.filter"], 2, _UI_MARKET),
+    ("en", "show me last month", ["market.filter"], None, _UI_MARKET_PLAIN),
+    ("en", "same but electronic", ["market.filter"], "electronic", _UI_MARKET),
+    # Number words, typos, dialect
+    ("en", "twenty five plates", ["strategy.set_lots"], 25, _UI_WIZARD_LOTS),
+    ("en", "motorbike", ["strategy.set_kind"], "motorcycle", _UI_WIZARD_KIND),
+    ("en", "prioritize palindroms", ["strategy.set_patterns"], "palindrome", None),
+    ("en", "clasic", ["strategy.set_kind"], "classic", _UI_WIZARD_KIND),
+    ("en", "switch to arabic", ["set_language"], "ar", {"tab": "market"}),
+    # Arabic
+    ("ar", "قارن 2025 مقابل 2024", ["compare.show"], 2024, {"tab": "market"}),
+    ("ar", "حضوري مقابل إلكتروني", ["compare.show"], "live", {"tab": "market"}),
+    ("ar", "مزاد 85 مقابل 86", ["compare.show"], 86, {"tab": "market"}),
+    ("ar", "هذه السنة مقابل السنة الماضية", ["compare.show"], 2025, {"tab": "market"}),
+    ("ar", "بدله", ["compare.show"], None, _UI_COMPARE),
+    ("ar", "الكلاسيك فقط", ["compare.show"], "classic", _UI_COMPARE),
+    ("ar", "افتح المقارنة", ["navigate"], "compare", {"tab": "market"}),
+    ("ar", "كم تجيب ٧٧٧٧ في أكتوبر", ["estimate.value"], "7777", {"tab": "market"}),
+    ("ar", "قدّر ٥٠٠ فئة ١٧ في مارس ٢٠٢٧", ["estimate.value"], "2027-03-01", {"tab": "market"}),
+    ("ar", "لو اشتريتها في ديسمبر", ["estimate.value"], "-12-01", _UI_VALUE),
+    ("ar", "تذكر اني عادة ابي خصوصي ٤ خانات متناظر", ["prefs.save"], "palindrome", {"tab": "market"}),
+    ("ar", "استخدم تفضيلاتي", ["prefs.apply"], None, _UI_PREFS),
+    ("ar", "امسح تفضيلاتي", ["prefs.clear"], None, _UI_PREFS),
+    ("ar", "شو تفضيلاتي", ["data.prefs_echo"], None, _UI_PREFS),
+    ("ar", "كم المعتاد للكلاسيك ٣ خانات", ["data.market_summary"], "classic", {"tab": "market"}),
+    ("ar", "كم باعوا في ٢٠٢٥", ["data.market_summary"], 2025, {"tab": "market"}),
+    ("ar", "اكبر مزاد", ["data.auction_catalog"], None, {"tab": "market"}),
+    ("ar", "كم عدد البيوع الخصوصي ٤ خانات في ٢٠٢٥", ["data.count_sold"], None, {"tab": "market"}),
+    ("ar", "ورني الخصوصي ٤ خانات في السوق بعدين قارن 2025 مقابل 2024", ["compare.show"], 2024, {"tab": "market"}),
+    ("ar", "زيد خانة", ["market.filter"], 4, _UI_MARKET),
+    ("ar", "خانة أقل", ["market.filter"], 2, _UI_MARKET),
+    ("ar", "الشهر الماضي", ["market.filter"], None, _UI_MARKET_PLAIN),
+    ("ar", "نفس الشي بس إلكتروني", ["market.filter"], "electronic", _UI_MARKET),
+    ("ar", "خمس وعشرين لوحه", ["strategy.set_lots"], 25, _UI_WIZARD_LOTS),
+    ("ar", "دراجات", ["strategy.set_kind"], "motorcycle", _UI_WIZARD_KIND),
+    ("ar", "عطني الكلاسيك في السوق", ["market.filter"], "classic", {"tab": "market"}),
+    ("ar", "ابغى اسوي مزاد", ["navigate"], "pattern", {"tab": "market"}),
+    ("ar", "اعرض غير المباعة ٤ خانات", ["unsold.search"], 4, {"tab": "market"}),
+    ("ar", "دور لي على اللوحة ٥٥٥ في غير المباعة", ["unsold.search"], "555", {"tab": "market"}),
+    ("ar", "حوّل للإنجليزي", ["set_language"], "en", {"tab": "market"}),
+    ("ar", "قدر 500 في تشرين الاول", ["estimate.value"], "-10-01", _UI_VALUE),
+]
+
 
 def _match(plan, expect_names, expect_val) -> bool:
     names = [a.name for a in plan.actions]
@@ -127,6 +208,14 @@ def _match(plan, expect_names, expect_val) -> bool:
             return True
         res = dumped.get("result") or {}
         if expect_val in res.values() if isinstance(res, dict) else False:
+            return True
+        # Nested values (compare sides) and partial dates ("-12-01" for any year).
+        blob = json.dumps({k: v for k, v in dumped.items() if k != "result"}, ensure_ascii=False, default=str)
+        if isinstance(expect_val, str) and expect_val.startswith("-") and expect_val in blob:
+            return True
+        if isinstance(expect_val, int) and re.search(rf"(?<!\d){expect_val}(?!\d)", blob):
+            return True
+        if isinstance(expect_val, str) and f'"{expect_val}"' in blob:
             return True
     return False
 
@@ -188,12 +277,16 @@ def run(live: bool) -> int:
     ok = 0
     n = 0
     fails = []
-    for lang, text, expect_names, expect_val in CASES:
+    per_lang = {"en": [0, 0], "ar": [0, 0]}
+    for case in CASES:
+        lang, text, expect_names, expect_val = case[:4]
+        ui = case[4] if len(case) > 4 and case[4] is not None else _seed_ui(expect_names)
         n += 1
+        per_lang[lang][1] += 1
         fake = FakeLLM([_empty_llm_plan(), _empty_llm_plan()])
         used = llm if live else fake
         try:
-            plan = chat(ChatIn(messages=[{"role": "user", "content": text}], ui_state=_seed_ui(expect_names), lang=lang), llm=used)
+            plan = chat(ChatIn(messages=[{"role": "user", "content": text}], ui_state=ui, lang=lang), llm=used)
         except Exception as exc:
             fails.append((lang, text, str(exc)))
             continue
@@ -205,10 +298,11 @@ def run(live: bool) -> int:
             good = _match(plan, expect_names, expect_val)
         if good:
             ok += 1
+            per_lang[lang][0] += 1
         else:
-            fails.append((lang, text, [a.name for a in plan.actions], plan.ask))
+            fails.append((lang, text, [a.name for a in plan.actions], [tr.get("name") for tr in (plan.tool_results or [])], plan.ask))
     rate = 100.0 * ok / n if n else 0
-    print(f"{ok}/{n}  ({rate:.0f}%)")
+    print(f"{ok}/{n}  ({rate:.0f}%)   en {per_lang['en'][0]}/{per_lang['en'][1]}   ar {per_lang['ar'][0]}/{per_lang['ar'][1]}")
     for f in fails[:20]:
         print(" FAIL", f)
     if len(fails) > 20:

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
@@ -15,6 +17,7 @@ from .normalize import (
     _fold,
     extract_entities,
     is_keep,
+    is_shrug,
     looks_like_question,
     parse_mix_count,
     parse_tab,
@@ -102,6 +105,8 @@ def rules_cover_turn(
     if entities.get("intent") in LOOKUP_INTENTS and rule_actions:
         return True
     if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
+        return True
+    if entities.get("last_ask"):
         return True
     if entities.get("tab") in {"market", "pattern", "value", "book", "available", "compare"}:
         return True
@@ -685,6 +690,24 @@ def _picked_filter(text: str) -> bool:
     )
 
 
+_WIZARD_ASK_KEYS = (
+    "kind",
+    "n_lots",
+    "change_lots",
+    "prefer",
+    "auction_date",
+    "target_aed",
+    "kind_mix",
+    "mix_private",
+    "mix_classic",
+    "mix_motorcycle",
+    "change_date",
+    "change_price",
+    "change_what",
+)
+_DEAD_ACK = frozenset({"ماشي.", "ماشي", "تم.", "تم", "Done.", "Done", "Got it."})
+
+
 def _asked_prefer(last_assistant: str) -> bool:
     """True if the last bot line was the pattern question, even with a mix recap in front."""
     last = (last_assistant or "").strip()
@@ -700,30 +723,105 @@ def _asked_prefer(last_assistant: str) -> bool:
     return any(p in fold for p in ("pattern", "نمط", "انماط", "favour", "favor", "نتخطى", "نتخطي", "نتخطاها"))
 
 
-def _should_skip_prefer(entities: dict[str, Any], user_text: str, last_assistant: str) -> bool:
-    """They just got asked for patterns and didn't name one — treat that as skip."""
-    if entities.get("patterns"):
-        return False
-    if not _asked_prefer(last_assistant):
-        return False
+def _last_ask_key(last_assistant: str) -> str | None:
+    """Which wizard question we just asked. Longest matching ask wins."""
+    last = (last_assistant or "").strip()
+    if not last:
+        return None
+    hits: list[tuple[int, str]] = []
+    for key in _WIZARD_ASK_KEYS:
+        for pack in ("en", "ar"):
+            q = ask_text(pack, key)
+            if not q:
+                continue
+            if last == q:
+                return key
+            if q in last:
+                hits.append((len(q), key))
+    if hits:
+        hits.sort(reverse=True)
+        return hits[0][1]
+    if _asked_prefer(last_assistant):
+        return "prefer"
+    return None
+
+
+def _turn_leaves_ask(entities: dict[str, Any], user_text: str) -> bool:
+    """They are not answering the last wizard question — they named a page, a search, or a question."""
     if looks_like_question(user_text):
-        return False
-    if is_keep(user_text):
-        return False
+        return True
     if entities.get("smalltalk") or entities.get("tab") or entities.get("reset"):
-        return False
+        return True
     if entities.get("intent") in LOOKUP_INTENTS:
-        return False
+        return True
     if entities.get("change") or entities.get("revise") or entities.get("section"):
-        return False
+        return True
     if entities.get("wizard_step") is not None:
-        return False
-    if any(
-        entities.get(k)
-        for k in ("kind", "n_lots", "kind_mix", "amount_aed", "date", "q", "digits", "year", "auction")
-    ):
-        return False
-    return True
+        return True
+    return False
+
+
+def _apply_last_ask(
+    entities: dict[str, Any],
+    user_text: str,
+    last_assistant: str,
+    strategy: dict[str, Any],
+) -> None:
+    """The last question owns this reply: fill it, skip if optional, otherwise leave it to re-ask."""
+    if _turn_leaves_ask(entities, user_text):
+        return
+    key = _last_ask_key(last_assistant)
+    if not key:
+        return
+    entities["last_ask"] = key
+    if key != "prefer" and entities.get("patterns") == ["any"] and is_shrug(user_text):
+        entities.pop("patterns", None)
+    if key == "prefer":
+        if entities.get("patterns") or is_keep(user_text):
+            return
+        if any(
+            entities.get(k)
+            for k in ("kind", "n_lots", "kind_mix", "amount_aed", "date", "q", "digits", "year", "auction")
+        ):
+            return
+        entities["patterns"] = ["any"]
+        entities["proceed"] = True
+        if entities.get("yes"):
+            entities["yes"] = False
+        return
+    if key in ("n_lots", "change_lots") and entities.get("n_lots") is None:
+        n = parse_mix_count(user_text)
+        if isinstance(n, int) and MIN_LOTS <= n <= MAX_LOTS:
+            entities["n_lots"] = n
+        elif is_keep(user_text) or entities.get("yes"):
+            cur = strategy.get("n_lots")
+            if isinstance(cur, int) and MIN_LOTS <= cur <= MAX_LOTS:
+                entities["n_lots"] = cur
+        return
+    if key in ("auction_date", "change_date") and not entities.get("date"):
+        if is_keep(user_text) or entities.get("yes"):
+            prev = strategy.get("auction_date")
+            if prev:
+                entities["date"] = str(prev)
+        return
+    if key in ("target_aed", "change_price") and not entities.get("amount_aed"):
+        if key == "target_aed" and (is_keep(user_text) or entities.get("yes")):
+            prev = strategy.get("target_aed")
+            if isinstance(prev, int) and prev >= 50_000:
+                entities["amount_aed"] = prev
+        return
+
+
+def _log_uncovered(user_text: str, last_assistant: str, tab: str, lang: str) -> None:
+    """Local breadcrumb for wording we did not cover. Never raises."""
+    try:
+        path = Path(__file__).resolve().parents[2] / "data" / "uncovered_turns.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        row = {"text": user_text, "last": last_assistant, "tab": tab, "lang": lang}
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:
+        return
 
 
 def _connect_skip_prefer(lang: str, nxt: str) -> str:
@@ -1566,13 +1664,9 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if entities.get("yes") and not _awaiting_yes(ui_state, strategy, last_assistant, lang):
         entities["yes"] = False
 
-    # Pattern question: a shrug, "no", or any answer that doesn't name a pattern is skip.
-    if _should_skip_prefer(entities, user_text, last_assistant):
-        entities["patterns"] = ["any"]
-        entities["proceed"] = True
-        if entities.get("yes"):
-            entities["yes"] = False
-    elif not entities.get("patterns") and (entities.get("no") or entities.get("proceed")):
+    # The last wizard question owns this reply (skip optional patterns, bind lots number-words, …).
+    _apply_last_ask(entities, user_text, last_assistant, strategy)
+    if not entities.get("patterns") and (entities.get("no") or entities.get("proceed")):
         if _asked_prefer(last_assistant) or (entities.get("no") and missing[:1] == ["prefer"]):
             entities["patterns"] = ["any"]
             entities["proceed"] = True
@@ -1677,9 +1771,15 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         q = ask_text(lang, str(entities["prefs_ask"]))
         return PlanOut(reply=q, ask=q if entities["prefs_ask"] == "prefs_what" else None, confirm=False, lang=lang)
     strategy_flow = filling_strategy(entities, ui_state)
-    # "yes" on a complete strategy is a build. No need to wake the model for it.
+    # "yes" on a complete strategy is a build. The model never decides the page.
     ready_confirm = bool(entities.get("yes")) and bool(strategy) and not missing
-    skip_llm = ready_confirm or rules_cover_turn(entities, rule_actions, strategy_flow)
+    covered = ready_confirm or rules_cover_turn(entities, rule_actions, strategy_flow)
+    if entities.get("smalltalk"):
+        skip_llm = False
+    else:
+        if not covered:
+            _log_uncovered(user_text, last_assistant, tab_now, lang)
+        skip_llm = True
     messages: list[dict[str, str]] = []
     schema: dict[str, Any] | None = None
 
@@ -1726,7 +1826,9 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         if raw_plan is None:
             plan = _fallback_plan(lang, missing, entities, tab=tab_now, strategy_flow=strategy_flow)
             plan.actions = [action_from_dict(a) for a in rule_actions] if rule_actions else []
-            return _finalize(plan, lang, ui_state, entities, user_text, [], missing, strategy_flow)
+            return _finalize(
+                plan, lang, ui_state, entities, user_text, [], missing, strategy_flow, last_ask=entities.get("last_ask")
+            )
 
     model_actions, _errs = validate_actions(raw_plan.get("actions"))
     merged = prune_strategy_actions(merge_actions(rule_actions, model_actions), ui_state)
@@ -1843,6 +1945,10 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             if not strat_now.get("built") or strat_now.get("stale") or _says_build(user_text):
                 client_actions.append({"name": "strategy.build_list"})
                 confirm = False
+    elif _says_build(user_text) and not missing_after:
+        if not any(a.get("name") == "strategy.build_list" for a in client_actions):
+            client_actions.append({"name": "strategy.build_list"})
+            confirm = False
 
     if entities.get("proceed") and "prefer" in missing_after:
         if not any(a.get("name") == "strategy.set_patterns" for a in client_actions):
@@ -1934,7 +2040,17 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         lang=lang,  # type: ignore[arg-type]
         tool_results=tool_results or None,
     )
-    return _finalize(plan, lang, ui_state, entities, user_text, tool_results, missing_after, strategy_flow)
+    return _finalize(
+        plan,
+        lang,
+        ui_state,
+        entities,
+        user_text,
+        tool_results,
+        missing_after,
+        strategy_flow,
+        last_ask=entities.get("last_ask"),
+    )
 
 
 def json_dumps(obj: Any) -> str:
@@ -1952,6 +2068,7 @@ def _finalize(
     tool_results: list[dict[str, Any]],
     missing: list[str],
     strategy_flow: bool = False,
+    last_ask: str | None = None,
 ) -> PlanOut:
     allowed = allowed_numbers(user_text, ui_state, entities, tool_results)
     if plan.reply and not entities.get("trusted_reply") and not grounding_ok(plan.reply, allowed):
@@ -1970,16 +2087,59 @@ def _finalize(
         if plan.reply in wizard_asks(lang):
             plan.reply = raw_reply if raw_reply not in wizard_asks(lang) else ""
     dest = next((getattr(a, "tab", None) for a in plan.actions if a.name == "navigate"), None)
-    dead = {ack_text(lang, "done"), ack_text(lang, "strategy"), "ماشي.", "ماشي", "تم.", "تم", "Done.", "Got it."}
-    if dest and dest != "pattern" and (not plan.reply or plan.reply.strip() in dead):
+    if dest and dest != "pattern" and (not plan.reply or _is_dead_ack(plan.reply, lang)):
         plan.reply = _nav_reply(lang, dest)
     if not plan.reply:
         if entities.get("smalltalk"):
             plan.reply = raw_reply
         else:
             plan.reply = plan.ask or _ack(lang, plan.actions, str(ui_state.get("tab") or ""))
+    _ban_dead_ack(plan, lang, ui_state, entities, missing, last_ask)
     plan.lang = lang  # type: ignore[assignment]
     return plan
+
+
+def _is_dead_ack(reply: str, lang: str) -> bool:
+    s = (reply or "").strip()
+    if not s:
+        return False
+    if s in _DEAD_ACK:
+        return True
+    return s in {ack_text(lang, "done"), ack_text(lang, "strategy")}
+
+
+def _ban_dead_ack(
+    plan: PlanOut,
+    lang: str,
+    ui_state: dict[str, Any],
+    entities: dict[str, Any],
+    missing: list[str],
+    last_ask: str | None,
+) -> None:
+    """Never leave a lone ماشي/تم with nothing for the page to do."""
+    if entities.get("smalltalk"):
+        return
+    dest = next((getattr(a, "tab", None) for a in plan.actions if a.name == "navigate"), None)
+    if dest and dest != "pattern" and (not plan.reply or _is_dead_ack(plan.reply, lang)):
+        plan.reply = _nav_reply(lang, dest)
+        plan.ask = None
+        return
+    if plan.actions:
+        return
+    if plan.reply and not _is_dead_ack(plan.reply, lang):
+        return
+    if last_ask:
+        q = ask_text(lang, str(last_ask))
+        plan.reply = q
+        plan.ask = q
+        return
+    if missing:
+        q = ask_text(lang, missing[0])
+        plan.reply = q
+        plan.ask = q
+        return
+    plan.reply = hint_text(lang, str(ui_state.get("tab") or ""))
+    plan.ask = None
 
 
 _FILLER = (

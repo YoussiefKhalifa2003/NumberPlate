@@ -121,6 +121,47 @@ def test_yes_adds_build():
     assert "strategy.build_list" in names
 
 
+def _built_strategy(**over):
+    base = {
+        "kind": "private",
+        "n_lots": 60,
+        "lots_committed": True,
+        "prefer": ["any"],
+        "auction_date": "2026-09-24",
+        "target_aed": 400_000_000,
+        "built": True,
+        "stale": False,
+    }
+    base.update(over)
+    return base
+
+
+def test_yes_rebuilds_when_built_list_is_stale():
+    """User changed lots/target after building, confirm card shown, 'Yes' must rebuild."""
+    llm = FakeLLM([{"reply": "Ok", "actions": [], "ask": None, "confirm": False, "lang": "en"}])
+    ui = {"tab": "pattern", "strategy": _built_strategy(stale=True)}
+    for text in ("Yes", "build it", "نعم"):
+        plan = chat(_req(text, ui, lang="ar" if text == "نعم" else "en"), llm=llm)
+        assert "strategy.build_list" in [a.name for a in plan.actions], text
+        assert plan.confirm is False
+
+
+def test_explicit_build_rebuilds_even_when_not_stale():
+    llm = FakeLLM([{"reply": "Ok", "actions": [], "ask": None, "confirm": False, "lang": "en"}])
+    ui = {"tab": "pattern", "strategy": _built_strategy()}
+    plan = chat(_req("build it", ui), llm=llm)
+    assert "strategy.build_list" in [a.name for a in plan.actions]
+    plan_ar = chat(_req("كون القائمة", ui, lang="ar"), llm=llm)
+    assert "strategy.build_list" in [a.name for a in plan_ar.actions]
+
+
+def test_bare_ok_on_fresh_built_list_does_not_rebuild():
+    llm = FakeLLM([{"reply": "Ok", "actions": [], "ask": None, "confirm": False, "lang": "en"}])
+    ui = {"tab": "pattern", "strategy": _built_strategy()}
+    plan = chat(_req("ok", ui), llm=llm)
+    assert "strategy.build_list" not in [a.name for a in plan.actions]
+
+
 def test_grounding_filter_invented_number():
     llm = FakeLLM(
         [

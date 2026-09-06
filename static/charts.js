@@ -94,6 +94,11 @@ const Charts = (() => {
     return `${sign}${Number(value).toLocaleString("en-AE")}`;
   }
 
+  function unitWord() {
+    if (typeof I18n !== "undefined") return I18n.t("aed");
+    return "AED";
+  }
+
   function moneyWords(n) {
     const { sign, value, word, short } = moneyScale(n);
     if (typeof I18n !== "undefined" && I18n.isAr()) {
@@ -585,9 +590,9 @@ const Charts = (() => {
         node(
           "em",
           null,
-          opts.slice === "total"
-            ? `${pctLabel(sizeOf(row), totalN)} · ${moneyWords(row.total)} AED`
-            : `${pctLabel(row.n, items.reduce((s, r) => s + Number(r.n), 0))} · ${sales(row.n)}${row.total ? ` · ${moneyWords(row.total)} AED` : ""}`
+            opts.slice === "total"
+            ? `${pctLabel(sizeOf(row), totalN)} · ${moneyWords(row.total)} ${unitWord()}`
+            : `${pctLabel(row.n, items.reduce((s, r) => s + Number(r.n), 0))} · ${sales(row.n)}${row.total ? ` · ${moneyWords(row.total)} ${unitWord()}` : ""}`
         )
       );
       li.appendChild(copy);
@@ -1022,7 +1027,7 @@ const Charts = (() => {
       liveItem(hit, mount, {
         html: () => ({
           head: `Dearest ${p.p}%`,
-          total: `${p.share}% of AED`,
+          total: typeof I18n !== "undefined" ? I18n.t("of_aed", { n: p.share }) : `${p.share}% of AED`,
         }),
         group,
       });

@@ -1104,7 +1104,7 @@ def test_arabic_kind_change_asks_and_answers():
     ui["strategy"] = {"kind": "private", "n_lots": 20, "lots_committed": True}
     plan = chat(_req("اجعلها كلاسيك", ui, lang="ar"), llm=FakeLLM([]))
     assert not plan.actions
-    assert "البيوع السابقة" in plan.reply and "استراتيجية المزاد" in plan.reply
+    assert "المبيعات السابقة" in plan.reply and "خطوات المزاد" in plan.reply
 
     turns = [
         {"role": "user", "content": "اجعلها كلاسيك"},
@@ -1116,7 +1116,7 @@ def test_arabic_kind_change_asks_and_answers():
     assert a.plate_type == "classic"
     assert a.year == "2025"
 
-    turns[-1] = {"role": "user", "content": "استراتيجية المزاد"}
+    turns[-1] = {"role": "user", "content": "خطوات المزاد"}
     wizard = chat(_chat_req(turns, ui, lang="ar"), llm=FakeLLM([]))
     assert any(x.name == "strategy.set_kind" and x.kind == "classic" for x in wizard.actions)
 
@@ -1126,13 +1126,13 @@ def test_arabic_hello_does_not_recap_tab():
     plan = chat(_req("مرحبا", ui, lang="ar"), llm=FakeLLM([{"reply": "أهلا.", "actions": [], "lang": "ar"}]))
     assert not plan.actions
     assert "أهلا" in plan.reply
-    assert "البيوع السابقة" not in plan.reply
+    assert "المبيعات السابقة" not in plan.reply
 
 
 def test_arabic_empty_model_reply_hints_in_arabic():
     ui = _book_ui()
     plan = chat(_req("?", ui, lang="ar"), llm=FakeLLM([{"reply": "", "actions": [], "lang": "ar"}]))
-    assert "البيوع السابقة" in plan.reply
+    assert "المبيعات السابقة" in plan.reply
 
 
 def test_clear_drops_existing_filters():

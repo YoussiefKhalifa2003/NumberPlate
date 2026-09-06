@@ -717,7 +717,7 @@ def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: boo
     if str(tr.get("direction") or "unclear") == "unclear":
         counts = f"غير كافٍ ({n_r} مقابل {n_p})" if ar else f"not enough ({n_r} vs {n_p})"
     else:
-        counts = f"{n_r} مقابل {n_p} بيوعاً" if ar else f"{n_r} vs {n_p} sales"
+        counts = f"{n_r} مقابل {n_p} عملية بيع" if ar else f"{n_r} vs {n_p} sales"
     scope = str(tr.get("scope") or "pattern")
     if scope == "family":
         head = "مجموعة أنماط أوسع" if ar else "Wider patterned set"

@@ -2272,9 +2272,9 @@ _LLM: LLM | None = None
 def _default_llm() -> LLM:
     global _LLM
     if _LLM is None:
-        from .llm import OllamaClient
+        from .llm import default_llm
 
-        _LLM = OllamaClient()
+        _LLM = default_llm()
     return _LLM
 
 

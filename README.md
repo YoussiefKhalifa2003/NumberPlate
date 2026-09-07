@@ -34,17 +34,18 @@ Open [http://127.0.0.1:8766/](http://127.0.0.1:8766/).
 
 `python app.py` is the same app on port **8765**.
 
-### Assistant (optional)
+### Assistant
 
-The copilot talks to **Ollama on this machine**. Nothing is sent to a cloud API.
+Plate AI runs on **rules only by default**: every command (filters, wizard steps, chips, estimate, past sales, unsold, compare, Arabic and English) is parsed by `src/assistant/normalize.py` and never leaves the machine. No model, no GPU, no download. Greetings and thanks get a short canned reply.
+
+To use a local model instead (only for free-text the rules do not cover), install Ollama and start the server with `ASSISTANT_LLM=ollama`:
 
 ```bash
 ollama pull qwen3:14b
+ASSISTANT_LLM=ollama py -3.12 -m uvicorn app:app --host 127.0.0.1 --port 8766
 ```
 
-That is the default on a 16 GB card (RTX 4080 Super class). If it is missing, the app falls back to `qwen3:8b`, then `qwen3-vl:8b`. Start Ollama, then open the **Assistant** button (bottom right). If Ollama is down, the rest of the site still works.
-
-Optional env: `OLLAMA_URL` (default `http://127.0.0.1:11434`), `ASSISTANT_MODEL` (default `qwen3:14b`).
+Falls back to `qwen3:8b`, then `qwen3-vl:8b`. Optional env: `OLLAMA_URL` (default `http://127.0.0.1:11434`), `ASSISTANT_MODEL` (default `qwen3:14b`). If Ollama is down in that mode, the panel shows offline and the rest of the site still works.
 
 The assistant search is the same **exact** plate match as the tabs. “Containing 333” is refused. Auction strategy still allows **8 to 80** lots.
 
@@ -96,7 +97,7 @@ src/
   predict.py           Estimate, comps, trend
   dashboard.py         Market charts (real aggregates)
   strategy.py          Auction list builder
-  assistant/           Copilot: schema, tools, Ollama, chat
+  assistant/           Copilot: schema, tools, rule parser, optional Ollama, chat
   queries.py           Shared sold / unsold filters
   train.py             Quantile models and time split
 data/                  sold / unsold parquet, market snapshot
@@ -124,9 +125,9 @@ The UI is static files from disk. Hard-refresh after a pull if the browser keeps
 | `POST` | `/api/strategy` | Build the lot list |
 | `POST` | `/api/strategy/progress` | Same build, NDJSON stages |
 | `GET` | `/api/strategy/export` | CSV of that list |
-| `GET` | `/api/assistant/health` | Ollama reachability |
+| `GET` | `/api/assistant/health` | Assistant mode (`rules` or `ollama`) and reachability |
 | `GET` | `/api/assistant/tools` | Typed action catalogue |
-| `POST` | `/api/assistant/chat` | Copilot turn (local Ollama) |
+| `POST` | `/api/assistant/chat` | Copilot turn (rules; local Ollama if enabled) |
 
 ---
 

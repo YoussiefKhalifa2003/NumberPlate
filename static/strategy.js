@@ -326,6 +326,7 @@ function createPlanner(cfg) {
     page.classList.toggle("is-built", built && viewStep === 4);
     if (viewStep === 3) scheduleHint();
     syncRail();
+    if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
   }
 
   function syncRail() {
@@ -795,6 +796,7 @@ function createPlanner(cfg) {
     if (again) again.disabled = false;
     if (exp) exp.disabled = false;
     syncWizard();
+    if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
   }
 
   function setBusy(on) {

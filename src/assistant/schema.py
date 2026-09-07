@@ -459,6 +459,7 @@ class PlanOut(BaseModel):
     reply: str = ""
     actions: list[Action] = Field(default_factory=list)
     ask: str | None = None
+    ask_key: str | None = None
     confirm: bool = False
     lang: Literal["en", "ar"] = "en"
     tool_results: list[dict[str, Any]] | None = None

@@ -116,6 +116,22 @@ def ask_text(lang: str, key: str) -> str:
     return pack.get(key, pack["offline_ask"])
 
 
+def ask_key_of(text: str | None, lang: str) -> str | None:
+    """Which ASK key produced this question, if any."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    pack = ASK["ar" if lang == "ar" else "en"]
+    for key, line in pack.items():
+        if line == raw:
+            return key
+        if "{" in line:
+            prefix = line.split("{", 1)[0]
+            if prefix and raw.startswith(prefix):
+                return key
+    return None
+
+
 def ack_text(lang: str, key: str) -> str:
     pack = ACK["ar" if lang == "ar" else "en"]
     return pack.get(key, pack["done"])

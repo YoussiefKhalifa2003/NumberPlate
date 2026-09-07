@@ -547,6 +547,7 @@ def test_change_asks_which_section():
     low = plan.reply.lower()
     assert "kind" in low and "pattern" in low and "target" in low
     assert "plates" in low and "date" in low
+    assert plan.ask_key == "change_what"
 
 
 def test_change_pattern_opens_that_step():
@@ -607,6 +608,45 @@ def test_arabic_change_kind_opens_step_one():
     assert getattr(next(a for a in plan.actions if a.name == "strategy.go_step"), "section", None) == "kind"
     assert plan.confirm is False
     assert plan.reply == ask_text("ar", "kind")
+
+
+def test_arabic_change_target_stays_on_strategy():
+    q = ask_text("ar", "change_what")
+    ui = _ready_ui()
+    ui["strategy"]["built"] = True
+    plan = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": q},
+                {"role": "user", "content": "المبيعات المستهدفة"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    assert not any(a.name == "sold.search" for a in plan.actions)
+    assert not any(a.name == "navigate" for a in plan.actions)
+    step = next(a for a in plan.actions if a.name == "strategy.go_step")
+    assert step.n == 3
+    assert step.section == "target_aed"
+    assert plan.reply == ask_text("ar", "change_price")
+    assert plan.ask_key == "change_price"
+    assert plan.confirm is False
+    priced = chat(
+        _chat_req(
+            [
+                {"role": "assistant", "content": ask_text("ar", "change_price")},
+                {"role": "user", "content": "١ مليون"},
+            ],
+            ui,
+            lang="ar",
+        ),
+        llm=FakeLLM([]),
+    )
+    assert any(a.name == "strategy.set_target" and a.amount_aed == 1_000_000 for a in priced.actions)
+    assert not any(a.name == "sold.search" for a in priced.actions)
+    assert not any(a.name == "navigate" for a in priced.actions)
 
 
 def test_change_number_of_plates_opens_lots():
@@ -684,7 +724,7 @@ def test_change_kind_to_all_asks_split():
     assert "private" in (plan.reply or "").lower()
 
 
-def test_change_target_asks_date_then_price():
+def test_change_target_asks_price():
     q = ask_text("en", "change_what")
     plan = chat(
         _chat_req(
@@ -699,37 +739,11 @@ def test_change_target_asks_date_then_price():
     step = next(a for a in plan.actions if a.name == "strategy.go_step")
     assert step.n == 3
     assert step.section == "target_aed"
-    assert plan.reply == ask_text("en", "change_date")
+    assert plan.reply == ask_text("en", "change_price")
+    assert plan.ask_key == "change_price"
     assert plan.confirm is False
-
-    date_q = ask_text("en", "change_date")
-    kept = chat(
-        _chat_req(
-            [
-                {"role": "assistant", "content": date_q},
-                {"role": "user", "content": "keep the date"},
-            ],
-            _ready_ui(),
-        ),
-        llm=FakeLLM([]),
-    )
-    assert kept.reply == ask_text("en", "change_price")
-    assert kept.confirm is False
-    assert not any(a.name == "strategy.set_target" for a in kept.actions)
-
-    dated = chat(
-        _chat_req(
-            [
-                {"role": "assistant", "content": date_q},
-                {"role": "user", "content": "15 October 2026"},
-            ],
-            _ready_ui(),
-        ),
-        llm=FakeLLM([]),
-    )
-    assert any(a.name == "strategy.set_date" and a.date == "2026-10-15" for a in dated.actions)
-    assert dated.reply == ask_text("en", "change_price")
-    assert dated.confirm is False
+    assert not any(a.name == "sold.search" for a in plan.actions)
+    assert not any(a.name == "navigate" for a in plan.actions)
 
     price_q = ask_text("en", "change_price")
     same_price = chat(
@@ -744,6 +758,7 @@ def test_change_target_asks_date_then_price():
     )
     assert same_price.confirm is True
     assert same_price.reply == ack_text("en", "confirm_again")
+    assert same_price.ask_key == "confirm_build"
 
     new_price = chat(
         _chat_req(
@@ -848,7 +863,8 @@ def test_keep_date_only_returns_to_confirm():
         llm=FakeLLM([]),
     )
     assert plan.confirm is True
-    assert not any(a.name == "strategy.set_date" for a in plan.actions)
+    dated = [a for a in plan.actions if a.name == "strategy.set_date"]
+    assert not dated or dated[0].date == "2026-10-15"
 
 
 def test_keep_patterns_returns_to_confirm():

@@ -265,8 +265,6 @@ function syncDigitClass() {
   if (!el) return;
   const n = el.value.replace(/\D/g, "");
   el.value = n;
-  const box = $("estimate-number");
-  if (box && box.value !== n) box.value = n;
   const ar = $("plate-digits-ar");
   if (ar) ar.textContent = n ? toSpacedEastern(n) : "";
 }
@@ -274,7 +272,6 @@ function syncDigitClass() {
 function setEstimateNumber(raw) {
   const n = String(raw || "").replace(/\D/g, "").slice(0, 5);
   if ($("plate-number")) $("plate-number").value = n;
-  if ($("estimate-number")) $("estimate-number").value = n;
   syncDigitClass();
   return n;
 }
@@ -365,6 +362,7 @@ async function valuePlate(number, type, categoryId, targetDate) {
   if (date) body.target_date = date;
   const data = await jpost("/api/predict", body);
   renderResult(data);
+  if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
 }
 
 function monthYearLabel(iso) {
@@ -747,6 +745,7 @@ async function loadLedger() {
     : t("sales_none", { kind });
   $("prev-page").disabled = state.offset === 0;
   $("next-page").disabled = state.offset + state.limit >= state.total;
+  if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
 }
 
 function resetAv() {
@@ -807,6 +806,7 @@ async function loadAvailable() {
     : t("unsold_none", { kind: avKind });
   $("av-prev").disabled = avState.offset === 0;
   $("av-next").disabled = avState.offset + avState.limit >= avState.total;
+  if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
 }
 
 function resetPage() {
@@ -1366,6 +1366,7 @@ async function loadMarket(opts = {}) {
     renderTimeline();
     syncGroupOptions();
     await loadSeries();
+    if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
   } catch (err) {
     if (seq !== marketUi.loadSeq) return;
     $("market-kpis").innerHTML = "";
@@ -1745,7 +1746,7 @@ async function estimateFromApp(number, plateType, categoryId, targetDate) {
     ? setEstimateNumber(typed)
     : String(($("plate-number") && $("plate-number").value) || "").replace(/\D/g, "").slice(0, 5);
   if (!n) {
-    const focus = $("estimate-number") || $("plate-number");
+    const focus = $("plate-number");
     if (focus) focus.focus();
     return {
       ok: true,
@@ -2069,10 +2070,12 @@ async function loadCompare() {
     const data = await jpost("/api/market/compare", body);
     if (seq !== compareUi.loadSeq) return;
     renderCompare(data);
+    if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
   } catch (err) {
     if (seq !== compareUi.loadSeq) return;
     renderCompare(null);
     $("compare-note").textContent = err.message || t("err_market");
+    if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
   }
 }
 
@@ -2452,11 +2455,6 @@ async function boot() {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
     syncDigitClass();
   });
-  if ($("estimate-number")) {
-    $("estimate-number").addEventListener("input", (e) => {
-      setEstimateNumber(e.target.value);
-    });
-  }
   if ($("estimate-date")) {
     const b = estimateDateBounds();
     $("estimate-date").min = b.min;
@@ -2473,7 +2471,7 @@ async function boot() {
   }
   $("value-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const n = ($("estimate-number") && $("estimate-number").value.trim()) || $("plate-number").value.trim();
+    const n = $("plate-number").value.trim();
     if (!n) return;
     const type = $("plate-type").value;
     const cat = type === "classic" ? 0 : type === "motorcycle" ? 1 : $("category").value;

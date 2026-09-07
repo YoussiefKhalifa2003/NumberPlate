@@ -26,6 +26,26 @@ from src.assistant.normalize import (
 )
 
 
+def test_target_sales_chip_is_not_past_sales():
+    ar = extract_entities("المبيعات المستهدفة", {"tab": "pattern"})
+    assert ar["section"] == "target_aed"
+    assert ar.get("intent") != "search_sold"
+    en = extract_entities("Target sales", {"tab": "pattern"})
+    assert en["section"] == "target_aed"
+    assert en.get("intent") != "search_sold"
+    lots = extract_entities("عدد اللوحات", {"tab": "pattern"})
+    assert lots["section"] == "n_lots"
+    assert lots.get("intent") not in ("count_sold", "count_unsold", "search_sold")
+    assert parse_section("الأنماط") == "prefer"
+    assert parse_section("How many plates") == "n_lots"
+    nxt = extract_entities("next month", {"tab": "pattern"})
+    assert nxt.get("date")
+    market = extract_entities("show me last month", {"tab": "market"})
+    assert market.get("date") is None
+    assert market.get("month")
+    assert market.get("intent") == "market_filter"
+
+
 def test_eastern_digits():
     assert ascii_digits("٥٠٠") == "500"
     assert ascii_digits("١٥") == "15"

@@ -237,6 +237,8 @@ PROCEED_PHRASES = (
     "that's all",
     "thats all",
     "skip",
+    "skip patterns",
+    "skip the patterns",
     "كمل",
     "كمّل",
     "يلا",
@@ -307,6 +309,7 @@ CHANGE_PHRASES = (
     "change",
     "i want to change",
     "i want to change something",
+    "i want to change it",
     "edit",
     "modify",
     "تعديل",
@@ -832,7 +835,7 @@ def _year_bounds(limits: dict | None) -> tuple[int, int]:
     return lo, hi
 
 
-def parse_date(text: str, limits: dict | None = None) -> str | None:
+def parse_date(text: str, limits: dict | None = None, *, relative: bool = False) -> str | None:
     s = ascii_digits(text or "")
     fold = _fold(s)
     m = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", fold)
@@ -873,6 +876,11 @@ def parse_date(text: str, limits: dict | None = None) -> str | None:
         if y is None:
             return _next_occurrence(mo, d, limits)
         return _valid_iso(y, mo, d, limits)
+    if relative:
+        rel = parse_relative_month(text)
+        if rel:
+            y, mo = rel
+            return _valid_iso(y, mo, 15, limits) or _valid_iso(y, mo, 1, limits)
     return None
 
 
@@ -1310,12 +1318,14 @@ def is_smalltalk(text: str) -> bool:
 
 def parse_section(text: str) -> str | None:
     """Which confirm-card field the user wants to edit."""
+    if is_keep(text):
+        return None
     fold = _fold(text)
     if any(p in fold for p in ("target", "مستهدف", "المبيعات المستهدفه", "target sales", "the price", "السعر")):
         return "target_aed"
     if any(p in fold for p in ("date", "when", "تاريخ", "موعد", "اليوم")):
         return "auction_date"
-    if any(p in fold for p in ("pattern", "style", "نمط", "انماط")):
+    if any(p in fold for p in ("pattern", "style", "نمط", "انماط", "الانماط")):
         return "prefer"
     if any(p in fold for p in ("split", "the split", "توزيع", "kind mix")):
         return "kind_mix"
@@ -1328,7 +1338,6 @@ def parse_section(text: str) -> str | None:
             "how many plate",
             "the plates",
             "plate count",
-            "how many",
             "lots",
             "list size",
             "عدد اللوحات",
@@ -1498,6 +1507,7 @@ _EXPORT_CUES = (
     "export list",
     "export it",
     "export excel",
+    "export to excel",
     "export xlsx",
     "download the list",
     "download excel",
@@ -1613,6 +1623,10 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         return "compare"
     if parse_amount(text) and any(p in fold for p in ("target", "مستهدف", "million", "مليون", "dirham", "درهم")):
         return None
+    section_now = parse_section(text)
+    targetish = section_now == "target_aed" or any(
+        p in fold for p in ("المستهدف", "target sales", "target sale")
+    )
     countish = any(
         p in fold
         for p in (
@@ -1626,11 +1640,13 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
             "عدد المباع",
         )
     )
+    if section_now == "n_lots" and tab not in ("available", "book"):
+        countish = False
     unsoldish = any(_fold(p) in fold for p in ("unsold", "غير مباع", "غير المباع", "available", "المخزون"))
     soldish = (
         any(_fold(p) in fold for p in ("past sales", "sold", "البيوع", "المبيعات", "past sale"))
         or ("المباع" in fold and "غير" not in fold)
-    ) and not unsoldish
+    ) and not unsoldish and not targetish
     estimateish = any(p in fold for p in ("estimate", "value this", "value ", "قدّر", "قدر ", "قدر السعر", "سعر اللوح"))
     valuing = any(
         p in fold
@@ -2390,7 +2406,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
     month = parse_month_no(raw)
     # "last month" on Market / Past sales is a year + month filter.
     rel = parse_relative_month(raw) if month is None and here in ("market", "book") else None
-    if rel and not parse_buy_date(raw):
+    if rel:
         year = year or str(rel[0])
         month = rel[1]
     if month and not year and here in ("market", "book") and not parse_buy_date(raw):
@@ -2412,7 +2428,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "patterns": parse_patterns(raw),
         "amount_aed": amount,
         "n_lots": lots,
-        "date": parse_date(raw, limits),
+        "date": parse_date(raw, limits, relative=here not in ("market", "book")),
         "buy_date": parse_buy_date(raw),
         "compare": compare,
         "compare_side": parse_compare_side_name(raw),

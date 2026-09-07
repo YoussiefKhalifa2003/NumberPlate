@@ -25,7 +25,7 @@ from .normalize import (
     wants_export,
     wants_start_strategy,
 )
-from .prompt import ack_text, ask_text, hint_text, system_prompt, wizard_asks
+from .prompt import ack_text, ask_text, ask_key_of, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
     MAX_LOTS,
@@ -78,12 +78,12 @@ def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool
     """True only when this turn is actually filling Auction strategy."""
     if entities.get("smalltalk"):
         return False
+    if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
+        return True
     if entities.get("tab") == "value" or entities.get("intent") == "estimate":
         return False
     if entities.get("intent") in LOOKUP_INTENTS:
         return False
-    if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
-        return True
     tab = entities.get("tab")
     if tab and tab != "pattern" and not any(entities.get(k) for k in STRATEGY_KEYS):
         return False
@@ -991,16 +991,19 @@ def _fallback_plan(
     strategy_flow: bool = False,
 ) -> PlanOut:
     if entities.get("contains"):
-        return PlanOut(reply=ask_text(lang, "exact_only"), ask=ask_text(lang, "exact_only"), confirm=False, lang=lang)
+        return _stamp_ask_key(
+            PlanOut(reply=ask_text(lang, "exact_only"), ask=ask_text(lang, "exact_only"), confirm=False, lang=lang),
+            lang,
+        )
     if entities.get("smalltalk"):
         hi = "أهلا. شو نعمل؟" if lang == "ar" else "Hi. What should we do?"
-        return PlanOut(reply=hi, ask=None, confirm=False, lang=lang)
+        return _stamp_ask_key(PlanOut(reply=hi, ask=None, confirm=False, lang=lang), lang)
     if not strategy_flow:
         q = hint_text(lang, tab) if tab else ask_text(lang, "offline_ask")
-        return PlanOut(reply=q, ask=None, confirm=False, lang=lang)
+        return _stamp_ask_key(PlanOut(reply=q, ask=None, confirm=False, lang=lang), lang)
     key = missing[0] if missing else "offline_ask"
     q = ask_text(lang, key)
-    return PlanOut(reply=q, ask=q, confirm=False, lang=lang)
+    return _stamp_ask_key(PlanOut(reply=q, ask=q, confirm=False, lang=lang), lang)
 
 
 def _auction_years(auction: int, plate_type: str) -> list[int]:
@@ -1652,11 +1655,14 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if len(preview_mix) == 3:
         mix_total = preview_mix["private"] + preview_mix["classic"] + preview_mix["motorcycle"]
         if mix_total < MIN_LOTS or mix_total > MAX_LOTS:
-            return PlanOut(
-                reply=ask_text(lang, "lot_range"),
-                ask=ask_text(lang, "lot_range"),
-                confirm=False,
-                lang=lang,
+            return _stamp_ask_key(
+                PlanOut(
+                    reply=ask_text(lang, "lot_range"),
+                    ask=ask_text(lang, "lot_range"),
+                    confirm=False,
+                    lang=lang,
+                ),
+                lang,
             )
 
     # "yes" answers whatever was last asked. It must not wake the wizard on its own.
@@ -1689,7 +1695,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         section = "kind_mix"
         entities["section"] = section
     if last_assistant in change_asks and entities.get("no") and not _new_vals() and not section:
-        return PlanOut(reply=ack_text(lang, "confirm_again"), confirm=True, lang=lang)
+        return _stamp_ask_key(PlanOut(reply=ack_text(lang, "confirm_again"), confirm=True, lang=lang), lang)
     if (
         strategy.get("kind")
         and (entities.get("change") or last_assistant in change_asks)
@@ -1700,11 +1706,17 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         and not keeping
     ):
         q = ask_text(lang, "change_what")
-        return PlanOut(reply=q, ask=q, confirm=False, lang=lang)
+        return _stamp_ask_key(PlanOut(reply=q, ask=q, confirm=False, lang=lang), lang)
     if section and not _new_vals() and (
         last_assistant in change_asks or entities.get("change") or not missing_fields(strategy)
     ):
         entities["revise"] = section
+    answering_change = last_assistant in change_asks or bool(entities.get("change"))
+    wizard_done = bool(strategy.get("built")) or not missing_fields(strategy)
+    if entities.get("section") and (answering_change or (wizard_done and tab_now == "pattern")):
+        entities["intent"] = None
+        entities["tab"] = None
+        entities["q"] = None
 
     # Answering "Auction 71 ran in 2023 / 2024. Which year?": redo the compare with that year.
     if _is_compare_year_ask(last_assistant):
@@ -1739,37 +1751,49 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         # On a data screen, a bare kind means "filter this view" unless the wizard is mid-flight.
         if strategy.get("kind"):
             q = ask_text(lang, f"ambiguous_{tab_now}")
-            return PlanOut(reply=q, ask=q, confirm=False, lang=lang)  # type: ignore[arg-type]
+            return _stamp_ask_key(PlanOut(reply=q, ask=q, confirm=False, lang=lang), lang)  # type: ignore[arg-type]
         entities["intent"] = _tab_intent(tab_now)
 
     if entities.get("contains") and not entities.get("q"):
         return _fallback_plan(lang, missing, entities)
     if entities.get("contains"):
         # they named a number but asked for contains: refuse, do not search-as-contains
-        return PlanOut(
-            reply=ask_text(lang, "exact_only"),
-            ask=ask_text(lang, "exact_only"),
-            confirm=False,
-            lang=lang,
+        return _stamp_ask_key(
+            PlanOut(
+                reply=ask_text(lang, "exact_only"),
+                ask=ask_text(lang, "exact_only"),
+                confirm=False,
+                lang=lang,
+            ),
+            lang,
         )
 
     lots = entities.get("n_lots")
     if isinstance(lots, int) and (lots < MIN_LOTS or lots > MAX_LOTS):
-        return PlanOut(
-            reply=ask_text(lang, "lot_range"),
-            ask=ask_text(lang, "lot_range"),
-            confirm=False,
-            lang=lang,
+        return _stamp_ask_key(
+            PlanOut(
+                reply=ask_text(lang, "lot_range"),
+                ask=ask_text(lang, "lot_range"),
+                confirm=False,
+                lang=lang,
+            ),
+            lang,
         )
 
     rule_actions = _force_named_tab(_entities_to_actions(entities, ui_state), entities, user_text)
     if entities.get("compare_ask"):
         key, vars_ = entities["compare_ask"]
         q = _ask_fmt(lang, key, vars_)
-        return PlanOut(reply=q, ask=q if key != "compare_unknown_auction" else None, confirm=False, lang=lang)
+        return _stamp_ask_key(
+            PlanOut(reply=q, ask=q if key != "compare_unknown_auction" else None, confirm=False, lang=lang),
+            lang,
+        )
     if entities.get("prefs_ask"):
         q = ask_text(lang, str(entities["prefs_ask"]))
-        return PlanOut(reply=q, ask=q if entities["prefs_ask"] == "prefs_what" else None, confirm=False, lang=lang)
+        return _stamp_ask_key(
+            PlanOut(reply=q, ask=q if entities["prefs_ask"] == "prefs_what" else None, confirm=False, lang=lang),
+            lang,
+        )
     strategy_flow = filling_strategy(entities, ui_state)
     # "yes" on a complete strategy is a build. The model never decides the page.
     ready_confirm = bool(entities.get("yes")) and bool(strategy) and not missing
@@ -1998,7 +2022,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             "n_lots": "change_lots",
             "kind_mix": "mix_private",
             "prefer": "prefer",
-            "target_aed": "change_date",
+            "target_aed": "change_price",
             "auction_date": "auction_date",
         }.get(revise, "kind")
         ask = ask_text(lang, ask_key)
@@ -2059,6 +2083,17 @@ def json_dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, default=str)
 
 
+def _stamp_ask_key(plan: PlanOut, lang: str) -> PlanOut:
+    if plan.confirm:
+        plan.ask_key = "confirm_build"
+    else:
+        plan.ask_key = ask_key_of(plan.ask, lang)
+        if not plan.ask_key and plan.ask:
+            plan.ask_key = ask_key_of(plan.reply, lang)
+    plan.lang = lang  # type: ignore[assignment]
+    return plan
+
+
 def _finalize(
     plan: PlanOut,
     lang: str,
@@ -2095,8 +2130,7 @@ def _finalize(
         else:
             plan.reply = plan.ask or _ack(lang, plan.actions, str(ui_state.get("tab") or ""))
     _ban_dead_ack(plan, lang, ui_state, entities, missing, last_ask)
-    plan.lang = lang  # type: ignore[assignment]
-    return plan
+    return _stamp_ask_key(plan, lang)
 
 
 def _is_dead_ack(reply: str, lang: str) -> bool:

@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.assistant.llm import FakeLLM, OllamaClient, OllamaError
+from src.assistant.prompt import ask_text
 from src.assistant.schema import ChatIn
 from src.assistant.service import chat
 
@@ -238,6 +239,117 @@ CASES += [
     ("ar", "دباب", ["strategy.set_kind"], "motorcycle", _UI_WIZARD_KIND),
     ("ar", "هالشهر", ["market.filter"], None, _UI_MARKET_PLAIN),
     ("ar", "وش الفرق بين 2025 و 2024", ["compare.show"], 2024, {"tab": "market"}),
+    ("ar", "المبيعات المستهدفة", ["strategy.go_step"], "target_aed", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "Target sales", ["strategy.go_step"], "target_aed", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("ar", "عدد اللوحات", ["strategy.go_step"], "n_lots", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "How many plates", ["strategy.go_step"], "n_lots", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "I want to change something", [], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "Change the target sales", ["strategy.go_step"], "target_aed", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("ar", "غير المستهدف", ["strategy.go_step"], "target_aed", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "Skip patterns", ["strategy.set_patterns"], "any"),
+    ("en", "20 plates", ["strategy.set_lots"], 20),
+    ("en", "60 million", ["strategy.set_target"], 60_000_000),
+    ("en", "1 million", ["strategy.set_target"], 1_000_000),
+    ("ar", "١ مليون", ["strategy.set_target"], 1_000_000),
+    ("en", "Export the list", ["strategy.export_list"], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 20, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 1000000, "built": True}}),
+    ("en", "only 4 digits", ["compare.show"], 4, {"tab": "compare", "compare": {"a": {"year": 2025}, "b": {"year": 2024}, "plate_type": "all"}}),
+    ("en", "sort by highest price", ["sold.search"], "price", {"tab": "book"}),
+    ("en", "how many are there", ["data.count_sold"], None, {"tab": "book"}),
+    ("en", "Private", ["strategy.set_kind"], "private"),
+    ("en", "Classic", ["strategy.set_kind"], "classic"),
+    ("en", "Motorcycle", ["strategy.set_kind"], "motorcycle"),
+    ("en", "All kinds", ["strategy.set_kind"], "all"),
+    ("en", "Palindrome", ["strategy.set_patterns"], "palindrome"),
+    ("en", "All same digits", ["strategy.set_patterns"], "repdigit"),
+    ("en", "Round (3+ zeros)", ["strategy.set_patterns"], "round"),
+    ("en", "40 plates", ["strategy.set_lots"], 40),
+    ("en", "80 plates", ["strategy.set_lots"], 80),
+    ("en", "10 million", ["strategy.set_target"], 10_000_000),
+    ("en", "15 October 2026", ["strategy.set_date"], "2026-10-15"),
+    ("en", "next month", ["strategy.set_date"], None),
+    ("en", "in 3 months", ["strategy.set_date"], None),
+    ("en", "Kind", ["strategy.go_step"], "kind", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "Pattern", ["strategy.go_step"], "prefer", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "Date", ["strategy.go_step"], "auction_date", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "Build the list", ["strategy.build_list"], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 20, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 1000000, "built": True}}),
+    ("en", "I want to change it", [], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("en", "Rebuild the list", ["strategy.build_list"], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 20, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 1000000, "built": True}}),
+    ("en", "Market", ["navigate"], "market", {"tab": "pattern"}),
+    ("en", "Past sales", ["sold.search", "navigate"], None),
+    ("en", "Unsold", ["unsold.search", "navigate"], None),
+    ("en", "Auction strategy", ["navigate"], "pattern"),
+    ("en", "Compare 2025 vs 2024", ["compare.show"], 2024, {"tab": "market"}),
+    ("en", "Compare live vs electronic", ["compare.show"], "electronic", {"tab": "market"}),
+    ("en", "Compare the latest two auctions", ["compare.show"], None, {"tab": "market"}),
+    ("en", "Swap the sides", ["compare.show"], None, _UI_COMPARE),
+    ("en", "remember I usually want classic 3 digit", ["prefs.save"], "classic", {"tab": "market"}),
+    ("en", "remember I usually want palindromes", ["prefs.save"], "palindrome", {"tab": "market"}),
+    ("en", "reset the filters", ["market.filter"], True, {"tab": "market"}),
+    ("en", "Find unsold plate 777", ["unsold.search"], "777", {"tab": "market"}),
+    ("ar", "ابحث عن اللوحة 777 في غير المباعة", ["unsold.search"], "777", {"tab": "market"}),
+    ("en", "keep it", ["strategy.set_lots"], 30, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}, "change_lots"),
+    ("en", "keep the date", ["strategy.set_date"], "2026-10-15", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}, "change_date"),
+    ("en", "10", ["strategy.set_kind_mix"], 10, {"tab": "pattern", "strategy": {"kind": "all", "n_lots": 60, "lots_committed": True, "prefer": ["any"], "kind_mix": {"private": 20, "classic": 20, "motorcycle": 20}}}, "mix_private"),
+    ("ar", "كل الأنواع", ["strategy.set_kind"], "all"),
+    ("ar", "رقم مستدير (ثلاثة أصفار فأكثر)", ["strategy.set_patterns"], "round"),
+    ("ar", "١٠ مليون", ["strategy.set_target"], 10_000_000),
+    ("ar", "٦٠ مليون", ["strategy.set_target"], 60_000_000),
+    ("ar", "الشهر الجاي", ["strategy.set_date"], None),
+    ("ar", "بعد ٣ أشهر", ["strategy.set_date"], None),
+    ("ar", "النوع", ["strategy.go_step"], "kind", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("ar", "الأنماط", ["strategy.go_step"], "prefer", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("ar", "التاريخ", ["strategy.go_step"], "auction_date", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("ar", "أريد تعديل شيء", [], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}),
+    ("ar", "كوّن القائمة", ["strategy.build_list"], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 20, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 1000000, "built": True}}),
+    ("ar", "أعد بناء القائمة", ["strategy.build_list"], None, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 20, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 1000000, "built": True}}),
+    ("ar", "المبيعات السابقة", ["sold.search", "navigate"], None),
+    ("ar", "غير المباعة", ["unsold.search", "navigate"], None),
+    ("ar", "قارن حضوري مقابل إلكتروني", ["compare.show"], "live", {"tab": "market"}),
+    ("ar", "قارن آخر مزادين", ["compare.show"], None, {"tab": "market"}),
+    ("ar", "بدّل الطرفين", ["compare.show"], None, _UI_COMPARE),
+    ("ar", "تذكر اني عادة ابي كلاسيك ٣ خانات", ["prefs.save"], "classic", {"tab": "market"}),
+    ("ar", "تذكر اني عادة ابي متناظر", ["prefs.save"], "palindrome", {"tab": "market"}),
+    ("ar", "امسح الفلاتر", ["market.filter"], True, {"tab": "market"}),
+    ("ar", "٤ خانات فقط", ["compare.show"], 4, {"tab": "compare", "compare": {"a": {"year": 2025}, "b": {"year": 2024}, "plate_type": "all"}}),
+    ("ar", "كم عددها", ["data.count_sold"], None, {"tab": "book"}),
+    ("ar", "رتّب من الأغلى", ["sold.search"], "price", {"tab": "book"}),
+    ("ar", "خليه", ["strategy.set_lots"], 30, {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}, "change_lots"),
+    ("ar", "نفس التاريخ", ["strategy.set_date"], "2026-10-15", {"tab": "pattern", "strategy": {"kind": "private", "n_lots": 30, "lots_committed": True, "prefer": ["any"], "auction_date": "2026-10-15", "target_aed": 60000000, "built": True}}, "change_date"),
+    ("ar", "١٠", ["strategy.set_kind_mix"], 10, {"tab": "pattern", "strategy": {"kind": "all", "n_lots": 60, "lots_committed": True, "prefer": ["any"], "kind_mix": {"private": 20, "classic": 20, "motorcycle": 20}}}, "mix_private"),
+    # Remaining per-tab chip texts (assistant.js *Tips tables)
+    ("en", "30 plates", ["strategy.set_lots"], 30),
+    ("ar", "٣٠ لوحة", ["strategy.set_lots"], 30),
+    ("en", "20", ["strategy.set_kind_mix"], 20, {"tab": "pattern", "strategy": {"kind": "all", "n_lots": 60, "lots_committed": True, "prefer": ["any"], "kind_mix": {"private": 20, "classic": 20, "motorcycle": 20}}}, "mix_classic"),
+    ("en", "30", ["strategy.set_kind_mix"], 30, {"tab": "pattern", "strategy": {"kind": "all", "n_lots": 60, "lots_committed": True, "prefer": ["any"], "kind_mix": {"private": 20, "classic": 20, "motorcycle": 20}}}, "mix_motorcycle"),
+    ("en", "Estimate plate 500", ["estimate.value"], "500", {"tab": "market"}),
+    ("ar", "قدّر اللوحة 500", ["estimate.value"], "500", {"tab": "market"}),
+    ("en", "Estimate 7777 private category 17", ["estimate.value"], 17, {"tab": "market"}),
+    ("ar", "قدّر 7777 خصوصي فئة 17", ["estimate.value"], 17, {"tab": "market"}),
+    ("en", "Estimate a classic plate 12", ["estimate.value"], "12", {"tab": "market"}),
+    ("ar", "قدّر لوحة كلاسيك 12", ["estimate.value"], "12", {"tab": "market"}),
+    ("en", "What would it go for in October", ["estimate.value"], "-10-01", _UI_VALUE),
+    ("ar", "بكم تكون في أكتوبر", ["estimate.value"], "-10-01", _UI_VALUE),
+    ("en", "Compare live vs electronic for this length", ["compare.show"], "electronic", _UI_VALUE),
+    ("ar", "قارن حضوري مقابل إلكتروني لهذا الطول", ["compare.show"], "live", _UI_VALUE),
+    ("ar", "اعرض 2025", ["market.filter"], "2025", {"tab": "market"}),
+    ("ar", "اجمع الرسم حسب الفئة", ["market.filter"], "category", {"tab": "market"}),
+    ("en", "Show the number of sales instead of money", ["market.filter"], "n", {"tab": "market"}),
+    ("en", "Compare this year with last year", ["compare.show"], 2025, _UI_MARKET),
+    ("ar", "قارن هذه السنة مع السنة الماضية", ["compare.show"], 2025, _UI_MARKET),
+    ("en", "Save this as my preference", ["prefs.save"], "private", _UI_MARKET),
+    ("ar", "احفظ هذا كتفضيل لي", ["prefs.save"], "private", _UI_MARKET),
+    ("en", "Show plate 500 sorted by highest price", ["sold.search"], "price", {"tab": "book"}),
+    ("en", "Past sales in auction 69", ["sold.search"], 69, {"tab": "market"}),
+    ("ar", "المبيعات في مزاد 69", ["sold.search"], 69, {"tab": "book"}),
+    ("en", "Only electronic sales in 2025", ["sold.search"], "electronic", {"tab": "book"}),
+    ("ar", "المبيعات الإلكترونية في 2025 فقط", ["sold.search"], "electronic", {"tab": "book"}),
+    ("en", "I want to sell 30 private plates", ["strategy.set_lots"], 30, {"tab": "market"}),
+    ("ar", "أريد بيع 30 لوحة خصوصي", ["strategy.set_lots"], 30, {"tab": "market"}),
+    ("en", "Target 60 million", ["strategy.set_target"], 60_000_000),
+    ("ar", "المستهدف 60 مليون", ["strategy.set_target"], 60_000_000),
+    ("en", "Show unsold 4 digit plates", ["unsold.search"], 4, {"tab": "market"}),
+    ("en", "How many unsold plates are there", ["data.count_unsold"], None, {"tab": "market"}),
+    ("ar", "كم عدد اللوحات غير المباعة", ["data.count_unsold"], None, {"tab": "market"}),
 ]
 
 
@@ -333,12 +445,17 @@ def run(live: bool) -> int:
     for case in CASES:
         lang, text, expect_names, expect_val = case[:4]
         ui = case[4] if len(case) > 4 and case[4] is not None else _seed_ui(expect_names)
+        last_key = case[5] if len(case) > 5 else None
         n += 1
         per_lang[lang][1] += 1
         fake = FakeLLM([_empty_llm_plan(), _empty_llm_plan()])
         used = llm if live else fake
+        messages = []
+        if last_key:
+            messages.append({"role": "assistant", "content": ask_text(lang, str(last_key))})
+        messages.append({"role": "user", "content": text})
         try:
-            plan = chat(ChatIn(messages=[{"role": "user", "content": text}], ui_state=ui, lang=lang), llm=used)
+            plan = chat(ChatIn(messages=messages, ui_state=ui, lang=lang), llm=used)
         except Exception as exc:
             fails.append((lang, text, str(exc)))
             continue

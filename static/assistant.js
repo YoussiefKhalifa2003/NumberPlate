@@ -10,6 +10,7 @@ const Assistant = (() => {
   let lastResults = [];
   let confirmPending = false;
   let announcedTab = "";
+  let pendingAskKey = "";
 
   const t = (k, v) => I18n.t(k, v);
 
@@ -526,22 +527,6 @@ const Assistant = (() => {
     return results;
   }
 
-  function attachChangePicks(wrap) {
-    if (!wrap) return;
-    const host = wrap.querySelector(".ai-msg-body") || wrap;
-    const row = document.createElement("div");
-    row.className = "ai-change-picks";
-    ["ai_change_pick_kind", "ai_change_pick_lots", "ai_change_pick_pattern", "ai_change_pick_date", "ai_change_pick_target"].forEach((key) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "ai-tip";
-      btn.textContent = t(key);
-      btn.addEventListener("click", () => sendText(t(key)));
-      row.appendChild(btn);
-    });
-    host.appendChild(row);
-  }
-
   function confirmCard() {
     const strat = typeof App !== "undefined" ? (App.getUiState().strategy || {}) : {};
     const box = document.createElement("div");
@@ -654,6 +639,7 @@ const Assistant = (() => {
     const raw = String(text || "").trim();
     if (!raw || sending) return;
     sending = true;
+    pendingAskKey = "";
     $("ai-send") && ($("ai-send").disabled = true);
     addMsg("user", raw);
     history.push({ role: "user", content: raw });
@@ -713,11 +699,13 @@ const Assistant = (() => {
       if (line && !repeat) {
         wrap = plan.reply ? say(plan.reply) : say(plan.ask);
       } else if (!line && !failed) say(searchCopy(results));
-      if (wrap && line === t("ai_change_what")) attachChangePicks(wrap);
       if (failed) say(failed.error || t("ai_err_generic"));
       if (plan.confirm && !failed) {
         confirmPending = true;
+        pendingAskKey = "confirm_build";
         addMsg("assistant", "", confirmCard());
+      } else {
+        pendingAskKey = String(plan.ask_key || "");
       }
       if (line && !repeat) history.push({ role: "assistant", content: line });
     } catch (err) {
@@ -745,42 +733,121 @@ const Assistant = (() => {
     }
   }
 
-  // Beginners get real prompts for the page they are on, and they follow the tab live.
-  const TIPS = {
-    market: ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"],
-    pattern: ["ai_tip_strategy_1", "ai_tip_strategy_2", "ai_tip_strategy_3"],
-    value: ["ai_tip_estimate_1", "ai_tip_estimate_2", "ai_tip_estimate_3"],
-    book: ["ai_tip_sold_1", "ai_tip_sold_2", "ai_tip_sold_3"],
-    available: ["ai_tip_unsold_1", "ai_tip_unsold_2", "ai_tip_unsold_3"],
-    compare: ["ai_tip_compare_1", "ai_tip_compare_2", "ai_tip_compare_3"],
+  const TABS = {
+    market: true,
+    pattern: true,
+    value: true,
+    book: true,
+    available: true,
+    compare: true,
+  };
+
+  const ASK_CHIPS = {
+    kind: ["kind_private", "kind_classic", "kind_motorcycle", "kind_all"],
+    n_lots: ["ai_chip_lots_20", "ai_chip_lots_40", "ai_chip_lots_80", "ai_chip_keep"],
+    change_lots: ["ai_chip_lots_20", "ai_chip_lots_40", "ai_chip_lots_80", "ai_chip_keep"],
+    prefer: ["pat_palindrome", "pat_repdigit", "pat_round", "ai_chip_pat_skip"],
+    auction_date: ["ai_chip_date_next", "ai_chip_date_3m", "ai_chip_keep_date"],
+    change_date: ["ai_chip_date_next", "ai_chip_date_3m", "ai_chip_keep_date"],
+    target_aed: ["ai_chip_target_1m", "ai_chip_target_10m", "ai_chip_target_60m", "ai_chip_keep"],
+    change_price: ["ai_chip_target_1m", "ai_chip_target_10m", "ai_chip_target_60m", "ai_chip_keep"],
+    kind_mix: ["ai_chip_mix_10", "ai_chip_mix_20", "ai_chip_mix_30"],
+    mix_private: ["ai_chip_mix_10", "ai_chip_mix_20", "ai_chip_mix_30"],
+    mix_classic: ["ai_chip_mix_10", "ai_chip_mix_20", "ai_chip_mix_30"],
+    mix_motorcycle: ["ai_chip_mix_10", "ai_chip_mix_20", "ai_chip_mix_30"],
+    change_what: [
+      "ai_change_pick_kind",
+      "ai_change_pick_lots",
+      "ai_change_pick_pattern",
+      "ai_change_pick_date",
+      "ai_change_pick_target",
+    ],
+    confirm_build: ["ai_tip_strategy_3", "ai_change_cmd"],
+    ambiguous_market: ["ai_chip_pick_market", "ai_chip_pick_strategy"],
+    ambiguous_book: ["ai_chip_pick_book", "ai_chip_pick_strategy"],
+    ambiguous_available: ["ai_chip_pick_unsold", "ai_chip_pick_strategy"],
+    compare_need_two: ["ai_tip_compare_1", "ai_tip_compare_2", "ai_tip_compare_3"],
+    prefs_what: ["ai_chip_pref_priv4", "ai_chip_pref_class3", "ai_chip_pref_pal"],
+    lot_range: ["ai_chip_lots_20", "ai_chip_lots_40", "ai_chip_lots_80"],
+    exact_only: ["ai_tip_unsold_2"],
   };
 
   function currentTab() {
     const tab = typeof App !== "undefined" ? App.getUiState().tab : "";
-    return TIPS[tab] ? tab : "market";
+    return TABS[tab] ? tab : "market";
   }
 
-  // Chips follow what is on screen, not only which tab is open.
-  function stateTips(tab, st) {
-    const keys = [...(TIPS[tab] || TIPS.market)];
-    const s = st || {};
-    if (tab === "market") {
-      const m = s.market || {};
-      if (m.year && m.year !== "all") keys.splice(0, 1, "ai_tip_market_compare_year");
-      if (m.plate_type && m.plate_type !== "all" && m.digits) keys.splice(1, 1, "ai_tip_save_pref");
-    } else if (tab === "value") {
-      const e = s.estimate || {};
-      if (e.last && !e.last.target_date) keys.splice(0, 1, "ai_tip_estimate_asof");
-      if (e.last) keys.splice(1, 1, "ai_tip_estimate_compare_channel");
-    } else if (tab === "compare") {
-      const c = s.compare || {};
-      if (c.a && c.b) keys.splice(0, 1, "ai_tip_compare_swap");
-    } else if (tab === "book" || tab === "available") {
-      const f = tab === "book" ? s.book : s.unsold;
-      if (f && f.plate_type && f.digits) keys.splice(2, 1, "ai_tip_save_pref");
+  function strategyTips(s) {
+    const st = s || {};
+    if (st.stale && st.built) return ["ai_chip_rebuild", "ai_change_cmd", "ai_chip_export"];
+    if (st.built) return ["ai_change_cmd", "ai_chip_change_target", "ai_chip_export"];
+    const step = Number(st.step) || 1;
+    if (step <= 1) {
+      if (!st.kind) return ["kind_private", "kind_classic", "kind_motorcycle", "kind_all"];
+      if (!st.lots_committed) return ["ai_chip_lots_20", "ai_chip_lots_40", "ai_chip_lots_80"];
+      return ["kind_private", "ai_chip_lots_30", "ai_tip_strategy_3"];
     }
-    if (s.prefs && Object.keys(s.prefs).length && tab !== "compare" && !keys.includes("ai_tip_use_prefs")) {
-      keys.splice(keys.length - 1, 1, "ai_tip_use_prefs");
+    if (step === 2) return ["pat_palindrome", "pat_repdigit", "pat_round", "ai_chip_pat_skip"];
+    if (step === 3) return ["ai_chip_target_60m", "ai_chip_date_oct", "ai_tip_strategy_3"];
+    return ["ai_tip_strategy_1", "ai_tip_strategy_2", "ai_tip_strategy_3"];
+  }
+
+  function marketTips(m) {
+    const v = m || {};
+    const filtered = (v.plate_type && v.plate_type !== "all") || v.digits || (v.year && v.year !== "all") || v.channel || v.pattern || v.month;
+    if (filtered) return ["ai_tip_market_compare_year", "ai_tip_save_pref", "ai_chip_reset"];
+    return ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"];
+  }
+
+  function estimateTips(e) {
+    const v = e || {};
+    if (v.last) {
+      const keys = [];
+      if (!v.last.target_date) keys.push("ai_tip_estimate_asof");
+      keys.push("ai_tip_estimate_compare_channel");
+      keys.push("ai_tip_save_pref");
+      return keys.slice(0, 3);
+    }
+    return ["ai_tip_estimate_1", "ai_tip_estimate_2", "ai_tip_estimate_3"];
+  }
+
+  function listTips(f, tab) {
+    const v = f || {};
+    const filtered = Boolean(v.q || v.auction || v.year || v.channel || v.pattern || v.digits);
+    if (tab === "available") {
+      if (filtered) return ["ai_chip_how_many", "ai_tip_save_pref", "ai_tip_unsold_2"];
+      return ["ai_tip_unsold_1", "ai_tip_unsold_2", "ai_tip_unsold_3"];
+    }
+    if (filtered) return ["ai_chip_sort_price", "ai_chip_how_many", "ai_tip_save_pref"];
+    return ["ai_tip_sold_1", "ai_tip_sold_2", "ai_tip_sold_3"];
+  }
+
+  function compareTips(c) {
+    const v = c || {};
+    const has = (s) => s && Object.keys(s).length > 0;
+    if (has(v.a) && has(v.b)) return ["ai_tip_compare_swap", "ai_chip_only_classic", "ai_chip_only_4"];
+    return ["ai_tip_compare_1", "ai_tip_compare_2", "ai_tip_compare_3"];
+  }
+
+  function stateTips(tab, st) {
+    const s = st || {};
+    let keys;
+    if (pendingAskKey && ASK_CHIPS[pendingAskKey]) keys = [...ASK_CHIPS[pendingAskKey]];
+    else if (tab === "pattern") keys = strategyTips(s.strategy);
+    else if (tab === "market") keys = marketTips(s.market);
+    else if (tab === "value") keys = estimateTips(s.estimate);
+    else if (tab === "book") keys = listTips(s.book, "book");
+    else if (tab === "available") keys = listTips(s.unsold, "available");
+    else if (tab === "compare") keys = compareTips(s.compare);
+    else keys = ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"];
+    if (
+      s.prefs &&
+      Object.keys(s.prefs).length &&
+      tab !== "compare" &&
+      !pendingAskKey &&
+      !keys.includes("ai_tip_use_prefs")
+    ) {
+      keys = keys.slice(0, -1).concat("ai_tip_use_prefs");
     }
     return keys;
   }
@@ -821,7 +888,11 @@ const Assistant = (() => {
       chip.addEventListener("click", () => sendText(text));
       row.appendChild(chip);
     });
-    box.hidden = false;
+    box.hidden = !keys.length;
+  }
+
+  function onState() {
+    renderTips();
   }
 
   function sayHere(text) {
@@ -831,7 +902,7 @@ const Assistant = (() => {
 
   // User (or the copilot) landed on another screen: say so, and refresh the chips.
   function onTab(tab) {
-    const name = TIPS[tab] ? tab : currentTab();
+    const name = TABS[tab] ? tab : currentTab();
     renderTips();
     if (!open || !gated) return;
     if (sending) {
@@ -976,6 +1047,7 @@ const Assistant = (() => {
     open: () => setOpen(true),
     close: () => setOpen(false),
     onTab,
+    onState,
   };
 })();
 

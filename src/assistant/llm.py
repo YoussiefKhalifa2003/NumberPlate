@@ -1,9 +1,10 @@
-"""LLM adapter. Ollama by default; FakeLLM for tests."""
+"""LLM adapter. Rules-only by default; Ollama when ASSISTANT_LLM=ollama; FakeLLM for tests."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Protocol
 
 import httpx
@@ -12,11 +13,60 @@ DEFAULT_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:14b"
 FALLBACK_MODELS = ("qwen3:8b", "qwen3-vl:8b")
 
+# ASSISTANT_LLM=rules (default) never talks to a model. ASSISTANT_LLM=ollama uses the local GPU.
+RULES_MODE = "rules"
+OLLAMA_MODE = "ollama"
+
+
+def assistant_mode() -> str:
+    raw = (os.environ.get("ASSISTANT_LLM") or RULES_MODE).strip().lower()
+    return OLLAMA_MODE if raw in (OLLAMA_MODE, "qwen", "model") else RULES_MODE
+
 
 class LLM(Protocol):
     def plan(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]: ...
 
     def health(self) -> dict[str, Any]: ...
+
+
+_THANKS = re.compile(r"(thank|thx|\bty\b|cheers|شكر|مشكور|تسلم|يعطيك العافي|ما قصرت)")
+
+_SMALLTALK_REPLY = {
+    "en": {"thanks": "You're welcome.", "hello": "Hello. Tell me what to do on this screen."},
+    "ar": {"thanks": "العفو.", "hello": "أهلاً. قل لي ماذا تريد في هذه الصفحة."},
+}
+
+
+class RulesLLM:
+    """No model. The rule extractors already produce every action; this only greets back."""
+
+    def plan(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]:
+        last_user = next((m.get("content") or "" for m in reversed(messages) if m.get("role") == "user"), "")
+        system = next((m.get("content") or "" for m in messages if m.get("role") == "system"), "")
+        if "Reply language: Arabic" in system:
+            lang = "ar"
+        elif "Reply language: English" in system:
+            lang = "en"
+        else:
+            lang = "ar" if re.search(r"[\u0600-\u06ff]", str(last_user)) else "en"
+        kind = "thanks" if _THANKS.search(str(last_user).lower()) else "hello"
+        return {
+            "reply": _SMALLTALK_REPLY[lang][kind],
+            "actions": [],
+            "ask": None,
+            "confirm": False,
+            "lang": lang,
+        }
+
+    def health(self) -> dict[str, Any]:
+        return {"ok": True, "model": "rules", "models": ["rules"], "mode": RULES_MODE}
+
+
+def default_llm() -> "LLM":
+    """What /api/assistant uses: rules unless ASSISTANT_LLM=ollama."""
+    if assistant_mode() == OLLAMA_MODE:
+        return OllamaClient()
+    return RulesLLM()
 
 
 class FakeLLM:

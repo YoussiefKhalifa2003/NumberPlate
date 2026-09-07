@@ -501,9 +501,10 @@ def available(
 
 @app.get("/api/assistant/health")
 def assistant_health():
-    from src.assistant.llm import OllamaClient
+    from src.assistant.llm import assistant_mode, default_llm
 
-    status = OllamaClient().health()
+    status = default_llm().health()
+    status.setdefault("mode", assistant_mode())
     if not status.get("ok"):
         raise HTTPException(503, "assistant_offline")
     return status

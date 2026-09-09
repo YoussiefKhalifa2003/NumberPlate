@@ -22,12 +22,12 @@ ASK = {
         "exact_only": "Search is an exact plate number. 333 finds plate 333, not plates that contain 333.",
         "lot_range": "The list can hold 8 to 80 plates.",
         "offline_ask": "Tell me what you want to do on Auction strategy, or which tab to open.",
-        "hint_market": "You're on Market. I can change the year, the month, the kind, the digit length, live or electronic, a pattern, the grouping, or switch between money and number of sales. Try \"show me 2025\", \"live only\", or \"group by category\".",
+        "hint_market": "You're on Analysis. I can change the year, the month, the kind, the digit length, live or electronic, a pattern, the grouping, or switch between money and number of sales. Try \"show me 2025\", \"live only\", or \"group by category\".",
         "hint_book": "You're on Past sales. I can filter by plate, auction number, year, live or electronic, pattern, and sort by newest or highest price. Try \"electronic sales in 2025\".",
         "hint_available": "You're on Unsold. I can filter by kind, digit length, or an exact plate. Try \"unsold 4 digit plates\" or \"find plate 777\".",
         "hint_value": "You're on Estimate. Tell me the kind, the plate number, and the category if it's private. Try \"estimate plate 500 category 17\" or \"classic 12\".",
         "hint_pattern": "You're on Auction strategy. Tell me the kind, and if that's all kinds, how many private, classic, and motorcycle, then the date and the target. Patterns are optional.",
-        "ambiguous_market": "Do you mean the Market view, or Auction strategy?",
+        "ambiguous_market": "Do you mean the Analysis view, or Auction strategy?",
         "ambiguous_book": "Do you want that as a Past sales filter, or in Auction strategy?",
         "ambiguous_available": "Do you want that as an Unsold filter, or in Auction strategy?",
         "change_what": "What would you like to change: kind, how many plates, pattern, date, or target sales?",
@@ -55,15 +55,15 @@ ASK = {
         "mix_motorcycle": "وكم دراجة نارية؟",
         "exact_only": "البحث رقم لوحة مطابق بالكامل. ٣٣٣ يجد اللوحة ٣٣٣، لا اللوحات التي تحتوي ٣٣٣.",
         "lot_range": "القائمة تتسع من ٨ إلى ٨٠ لوحة.",
-        "offline_ask": "قل ماذا تريد في خطوات المزاد، أو أي تبويب نفتح.",
-        "hint_market": "أنت في السوق. أستطيع تغيير السنة أو الشهر أو النوع أو عدد الخانات أو حضوري/إلكتروني أو النمط أو التجميع، أو التبديل بين المال وعدد المبيعات. جرّب «اعرض 2025» أو «الحضوري فقط» أو «اجمع حسب الفئة».",
+        "offline_ask": "قل ماذا تريد في استعداد المزاد، أو أي تبويب نفتح.",
+        "hint_market": "أنت في التحليل. أستطيع تغيير السنة أو الشهر أو النوع أو عدد الخانات أو حضوري/إلكتروني أو النمط أو التجميع، أو التبديل بين المال وعدد المبيعات. جرّب «اعرض 2025» أو «الحضوري فقط» أو «اجمع حسب الفئة».",
         "hint_book": "أنت في المبيعات السابقة. أستطيع التصفية بالرقم أو المزاد أو السنة أو حضوري/إلكتروني أو النمط، والترتيب بالأحدث أو الأغلى. جرّب «المبيعات الإلكترونية في 2025».",
         "hint_available": "أنت في غير المباعة. أستطيع التصفية بالنوع أو عدد الخانات أو رقم لوحة محدد. جرّب «غير المباعة رباعية الخانات».",
         "hint_value": "أنت في التقدير. قل لي النوع ورقم اللوحة والفئة إن كانت خصوصي. جرّب «قدّر اللوحة 500 فئة 17» أو «كلاسيك 12».",
-        "hint_pattern": "أنت في خطوات المزاد. قل لي النوع، وإن كان الكل، كم خصوصي وكلاسيك ودراجة، ثم التاريخ والمستهدف. الأنماط اختيارية.",
-        "ambiguous_market": "تقصد عرض السوق أم خطوات المزاد؟",
-        "ambiguous_book": "تريدها تصفية في المبيعات السابقة أم في خطوات المزاد؟",
-        "ambiguous_available": "تريدها تصفية في غير المباعة أم في خطوات المزاد؟",
+        "hint_pattern": "أنت في استعداد المزاد. قل لي النوع، وإن كان الكل، كم خصوصي وكلاسيك ودراجة، ثم التاريخ والمستهدف. الأنماط اختيارية.",
+        "ambiguous_market": "تقصد التحليل أم استعداد المزاد؟",
+        "ambiguous_book": "تريدها تصفية في المبيعات السابقة أم في استعداد المزاد؟",
+        "ambiguous_available": "تريدها تصفية في غير المباعة أم في استعداد المزاد؟",
         "change_what": "ماذا تريد أن تعدّل: النوع، عدد اللوحات، الأنماط، التاريخ، أم المبيعات المستهدفة؟",
         "change_target": "قل لي المستهدف الجديد بالدراهم، أو تاريخ المزاد الجديد.",
         "change_date": "هل تريد تاريخ مزاد مختلف، أم نبقي التاريخ الحالي؟",
@@ -146,9 +146,9 @@ def screen_playbook(tab: str | None) -> str:
     """Per-screen instructions so follow-ups stay on the view the user is looking at."""
     packs = {
         "market": (
-            "Screen: Market. Follow-ups change this chart with market.filter "
+            "Screen: Analysis. Follow-ups change this chart with market.filter "
             "(year, month, kind, 1–5 digits, live/electronic, pattern, grouping, money vs sales count). "
-            "Keep the other filters. A lone plate number is not a Market filter: say so and offer Unsold, Past sales, or Estimate. "
+            "Keep the other filters. A lone plate number is not an Analysis filter: say so and offer Unsold, Past sales, or Estimate. "
             "A bare kind with no filter words still belongs to Auction strategy (this is the home screen)."
         ),
         "available": (
@@ -179,7 +179,7 @@ def screen_playbook(tab: str | None) -> str:
     if not extra:
         extra = (
             "- If they named a screen, navigate there. "
-            "Phrases like \"I want to sell\", \"ابي ابيع\", \"خطوات المزاد\", or \"Auction strategy\" open Auction strategy."
+            "Phrases like \"I want to sell\", \"ابي ابيع\", \"استعداد المزاد\", or \"Auction strategy\" open Auction strategy."
         )
     prefs = (
         "Saved preferences (ui_state.prefs) hold the user's usual kind, digits, patterns, category, budget, and buy date. "
@@ -226,7 +226,7 @@ def system_prompt(
     if lang == "ar":
         glossary = (
             "- Site wording in Arabic (use these even if the user said an older word): "
-            "خطوات المزاد (never استراتيجية المزاد or Auction strategy); "
+            "استعداد المزاد (never استراتيجية المزاد, خطوات المزاد, or Auction strategy); "
             "المبيعات السابقة; غير المباعة; مبيعات (never بيوع); "
             "وسط المبيعات for the typical/median sale (never المعتاد, البيع الوسط, البيع المعتاد); "
             "المتوسط for the mean; درهم after the number (never AED). "
@@ -286,7 +286,7 @@ Rules:
 - List size is 8 to 80. Target sales 50000 to 500000000 AED.
 - Kind split (strategy.set_kind_mix) only when kind is all.
 - Do not call strategy.build_list or strategy.export_list unless the user clearly confirmed (yes / نعم).
-- For Market year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
+- For Analysis year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
 - For Estimate, emit estimate.value. Include `number` when they named a plate, `plate_type` when they named a kind, `category_id` (1–50) when they named a private category, and `date` (YYYY-MM-DD) when they named when they want to buy. Number may be omitted to open the tab or set kind/category/date only.
 - For Compare, emit compare.show with sides a and b. For preferences, emit prefs.save / prefs.apply / prefs.clear.
 - Questions about numbers are answered from data tools, never from memory: data.count_unsold / data.count_sold (how many), data.market_summary (typical price, total sold for a slice), data.auction_catalog (which auction was biggest), data.estimate (what a plate is worth, optionally by a date), data.compare_summary (two slices as numbers), data.prefs_echo (what did you save). Quote only their results.

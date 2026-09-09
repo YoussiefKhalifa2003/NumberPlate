@@ -94,6 +94,7 @@ START_STRATEGY_PHRASES = (
     "حط مزاد",
     "auction strategy",
     "خطوات المزاد",
+    "استعداد المزاد",
     "استراتيجية المزاد",
     "استراتيجيه المزاد",
     "i want to sell",
@@ -468,12 +469,18 @@ _TURN_SPLIT = re.compile(
 
 TAB_WORDS = {
     "market": "market",
+    "analysis": "market",
     "السوق": "market",
     "ماركت": "market",
     "الماركت": "market",
+    "التحليل": "market",
+    "تحليل": "market",
     "افتح السوق": "market",
     "روح السوق": "market",
     "ودني السوق": "market",
+    "افتح التحليل": "market",
+    "روح التحليل": "market",
+    "ودني التحليل": "market",
     "estimate": "value",
     "valuat": "value",
     "تقدير": "value",
@@ -484,6 +491,7 @@ TAB_WORDS = {
     "استراتيجية": "pattern",
     "استراتيجيه": "pattern",
     "خطوات المزاد": "pattern",
+    "استعداد المزاد": "pattern",
     "خطوات": "pattern",
     "unsold": "available",
     "غير مباعة": "available",
@@ -1697,6 +1705,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
             "خلنا نسوي",
             "استراتيج",
             "خطوات",
+            "استعداد المزاد",
         )
     )
     showish = any(
@@ -1759,7 +1768,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
             "فقط",
         )
     )
-    marketish = any(p in fold for p in ("market", "السوق", "chart", "الرسم", "trend line", "overview"))
+    marketish = any(p in fold for p in ("market", "analysis", "السوق", "التحليل", "chart", "الرسم", "trend line", "overview"))
     # Only unambiguous browse signals. Pattern words, dates and bare counts
     # belong to the Auction strategy wizard, not to a search.
     named_kind = parse_kind(text)
@@ -1827,7 +1836,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         return None
     if marketish and not unsoldish and not soldish:
         return "market_filter"
-    if auction_hit and "strateg" not in fold and "استراتيج" not in fold and "خطوات" not in fold:
+    if auction_hit and "strateg" not in fold and "استراتيج" not in fold and "خطوات" not in fold and "استعداد" not in fold:
         return "search_sold"
     if unsoldish:
         return "search_unsold"
@@ -1839,7 +1848,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
             return None
         if parse_date(text, None):
             return None
-        # They named Auction strategy / خطوات المزاد: open that wizard, do not search Unsold.
+        # They named Auction strategy / استعداد المزاد: open that wizard, do not search Unsold.
         if parse_tab(text) == "pattern" or wants_start_strategy(text):
             return None
         # "find 777" on Market is a plate lookup, not a chart filter.
@@ -2495,7 +2504,7 @@ def bind_screen_intent(entities: dict[str, Any], text: str) -> None:
         return
     if entities.get("proceed") or wants_start_strategy(text):
         return
-    if any(p in fold for p in ("sell", "selling", "auction list", "بيع", "نبيع", "ابيع", "استراتيج", "خطوات")):
+    if any(p in fold for p in ("sell", "selling", "auction list", "بيع", "نبيع", "ابيع", "استراتيج", "خطوات", "استعداد")):
         return
     hits = False
     for key in _SCREEN_FIELDS[here]:

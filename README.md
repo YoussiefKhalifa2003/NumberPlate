@@ -12,11 +12,12 @@ Typical price in this project always means the **median** of real sales on file.
 
 | Tab | What it is |
 | --- | --- |
-| **Market** | Premium-auction sales only: money, kinds, lengths, patterns, auctions over time. Click a chart to open the sales behind it. Ordinary general-lot prices are not in these charts. |
-| **Auction strategy** | A four-step list builder: kind and how many lots, number styles, sales target and auction day, then a preview you can export. |
-| **Estimate** | Type a plate. Distinctive numbers are priced from the premium book. Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams. |
+| **Analysis** | Premium-auction sales only: money, kinds, lengths, patterns, auctions over time. Click a chart to open the sales behind it. Ordinary general-lot prices are not in these charts. |
 | **Past sales** | The sold book. Search is an **exact** plate number. |
 | **Unsold** | Distinctive plates still listed. Search is an **exact** plate number, filtered as you type. |
+| **Auction strategy** | A four-step list builder: kind and how many lots, number styles, sales target and auction day, then a preview you can export. |
+| **Estimate** | Type a plate. Distinctive numbers are priced from the premium book. Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams. |
+| **Compare** | Two sides: years, auctions, or live vs electronic. |
 | **Assistant** | Bottom-right copilot. Speaks English and Arabic. It fills Auction strategy and can open the other tabs. It does not invent plates or prices. |
 
 ---
@@ -116,7 +117,7 @@ The UI is static files from disk. Hard-refresh after a pull if the browser keeps
 | --- | --- | --- |
 | `GET` | `/` | App |
 | `GET` | `/api/meta` | Categories, kinds, holdout snapshot |
-| `GET` | `/api/market` `/overview` `/timeline` `/series` | Market page |
+| `GET` | `/api/market` `/overview` `/timeline` `/series` | Analysis page |
 | `GET` | `/api/market/auction` | One auction’s sales |
 | `POST` | `/api/predict` | Estimate a plate |
 | `GET` | `/api/sold` | Past sales (exact plate match) |
@@ -151,6 +152,6 @@ Python, FastAPI, pandas, LightGBM, a small static front end (no build step). Pla
 ## Honesty rules this repo keeps
 
 - No fake gauges, no invented mid-totals, no “AI score.”
-- Market pages do not mix in general-lot prices.
+- Analysis pages do not mix in general-lot prices.
 - Search does not do contains-match; the plate on file has to equal the number you typed.
 - An estimate is the model’s mid (and range) from the file, not a sale and not a bid.

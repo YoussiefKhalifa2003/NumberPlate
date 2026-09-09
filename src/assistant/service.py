@@ -146,8 +146,9 @@ _CHANNEL_NAMES = {
     "ar": {"live": "حضوري", "electronic": "إلكتروني"},
 }
 _GLOSS_AR = (
-    ("استراتيجية المزاد", "خطوات المزاد"),
-    ("استراتيجيه المزاد", "خطوات المزاد"),
+    ("استراتيجية المزاد", "استعداد المزاد"),
+    ("استراتيجيه المزاد", "استعداد المزاد"),
+    ("خطوات المزاد", "استعداد المزاد"),
     ("البيوع السابقة", "المبيعات السابقة"),
     ("البيوع السابقه", "المبيعات السابقة"),
     ("البيع الوسط", "وسط المبيعات"),
@@ -236,7 +237,7 @@ def _gloss_reply(lang: str, text: str) -> str:
     for old, new in _GLOSS_AR:
         s = s.replace(old, new)
     s = s.replace("البيوع", "المبيعات")
-    s = re.sub(r"Auction strategy", "خطوات المزاد", s, flags=re.IGNORECASE)
+    s = re.sub(r"Auction strategy", "استعداد المزاد", s, flags=re.IGNORECASE)
     s = re.sub(r"\bPast sales\b", "المبيعات السابقة", s, flags=re.IGNORECASE)
     s = re.sub(r"AED\s*([\d,.]+)", r"\1 درهم", s)
     s = re.sub(r"\bAED\b", "درهم", s)
@@ -664,7 +665,7 @@ def _picked_strategy(text: str) -> bool:
     fold = _fold(text)
     if wants_start_strategy(text):
         return True
-    return any(p in fold for p in ("strateg", "wizard", "استراتيج", "خطوات", "المزاد القادم"))
+    return any(p in fold for p in ("strateg", "wizard", "استراتيج", "خطوات", "استعداد", "المزاد القادم"))
 
 
 def _picked_filter(text: str) -> bool:
@@ -676,6 +677,7 @@ def _picked_filter(text: str) -> bool:
             "past sales",
             "unsold",
             "market",
+            "analysis",
             "this tab",
             "this page",
             "current",
@@ -684,6 +686,7 @@ def _picked_filter(text: str) -> bool:
             "البيوع",
             "غير المباع",
             "السوق",
+            "التحليل",
             "هذه الصفحه",
             "هذا التبويب",
         )
@@ -836,19 +839,19 @@ def _connect_skip_prefer(lang: str, nxt: str) -> str:
 
 _TAB_LABEL = {
     "en": {
-        "market": "Market",
-        "pattern": "Auction strategy",
-        "value": "Estimate",
+        "market": "Analysis",
         "book": "Past sales",
         "available": "Unsold",
+        "pattern": "Auction strategy",
+        "value": "Estimate",
         "compare": "Compare",
     },
     "ar": {
-        "market": "السوق",
-        "pattern": "خطوات المزاد",
-        "value": "التقدير",
+        "market": "التحليل",
         "book": "المبيعات السابقة",
         "available": "غير المباعة",
+        "pattern": "استعداد المزاد",
+        "value": "التقدير",
         "compare": "المقارنة",
     },
 }
@@ -857,7 +860,8 @@ _TAB_LABEL = {
 def _nav_reply(lang: str, dest: str) -> str:
     name = _TAB_LABEL["ar" if lang == "ar" else "en"].get(dest, dest)
     if lang == "ar":
-        return f"تفضل، هذه {name}."
+        this = "هذا" if dest in ("market", "value", "pattern") else "هذه"
+        return f"تفضل، {this} {name}."
     return f"Here you go — {name}."
 
 

@@ -20,12 +20,12 @@
 <body>
   <div class="sheet">
     <nav class="tabs" role="tablist">
-      <button class="tab is-on" data-tab="market" type="button" data-i18n="tab_market">Market</button>
-      <button class="tab" data-tab="pattern" type="button" data-i18n="tab_strategy">Auction strategy</button>
-      <button class="tab" data-tab="value" type="button" data-i18n="tab_estimate">Estimate</button>
+      <button class="tab is-on" data-tab="market" type="button" data-i18n="tab_market">Analysis</button>
       <button class="tab" data-tab="book" type="button" data-i18n="tab_sales">Past sales</button>
       <button class="tab" data-tab="available" type="button" data-i18n="tab_unsold">Unsold</button>
       <button class="tab" data-tab="compare" type="button" data-i18n="tab_compare">Compare</button>
+      <button class="tab" data-tab="pattern" type="button" data-i18n="tab_strategy">Auction strategy</button>
+      <button class="tab" data-tab="value" type="button" data-i18n="tab_estimate">Estimate</button>
       <div class="chrome-end">
         <div class="prefs-wrap">
           <button type="button" class="prefs-btn" id="prefs-btn" aria-haspopup="dialog" aria-expanded="false" data-i18n="prefs_btn">My preferences</button>
@@ -96,175 +96,112 @@
       </div>
     </nav>
 
-    <section id="panel-value" class="panel">
-      <p class="lede" data-i18n="lede_estimate">
-        Enter a plate. Distinctive numbers are priced from premium auctions.
-        Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams.
-      </p>
+    <section id="panel-market" class="panel is-on">
+      <div class="market-head">
+        <div>
+          <h1 class="page-title" data-i18n="market_title">Analysis</h1>
+          <p class="lede" data-i18n="lede_market">
+            Premium auction sales only. Ordinary general-lot prices are not in these charts.
+          </p>
+          <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+        </div>
+      </div>
 
-      <div class="estimate-stage">
-      <div class="stage-main">
-      <form id="value-form" class="value-form">
-        <div id="plate" class="plate skin-private" data-i18n-aria="plate">
-          <aside class="plate-rail" aria-hidden="true">
-            <span class="rail-ar">أ. ع. م</span>
-            <span class="rail-ar">أبوظبي</span>
-            <span class="rail-en rail-ad"><span>A. D.</span></span>
-            <span class="rail-ar">كلاسيك</span>
-            <span class="rail-en rail-classic-word">CLASSIC</span>
-          </aside>
-          <div class="plate-main">
-            <div class="plate-top">
-              <div class="plate-brand">
-                <img class="ad-word" src="/static/brand/ad-text-logo.jpg" alt="Abu Dhabi">
-                <img class="ad-badge" src="/static/brand/ad-red-logo.jpg" alt="">
-              </div>
-              <span class="plate-cat" id="plate-cat-chip">17</span>
-            </div>
-            <input id="plate-number" class="plate-digits" name="number" inputmode="numeric" maxlength="5" autocomplete="off" spellcheck="false" placeholder="00000" data-i18n-aria="plate_number" />
-            <div class="plate-digits-ar" id="plate-digits-ar"></div>
-            <div class="plate-foot">
-              <span class="plate-uae-en">U.A.E</span>
-              <span class="plate-uae-ar">الامارات</span>
-            </div>
+      <form id="market-filters" class="sales-filters market-filters">
+        <label>
+          <span data-i18n="kind">Kind</span>
+          <select id="market-type">
+            <option value="all" selected data-i18n="kind_all">All kinds</option>
+            <option value="private" data-i18n="kind_private">Private</option>
+            <option value="classic" data-i18n="kind_classic">Classic</option>
+            <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+          </select>
+        </label>
+        <label>
+          <span data-i18n="digits">Digits</span>
+          <select id="market-digits">
+            <option value="" data-i18n="any">Any</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+        </label>
+        <button type="button" class="open-book market-clear" id="market-clear" hidden data-i18n="clear_filters">Clear filters</button>
+      </form>
+
+      <div class="kpi-strip" id="market-kpis"></div>
+      <p class="honest" id="market-holdout"></p>
+
+      <div class="chart-grid">
+        <div class="chart-block" id="block-kinds">
+          <h2 data-i18n="by_kind">By kind</h2>
+          <p class="chart-lead" data-i18n="kinds_lead">Share of money. The number in the middle is total AED. Click a slice to filter that kind.</p>
+          <div id="chart-kinds" class="chart-mount"></div>
+        </div>
+        <div class="chart-block" id="block-channel">
+          <h2 data-i18n="live_vs_elec">Live vs electronic</h2>
+          <p class="chart-lead" id="channel-lead" data-i18n="channel_lead">Typical sale in the room versus online. Click a row to filter.</p>
+          <div id="chart-channel" class="chart-mount"></div>
+        </div>
+        <div class="chart-block" id="block-digits">
+          <h2 data-i18n="digit_length">Digit length</h2>
+          <p class="chart-lead" data-i18n="digits_lead">Typical sale by length. Click a row to filter.</p>
+          <div id="chart-digits" class="chart-mount"></div>
+        </div>
+        <div class="chart-block" id="block-patterns">
+          <h2 data-i18n="patterns_add">What patterns add</h2>
+          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">Extra paid over plates of the same length without the pattern. Click a row to filter.</p>
+          <div id="chart-patterns" class="chart-mount"></div>
+        </div>
+      </div>
+
+      <div class="usage-card" id="usage-card">
+        <div class="usage-head">
+          <div class="usage-headings">
+            <h2 id="usage-title" data-i18n="money">Money</h2>
+            <p class="chart-lead" id="usage-sub" data-i18n="usage_sub_all">How much sold in each month across all years. Nothing carries over.</p>
+            <p class="usage-stats" id="usage-stats"></p>
+          </div>
+          <div class="usage-controls">
+            <label>
+              <span data-i18n="year">Year</span>
+              <select id="usage-year"></select>
+            </label>
+            <label>
+              <span data-i18n="month">Month</span>
+              <select id="usage-month">
+                <option value="" data-i18n="all_months">All months</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="group_by">Group by</span>
+              <select id="usage-group">
+                <option value="digits" data-i18n="group_digits">Digits</option>
+                <option value="category" data-i18n="group_category">Category</option>
+                <option value="channel" data-i18n="group_channel">Live / electronic</option>
+                <option value="pattern" data-i18n="group_pattern">Pattern</option>
+                <option value="kind" data-i18n="group_kind">Kind</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="show">Show</span>
+              <select id="usage-metric">
+                <option value="value" data-i18n="show_aed">AED</option>
+                <option value="n" data-i18n="show_n">Sales</option>
+              </select>
+            </label>
           </div>
         </div>
-
-        <div class="controls">
-          <label>
-            <span data-i18n="kind">Kind</span>
-            <select id="plate-type">
-              <option value="private" data-i18n="kind_private">Private</option>
-              <option value="classic" data-i18n="kind_classic">Classic</option>
-              <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
-            </select>
-          </label>
-          <label id="category-wrap">
-            <span data-i18n="category">Category</span>
-            <select id="category"></select>
-          </label>
-          <label id="buy-date-wrap">
-            <span data-i18n="buy_date">Buy by</span>
-            <input id="estimate-date" type="date" autocomplete="off" />
-          </label>
-          <button type="submit" class="stamp" data-i18n="estimate">Estimate</button>
-        </div>
-      </form>
+        <div id="chart-usage" class="usage-plot"></div>
+        <div id="usage-legend" class="usage-legend"></div>
       </div>
 
-      <aside class="stage-aside">
-        <div id="status-banner" class="status" hidden></div>
-        <div id="result" class="result">
-          <aside class="slip is-idle">
-            <p class="slip-head" data-i18n="slip_head">Estimate</p>
-            <p class="slip-wait" id="slip-wait" data-i18n="slip_wait">Type a number on the plate, then press Estimate.</p>
-            <ul class="desk-points" id="desk-points">
-              <li data-i18n="desk_1">Distinctive plates follow the premium auction file.</li>
-              <li data-i18n="desk_2">Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams.</li>
-              <li data-i18n="desk_3">You get a mid price and a low to high band, not a single number.</li>
-              <li data-i18n="desk_4">The file mixes live (in the room) and online sales.</li>
-              <li data-i18n="desk_5">For rare plates (1–2 digits, motorcycles), trust the range, not the mid.</li>
-            </ul>
-            <p class="slip-id" id="slip-id"></p>
-            <p class="money" id="slip-mid"></p>
-            <div id="slip-asof" class="asof" hidden></div>
-            <div id="slip-forecast" class="forecast" hidden></div>
-            <p class="range" id="slip-range"></p>
-            <p class="conf" id="slip-conf"></p>
-            <p class="caveat" id="slip-caveat"></p>
-            <p class="note" id="slip-note"></p>
-          </aside>
-        </div>
-      </aside>
-      </div>
-
-      <div id="signals-strip" class="signals" hidden></div>
-
-      <div class="why-col why-band" id="why-band" hidden>
-        <h2 data-i18n="why">Why</h2>
-        <ol id="why-list"></ol>
-        <p class="honest" id="holdout-note"></p>
-        <p class="honest" id="based-on"></p>
-      </div>
-
-      <div id="proof-exact" hidden>
-        <h2 class="comps-title" data-i18n="proof_exact_title">This plate in the auction file</h2>
-        <p class="comps-lead" data-i18n="proof_exact_lead">This exact plate already sold. Click the card to open the auction proof.</p>
-        <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
-        <div id="proof-exact-cards" class="sale-grid"></div>
-      </div>
-
-      <div id="comps-wrap" hidden>
-        <h2 class="comps-title" data-i18n="comps_title">Similar plates sold at auction</h2>
-        <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
-        <div id="comps-cards" class="sale-grid"></div>
-      </div>
-    </section>
-
-    <section id="panel-available" class="panel">
-      <div class="fit-head">
-        <div class="fit-title">
-          <h1 data-i18n="unsold_title">Unsold plates</h1>
-          <p class="sales-count" id="av-count"></p>
-        </div>
-        <div class="sales-filters is-compact">
-          <label>
-            <span data-i18n="kind">Kind</span>
-            <select id="av-type">
-              <option value="private" data-i18n="kind_private">Private</option>
-              <option value="classic" data-i18n="kind_classic">Classic</option>
-              <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
-            </select>
-          </label>
-          <label>
-            <span data-i18n="digits">Digits</span>
-            <select id="av-digits">
-              <option value="" data-i18n="all_lengths">All lengths</option>
-              <option value="1" data-i18n="digit_1">1 digit</option>
-              <option value="2" data-i18n="digit_2">2 digits</option>
-              <option value="3" data-i18n="digit_3">3 digits</option>
-              <option value="4" data-i18n="digit_4">4 digits</option>
-              <option value="5" data-i18n="digit_5">5 digits</option>
-            </select>
-          </label>
-          <label>
-            <span data-i18n="plate">Plate</span>
-            <input id="av-q" type="search" placeholder="12345" maxlength="5" />
-          </label>
-        </div>
-      </div>
-
-      <div class="fit-body">
-        <table class="ledger" id="available-table">
-          <colgroup>
-            <col class="av-c-plate" />
-            <col class="av-c-cat" />
-            <col class="av-c-digits" />
-            <col class="av-c-pattern" />
-            <col class="av-c-typical" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th data-i18n="col_plate">Plate</th>
-              <th id="av-cat-h" data-i18n="col_category">Category</th>
-              <th data-i18n="col_digits">Digits</th>
-              <th data-i18n="col_pattern">Pattern</th>
-              <th data-i18n="col_typical">Typical sold</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-
-      <div class="fit-foot">
-        <div class="foot-notes">
-          <p class="table-hint" data-i18n="unsold_hint">Still in the inventory files, never sold at auction. Typical sold is the middle price of premium sales of that length and category. Click a row for a full estimate.</p>
-        </div>
-        <div class="pager">
-          <button type="button" id="av-prev" data-i18n="prev">Previous</button>
-          <span id="av-page-info"></span>
-          <button type="button" id="av-next" data-i18n="next">Next</button>
-        </div>
+      <div id="auction-nights" hidden>
+        <h2 class="timeline-title" data-i18n="auctions_month">Auctions this month</h2>
+        <p class="chart-lead" id="timeline-lead"></p>
+        <div id="timeline"></div>
       </div>
     </section>
 
@@ -362,6 +299,73 @@
           <button type="button" id="prev-page" data-i18n="prev">Previous</button>
           <span id="page-info"></span>
           <button type="button" id="next-page" data-i18n="next">Next</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-available" class="panel">
+      <div class="fit-head">
+        <div class="fit-title">
+          <h1 data-i18n="unsold_title">Unsold plates</h1>
+          <p class="sales-count" id="av-count"></p>
+        </div>
+        <div class="sales-filters is-compact">
+          <label>
+            <span data-i18n="kind">Kind</span>
+            <select id="av-type">
+              <option value="private" data-i18n="kind_private">Private</option>
+              <option value="classic" data-i18n="kind_classic">Classic</option>
+              <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="digits">Digits</span>
+            <select id="av-digits">
+              <option value="" data-i18n="all_lengths">All lengths</option>
+              <option value="1" data-i18n="digit_1">1 digit</option>
+              <option value="2" data-i18n="digit_2">2 digits</option>
+              <option value="3" data-i18n="digit_3">3 digits</option>
+              <option value="4" data-i18n="digit_4">4 digits</option>
+              <option value="5" data-i18n="digit_5">5 digits</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="plate">Plate</span>
+            <input id="av-q" type="search" placeholder="12345" maxlength="5" />
+          </label>
+        </div>
+      </div>
+
+      <div class="fit-body">
+        <table class="ledger" id="available-table">
+          <colgroup>
+            <col class="av-c-plate" />
+            <col class="av-c-cat" />
+            <col class="av-c-digits" />
+            <col class="av-c-pattern" />
+            <col class="av-c-typical" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th data-i18n="col_plate">Plate</th>
+              <th id="av-cat-h" data-i18n="col_category">Category</th>
+              <th data-i18n="col_digits">Digits</th>
+              <th data-i18n="col_pattern">Pattern</th>
+              <th data-i18n="col_typical">Typical sold</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="fit-foot">
+        <div class="foot-notes">
+          <p class="table-hint" data-i18n="unsold_hint">Still in the inventory files, never sold at auction. Typical sold is the middle price of premium sales of that length and category. Click a row for a full estimate.</p>
+        </div>
+        <div class="pager">
+          <button type="button" id="av-prev" data-i18n="prev">Previous</button>
+          <span id="av-page-info"></span>
+          <button type="button" id="av-next" data-i18n="next">Next</button>
         </div>
       </div>
     </section>
@@ -616,112 +620,108 @@
       </div>
     </section>
 
-    <section id="panel-market" class="panel is-on">
-      <div class="market-head">
-        <div>
-          <h1 class="page-title" data-i18n="market_title">Market</h1>
-          <p class="lede" data-i18n="lede_market">
-            Premium auction sales only. Ordinary general-lot prices are not in these charts.
-          </p>
-          <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
-        </div>
-      </div>
+    <section id="panel-value" class="panel">
+      <p class="lede" data-i18n="lede_estimate">
+        Enter a plate. Distinctive numbers are priced from premium auctions.
+        Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams.
+      </p>
 
-      <form id="market-filters" class="sales-filters market-filters">
-        <label>
-          <span data-i18n="kind">Kind</span>
-          <select id="market-type">
-            <option value="all" selected data-i18n="kind_all">All kinds</option>
-            <option value="private" data-i18n="kind_private">Private</option>
-            <option value="classic" data-i18n="kind_classic">Classic</option>
-            <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
-          </select>
-        </label>
-        <label>
-          <span data-i18n="digits">Digits</span>
-          <select id="market-digits">
-            <option value="" data-i18n="any">Any</option>
-            <option value="1">1</option>
-            <option value="2">2</option>
-            <option value="3">3</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
-          </select>
-        </label>
-        <button type="button" class="open-book market-clear" id="market-clear" hidden data-i18n="clear_filters">Clear filters</button>
+      <div class="estimate-stage">
+      <div class="stage-main">
+      <form id="value-form" class="value-form">
+        <div id="plate" class="plate skin-private" data-i18n-aria="plate">
+          <aside class="plate-rail" aria-hidden="true">
+            <span class="rail-ar">أ. ع. م</span>
+            <span class="rail-ar">أبوظبي</span>
+            <span class="rail-en rail-ad"><span>A. D.</span></span>
+            <span class="rail-ar">كلاسيك</span>
+            <span class="rail-en rail-classic-word">CLASSIC</span>
+          </aside>
+          <div class="plate-main">
+            <div class="plate-top">
+              <div class="plate-brand">
+                <img class="ad-word" src="/static/brand/ad-text-logo.jpg" alt="Abu Dhabi">
+                <img class="ad-badge" src="/static/brand/ad-red-logo.jpg" alt="">
+              </div>
+              <span class="plate-cat" id="plate-cat-chip">17</span>
+            </div>
+            <input id="plate-number" class="plate-digits" name="number" inputmode="numeric" maxlength="5" autocomplete="off" spellcheck="false" placeholder="00000" data-i18n-aria="plate_number" />
+            <div class="plate-digits-ar" id="plate-digits-ar"></div>
+            <div class="plate-foot">
+              <span class="plate-uae-en">U.A.E</span>
+              <span class="plate-uae-ar">الامارات</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <label>
+            <span data-i18n="kind">Kind</span>
+            <select id="plate-type">
+              <option value="private" data-i18n="kind_private">Private</option>
+              <option value="classic" data-i18n="kind_classic">Classic</option>
+              <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+            </select>
+          </label>
+          <label id="category-wrap">
+            <span data-i18n="category">Category</span>
+            <select id="category"></select>
+          </label>
+          <label id="buy-date-wrap">
+            <span data-i18n="buy_date">Buy by</span>
+            <input id="estimate-date" type="date" autocomplete="off" />
+          </label>
+          <button type="submit" class="stamp" data-i18n="estimate">Estimate</button>
+        </div>
       </form>
-
-      <div class="kpi-strip" id="market-kpis"></div>
-      <p class="honest" id="market-holdout"></p>
-
-      <div class="chart-grid">
-        <div class="chart-block" id="block-kinds">
-          <h2 data-i18n="by_kind">By kind</h2>
-          <p class="chart-lead" data-i18n="kinds_lead">Share of money. The number in the middle is total AED. Click a slice to filter that kind.</p>
-          <div id="chart-kinds" class="chart-mount"></div>
-        </div>
-        <div class="chart-block" id="block-channel">
-          <h2 data-i18n="live_vs_elec">Live vs electronic</h2>
-          <p class="chart-lead" id="channel-lead" data-i18n="channel_lead">Typical sale in the room versus online. Click a row to filter.</p>
-          <div id="chart-channel" class="chart-mount"></div>
-        </div>
-        <div class="chart-block" id="block-digits">
-          <h2 data-i18n="digit_length">Digit length</h2>
-          <p class="chart-lead" data-i18n="digits_lead">Typical sale by length. Click a row to filter.</p>
-          <div id="chart-digits" class="chart-mount"></div>
-        </div>
-        <div class="chart-block" id="block-patterns">
-          <h2 data-i18n="patterns_add">What patterns add</h2>
-          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">Extra paid over plates of the same length without the pattern. Click a row to filter.</p>
-          <div id="chart-patterns" class="chart-mount"></div>
-        </div>
       </div>
 
-      <div class="usage-card" id="usage-card">
-        <div class="usage-head">
-          <div class="usage-headings">
-            <h2 id="usage-title" data-i18n="money">Money</h2>
-            <p class="chart-lead" id="usage-sub" data-i18n="usage_sub_all">How much sold in each month across all years. Nothing carries over.</p>
-            <p class="usage-stats" id="usage-stats"></p>
-          </div>
-          <div class="usage-controls">
-            <label>
-              <span data-i18n="year">Year</span>
-              <select id="usage-year"></select>
-            </label>
-            <label>
-              <span data-i18n="month">Month</span>
-              <select id="usage-month">
-                <option value="" data-i18n="all_months">All months</option>
-              </select>
-            </label>
-            <label>
-              <span data-i18n="group_by">Group by</span>
-              <select id="usage-group">
-                <option value="digits" data-i18n="group_digits">Digits</option>
-                <option value="category" data-i18n="group_category">Category</option>
-                <option value="channel" data-i18n="group_channel">Live / electronic</option>
-                <option value="pattern" data-i18n="group_pattern">Pattern</option>
-                <option value="kind" data-i18n="group_kind">Kind</option>
-              </select>
-            </label>
-            <label>
-              <span data-i18n="show">Show</span>
-              <select id="usage-metric">
-                <option value="value" data-i18n="show_aed">AED</option>
-                <option value="n" data-i18n="show_n">Sales</option>
-              </select>
-            </label>
-          </div>
+      <aside class="stage-aside">
+        <div id="status-banner" class="status" hidden></div>
+        <div id="result" class="result">
+          <aside class="slip is-idle">
+            <p class="slip-head" data-i18n="slip_head">Estimate</p>
+            <p class="slip-wait" id="slip-wait" data-i18n="slip_wait">Type a number on the plate, then press Estimate.</p>
+            <ul class="desk-points" id="desk-points">
+              <li data-i18n="desk_1">Distinctive plates follow the premium auction file.</li>
+              <li data-i18n="desk_2">Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams.</li>
+              <li data-i18n="desk_3">You get a mid price and a low to high band, not a single number.</li>
+              <li data-i18n="desk_4">The file mixes live (in the room) and online sales.</li>
+              <li data-i18n="desk_5">For rare plates (1–2 digits, motorcycles), trust the range, not the mid.</li>
+            </ul>
+            <p class="slip-id" id="slip-id"></p>
+            <p class="money" id="slip-mid"></p>
+            <div id="slip-asof" class="asof" hidden></div>
+            <div id="slip-forecast" class="forecast" hidden></div>
+            <p class="range" id="slip-range"></p>
+            <p class="conf" id="slip-conf"></p>
+            <p class="caveat" id="slip-caveat"></p>
+            <p class="note" id="slip-note"></p>
+          </aside>
         </div>
-        <div id="chart-usage" class="usage-plot"></div>
-        <div id="usage-legend" class="usage-legend"></div>
+      </aside>
       </div>
 
-      <div id="auction-nights" hidden>
-        <h2 class="timeline-title" data-i18n="auctions_month">Auctions this month</h2>
-        <p class="chart-lead" id="timeline-lead"></p>
-        <div id="timeline"></div>
+      <div id="signals-strip" class="signals" hidden></div>
+
+      <div class="why-col why-band" id="why-band" hidden>
+        <h2 data-i18n="why">Why</h2>
+        <ol id="why-list"></ol>
+        <p class="honest" id="holdout-note"></p>
+        <p class="honest" id="based-on"></p>
+      </div>
+
+      <div id="proof-exact" hidden>
+        <h2 class="comps-title" data-i18n="proof_exact_title">This plate in the auction file</h2>
+        <p class="comps-lead" data-i18n="proof_exact_lead">This exact plate already sold. Click the card to open the auction proof.</p>
+        <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+        <div id="proof-exact-cards" class="sale-grid"></div>
+      </div>
+
+      <div id="comps-wrap" hidden>
+        <h2 class="comps-title" data-i18n="comps_title">Similar plates sold at auction</h2>
+        <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+        <div id="comps-cards" class="sale-grid"></div>
       </div>
     </section>
 
@@ -930,11 +930,11 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=ai69"></script>
+  <script src="/static/i18n.js?v=ai72"></script>
   <script src="/static/charts.js?v=ai67"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai69"></script>
+  <script src="/static/app.js?v=ai73"></script>
   <script src="/static/strategy.js?v=ai69"></script>
-  <script src="/static/assistant.js?v=ai69"></script>
+  <script src="/static/assistant.js?v=ai73"></script>
 </body>
 </html>

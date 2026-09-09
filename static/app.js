@@ -1469,7 +1469,7 @@ function refreshLang() {
   applyTheme();
 }
 
-const APP_TABS = ["market", "pattern", "value", "book", "available", "compare"];
+const APP_TABS = ["market", "book", "available", "pattern", "value", "compare"];
 
 function showTab(tab) {
   const name = String(tab || "");
@@ -1553,7 +1553,7 @@ function visibleSummary(tab, est) {
         marketUi.channelPick || "",
         marketUi.patternPick || "",
       ].filter(Boolean);
-      return `Market: ${bits.join(", ")}`;
+      return `Analysis: ${bits.join(", ")}`;
     }
     if (tab === "available") {
       const d = $("av-digits") && $("av-digits").value ? `${$("av-digits").value} digits` : "";

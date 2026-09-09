@@ -455,15 +455,15 @@ const Assistant = (() => {
       .toLowerCase();
     const token = fold.replace(/[!?.،,]+$/g, "").trim();
     if (/(بيع|sell).{0,24}(مزاد|auction)/.test(fold) || /ابي ابيع|ارغب في بيع|اود بيع|want to sell/.test(fold)) {
-      if (!/السوق|market|ماركت/.test(fold)) return "pattern";
+      if (!/السوق|market|ماركت|تحليل|analysis/.test(fold)) return "pattern";
     }
     if (/^(المزاد|مزاد|auction|the auction)$/.test(token)) return "pattern";
-    if (/خطوات|auction strategy|\bstrategy\b/.test(fold)) return "pattern";
+    if (/خطوات|استعداد المزاد|auction strategy|\bstrategy\b/.test(fold)) return "pattern";
     if (/غير المباع|unsold/.test(fold)) return "available";
     if (/مبيعات سابق|past sales/.test(fold)) return "book";
     if (/تقدير|estimate|valuat/.test(fold)) return "value";
     if (/مقارن|compare/.test(fold)) return "compare";
-    if (/السوق|\bmarket\b|ماركت/.test(fold)) return "market";
+    if (/السوق|\bmarket\b|ماركت|تحليل|\banalysis\b/.test(fold)) return "market";
     return "";
   }
 
@@ -735,10 +735,10 @@ const Assistant = (() => {
 
   const TABS = {
     market: true,
-    pattern: true,
-    value: true,
     book: true,
     available: true,
+    pattern: true,
+    value: true,
     compare: true,
   };
 

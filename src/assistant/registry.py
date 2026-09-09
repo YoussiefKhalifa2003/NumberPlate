@@ -71,7 +71,7 @@ TOOLS: list[dict[str, Any]] = [
     _entry("strategy.export_list", "Download the current list as Excel", StrategyExportList, risk="confirm", side="client", label_key="ai_act_export"),
     _entry("unsold.search", "Open Unsold and apply exact-number filters", UnsoldSearch, risk="low", side="client", label_key="ai_act_unsold"),
     _entry("sold.search", "Open Past sales and apply exact-number filters", SoldSearch, risk="low", side="client", label_key="ai_act_sold"),
-    _entry("market.filter", "Open Market and set kind, digits, live/electronic, pattern, year, month, grouping, or money/count", MarketFilter, risk="low", side="client", label_key="ai_act_market"),
+    _entry("market.filter", "Open Analysis and set kind, digits, live/electronic, pattern, year, month, grouping, or money/count", MarketFilter, risk="low", side="client", label_key="ai_act_market"),
     _entry("estimate.value", "Open Estimate and set kind, plate number, category, and an optional buy date YYYY-MM-DD, or value a plate", EstimateValue, risk="low", side="client", label_key="ai_act_estimate"),
     _entry("compare.show", "Open Compare with two sides: each side is a year, an auction (year + number), or a channel", CompareShow, risk="low", side="client", label_key="ai_act_compare"),
     _entry("prefs.save", "Remember the user's usual kind, digits, patterns, category, budget, or buy date", PrefsSave, risk="low", side="client", label_key="ai_act_prefs_save"),

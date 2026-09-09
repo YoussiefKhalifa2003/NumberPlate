@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TABS = ("market", "pattern", "value", "book", "available", "compare")
+TABS = ("market", "book", "available", "pattern", "value", "compare")
 KINDS = ("all", "private", "classic", "motorcycle")
 SEARCH_KINDS = ("private", "classic", "motorcycle")
 PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "any")
@@ -35,7 +35,7 @@ def _iso_date(v: str) -> str:
 
 class Navigate(Frozen):
     name: Literal["navigate"] = "navigate"
-    tab: Literal["market", "pattern", "value", "book", "available", "compare"]
+    tab: Literal["market", "book", "available", "pattern", "value", "compare"]
 
 
 class SetLanguage(Frozen):
@@ -319,7 +319,7 @@ class PrefsSave(Frozen):
 
 class PrefsApply(Frozen):
     name: Literal["prefs.apply"] = "prefs.apply"
-    tab: Literal["market", "pattern", "value", "book", "available", "compare"] | None = None
+    tab: Literal["market", "book", "available", "pattern", "value", "compare"] | None = None
 
 
 class PrefsClear(Frozen):

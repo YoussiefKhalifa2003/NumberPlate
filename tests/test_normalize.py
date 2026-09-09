@@ -76,8 +76,10 @@ def test_kind_synonyms():
     assert wants_start_strategy("id like to place an auction")
     assert wants_start_strategy("I want to place an auction")
     assert wants_start_strategy("خطوات المزاد")
+    assert wants_start_strategy("استعداد المزاد")
     assert wants_start_strategy("استراتيجية المزاد")
     assert parse_tab("خطوات المزاد") == "pattern"
+    assert parse_tab("استعداد المزاد") == "pattern"
     assert parse_tab("الخطوات") == "pattern"
     assert parse_tab("خطوات") == "pattern"
     assert parse_tab("اعرض خطوات المزاد") == "pattern"

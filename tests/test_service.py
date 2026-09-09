@@ -1212,7 +1212,7 @@ def test_arabic_kind_change_asks_and_answers():
     ui["strategy"] = {"kind": "private", "n_lots": 20, "lots_committed": True}
     plan = chat(_req("اجعلها كلاسيك", ui, lang="ar"), llm=FakeLLM([]))
     assert not plan.actions
-    assert "المبيعات السابقة" in plan.reply and "خطوات المزاد" in plan.reply
+    assert "المبيعات السابقة" in plan.reply and "استعداد المزاد" in plan.reply
 
     turns = [
         {"role": "user", "content": "اجعلها كلاسيك"},
@@ -1454,7 +1454,7 @@ def test_open_market_from_preview_always_navigates():
         plan = chat(_req(text, ui, lang="ar"), llm=FakeLLM([]))
         assert any(a.name == "navigate" and a.tab == "market" for a in plan.actions), text
         assert not any(str(a.name).startswith("strategy.") for a in plan.actions), text
-        assert "السوق" in (plan.reply or "")
+        assert "التحليل" in (plan.reply or "")
         assert "ماشي" not in (plan.reply or "")
 
 
@@ -1463,6 +1463,7 @@ def test_arabic_opens_auction_strategy_wizard():
     kind_q = ask_text("ar", "kind")
     for text in (
         "خطوات المزاد",
+        "استعداد المزاد",
         "استراتيجية المزاد",
         "الخطوات",
         "خطوات",

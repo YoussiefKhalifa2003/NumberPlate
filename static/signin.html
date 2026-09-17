@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plates</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="stylesheet" href="/static/styles.css?v=app13" />
+  <link rel="stylesheet" href="/static/entry.css?v=app13" />
+  <script>
+    try {
+      if (localStorage.getItem("plate-market-theme") === "night") {
+        document.documentElement.classList.add("market-night");
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body class="entry-body is-signin">
+  <header class="entry-nav">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name" data-i18n="brand">Plates</span>
+    </a>
+    <div class="chrome-end">
+      <div class="theme-switch" role="group" data-i18n-aria="theme">
+        <button type="button" class="theme-seg is-on" data-theme="paper" data-i18n="theme_light">Light</button>
+        <button type="button" class="theme-seg" data-theme="night" data-i18n="theme_dark">Dark</button>
+      </div>
+      <div class="lang-switch" role="group" data-i18n-aria="lang">
+        <button type="button" class="lang-btn is-on" data-set-lang="en" lang="en">EN</button>
+        <button type="button" class="lang-btn" data-set-lang="ar" lang="ar">عربي</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="in-shell">
+    <aside class="in-brand">
+      <div class="mesh" aria-hidden="true"></div>
+      <div class="mesh-rosette" aria-hidden="true"></div>
+      <p class="land-kicker" data-i18n="land_kicker">Abu Dhabi plates</p>
+      <h1 data-i18n="in_brand">One desk for every plate.</h1>
+      <p data-i18n="in_brand_lede">Price, plan, and own — in English and Arabic.</p>
+      <div class="in-fan" id="in-fan" aria-hidden="true"></div>
+    </aside>
+
+    <section class="in-main">
+      <div class="in-card">
+        <h1 data-i18n="in_title">Welcome</h1>
+        <p class="lede" data-i18n="in_lede">Sign in with UAE Pass, or try a demo seat.</p>
+        <button type="button" class="in-uae" id="in-uae">
+          <span class="uae-flag" aria-hidden="true">
+            <svg viewBox="0 0 12 8" xmlns="http://www.w3.org/2000/svg">
+              <rect width="12" height="8" fill="#00732f"/>
+              <rect y="2.67" width="12" height="2.66" fill="#fff"/>
+              <rect y="5.33" width="12" height="2.67" fill="#000"/>
+              <rect width="3.2" height="8" fill="#ce1126"/>
+            </svg>
+          </span>
+          <span data-i18n="in_uae">Continue with UAE Pass</span>
+        </button>
+        <p class="in-note" data-i18n="in_uae_note">Simulation. Not connected to UAE Pass.</p>
+
+        <p class="in-div" data-i18n="in_demo">Demo access</p>
+        <div class="in-roles">
+          <button type="button" class="in-role" data-demo-role="company">
+            <span class="mark mark-company" data-mark="company"></span>
+            <span class="in-role-copy">
+              <strong data-i18n="own_role_company">Company</strong>
+              <em data-i18n="in_demo_company">Request a plate</em>
+            </span>
+          </button>
+          <button type="button" class="in-role" data-demo-role="reviewer">
+            <span class="mark mark-reviewer" data-mark="reviewer"></span>
+            <span class="in-role-copy">
+              <strong data-i18n="own_role_reviewers">Reviewer</strong>
+              <em data-i18n="in_demo_reviewer">Vote on the committee</em>
+            </span>
+            <label class="sr-only" for="in-seat" data-i18n="in_reviewer_seat">Seat</label>
+            <select id="in-seat" dir="ltr"></select>
+          </button>
+          <button type="button" class="in-role" data-demo-role="dg">
+            <span class="mark mark-dg" data-mark="dg"></span>
+            <span class="in-role-copy">
+              <strong data-i18n="own_role_dg">Director General</strong>
+              <em data-i18n="in_demo_dg">Make the final decision</em>
+            </span>
+          </button>
+          <button type="button" class="in-role" data-demo-role="admin">
+            <span class="mark mark-admin" data-mark="admin"></span>
+            <span class="in-role-copy">
+              <strong data-i18n="own_role_admin">ITC admin</strong>
+              <em data-i18n="in_demo_admin">Run the desk</em>
+            </span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="uae-overlay" class="uae-overlay" hidden>
+    <div class="uae-card" role="dialog" aria-modal="true" aria-labelledby="uae-title">
+      <div class="uae-step" data-uae-step="1">
+        <h2 id="uae-title">UAE PASS</h2>
+        <p data-i18n="in_uae_redirect">Redirecting to UAE Pass</p>
+      </div>
+      <div class="uae-step" data-uae-step="2" hidden>
+        <h2>UAE PASS</h2>
+        <p data-i18n="in_uae_approve">Approve on your device</p>
+        <div class="uae-phone" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="7" y="2" width="10" height="20" rx="2"/>
+            <path d="M11 18h2"/>
+          </svg>
+        </div>
+        <p data-i18n="in_uae_app">Open the UAE Pass app and approve this request.</p>
+        <div class="uae-id">
+          <span data-i18n="in_uae_id">Emirates ID</span>
+          784-1990-*******-1
+        </div>
+        <div class="uae-actions">
+          <button type="button" class="uae-ok" id="uae-ok" data-i18n="in_uae_ok">Approve</button>
+          <button type="button" class="uae-cancel" id="uae-cancel" data-i18n="in_uae_cancel">Cancel</button>
+        </div>
+      </div>
+      <div class="uae-step" data-uae-step="3" hidden>
+        <h2>UAE PASS</h2>
+        <p data-i18n="in_uae_done">Signed in</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/i18n.js?v=ai80"></script>
+  <script src="/static/session.js?v=app9"></script>
+  <script src="/static/marks.js?v=app14"></script>
+  <script src="/static/entry.js?v=app13"></script>
+</body>
+</html>

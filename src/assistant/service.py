@@ -845,6 +845,7 @@ _TAB_LABEL = {
         "pattern": "Auction strategy",
         "value": "Estimate",
         "compare": "Compare",
+        "own": "Ownership",
     },
     "ar": {
         "market": "التحليل",
@@ -853,11 +854,14 @@ _TAB_LABEL = {
         "pattern": "استعداد المزاد",
         "value": "التقدير",
         "compare": "المقارنة",
+        "own": "الملكية",
     },
 }
 
 
 def _nav_reply(lang: str, dest: str) -> str:
+    if dest == "own":
+        return ack_text(lang, "own")
     name = _TAB_LABEL["ar" if lang == "ar" else "en"].get(dest, dest)
     if lang == "ar":
         this = "هذا" if dest in ("market", "value", "pattern") else "هذه"
@@ -1249,6 +1253,9 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     kind = entities.get("kind")
     q = entities.get("q")
     tab = entities.get("tab")
+    if tab == "own":
+        actions.append({"name": "navigate", "tab": "own"})
+        return actions
     digits = entities.get("digits")
     auction = entities.get("auction")
     mix = entities.get("kind_mix") if isinstance(entities.get("kind_mix"), dict) else None
@@ -2266,6 +2273,9 @@ def _ack(lang: str, actions: list[Action], tab: str = "") -> str:
     if "set_language" in names:
         return ack_text(lang, "language")
     if names == ["navigate"]:
+        dest = next((getattr(a, "tab", None) for a in actions if a.name == "navigate"), None)
+        if dest == "own":
+            return ack_text(lang, "own")
         return ack_text(lang, "navigate")
     return ack_text(lang, "done")
 

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plates</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="stylesheet" href="/static/styles.css?v=app13" />
+  <link rel="stylesheet" href="/static/entry.css?v=app13" />
+  <script>
+    try {
+      if (localStorage.getItem("plate-market-theme") === "night") {
+        document.documentElement.classList.add("market-night");
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body class="entry-body is-landing">
+  <header class="entry-nav">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name" data-i18n="brand">Plates</span>
+    </div>
+    <div class="chrome-end">
+      <div class="theme-switch" role="group" data-i18n-aria="theme">
+        <button type="button" class="theme-seg is-on" data-theme="paper" data-i18n="theme_light">Light</button>
+        <button type="button" class="theme-seg" data-theme="night" data-i18n="theme_dark">Dark</button>
+      </div>
+      <div class="lang-switch" role="group" data-i18n-aria="lang">
+        <button type="button" class="lang-btn is-on" data-set-lang="en" lang="en">EN</button>
+        <button type="button" class="lang-btn" data-set-lang="ar" lang="ar">عربي</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="land-hero">
+    <div class="mesh" aria-hidden="true"></div>
+    <div class="mesh-rosette" aria-hidden="true"></div>
+    <div class="land-hero-copy">
+      <p class="land-kicker" data-i18n="land_kicker">Abu Dhabi plates</p>
+      <h1 data-i18n="land_title">The desk for distinctive plates.</h1>
+      <p class="lede" data-i18n="land_lede">See what sold. Price a number. Plan the next auction. Own through Mulkiya.</p>
+      <div class="land-cta">
+        <button type="button" class="stamp" id="land-signin" data-i18n="land_signin">Sign in</button>
+        <button type="button" class="paper-btn" id="land-demo" data-i18n="land_demo">Open demo</button>
+      </div>
+    </div>
+    <div class="land-fan" id="land-fan" aria-hidden="true"></div>
+  </section>
+
+  <section class="land-feats">
+    <article>
+      <span class="mark" data-mark="price"></span>
+      <span class="feat-idx">01</span>
+      <h2 data-i18n="land_feat1_title">Price</h2>
+      <p data-i18n="land_feat1">A mid and a range from the premium file, not a single guess.</p>
+    </article>
+    <article>
+      <span class="mark" data-mark="plan"></span>
+      <span class="feat-idx">02</span>
+      <h2 data-i18n="land_feat2_title">Plan</h2>
+      <p data-i18n="land_feat2">A lot list for the next sale, by kind, style, and budget.</p>
+    </article>
+    <article>
+      <span class="mark" data-mark="own"></span>
+      <span class="feat-idx">03</span>
+      <h2 data-i18n="land_feat3_title">Own</h2>
+      <p data-i18n="land_feat3">A company request, a committee, then the Director General.</p>
+    </article>
+  </section>
+
+  <footer class="land-foot">
+    <p data-i18n="land_close">Sign in to open the desk. English and Arabic.</p>
+  </footer>
+
+  <script src="/static/i18n.js?v=ai80"></script>
+  <script src="/static/session.js?v=app9"></script>
+  <script src="/static/marks.js?v=app14"></script>
+  <script src="/static/entry.js?v=app13"></script>
+</body>
+</html>

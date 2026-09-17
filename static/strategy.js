@@ -415,8 +415,13 @@ function createPlanner(cfg) {
     if (valid) setErr("");
     const split = el("split");
     if (split) {
-      if (next === "all") reveal(split, false);
+      if (next === "all" && split.dataset.open === "1") split.hidden = false;
       else split.hidden = true;
+    }
+    const mixBtn = el("mixToggle");
+    if (mixBtn) {
+      mixBtn.hidden = next !== "all";
+      mixBtn.textContent = split && split.dataset.open === "1" ? t("strategy_mix_off") : t("strategy_mix");
     }
     applySplitToLots();
     syncWizard();
@@ -1610,6 +1615,24 @@ function createPlanner(cfg) {
         scheduleHint();
       });
     }
+    const mixBtn = el("mixToggle");
+    if (mixBtn) {
+      mixBtn.addEventListener("click", () => {
+        const split = el("split");
+        if (!split || el("type").value !== "all") return;
+        const open = split.dataset.open !== "1";
+        split.dataset.open = open ? "1" : "";
+        if (!open) {
+          ["private", "classic", "motorcycle"].forEach((k) => {
+            const node = $(cfg.nPrefix + k);
+            if (node) node.value = "";
+          });
+        }
+        setKind("all");
+        applySplitToLots();
+        scheduleHint();
+      });
+    }
     const prefer = el("prefer");
     if (prefer) {
       prefer.addEventListener("click", (ev) => {
@@ -1716,11 +1739,15 @@ function createPlanner(cfg) {
     const missing = [];
     if (!kindReady()) missing.push("kind");
     if (el("type").value === "all") {
-      const mix = currentKindMix() || {};
-      if (!Number.isInteger(mix.private)) missing.push("mix_private");
-      else if (!Number.isInteger(mix.classic)) missing.push("mix_classic");
-      else if (!Number.isInteger(mix.motorcycle)) missing.push("mix_motorcycle");
-      else if (!lotsReady()) missing.push("kind_mix");
+      const mix = currentKindMix();
+      if (mix) {
+        if (!Number.isInteger(mix.private)) missing.push("mix_private");
+        else if (!Number.isInteger(mix.classic)) missing.push("mix_classic");
+        else if (!Number.isInteger(mix.motorcycle)) missing.push("mix_motorcycle");
+        else if (!lotsReady()) missing.push("kind_mix");
+      } else if (!lotsReady()) {
+        missing.push("n_lots");
+      }
     } else if (!lotsReady()) {
       missing.push("n_lots");
     }
@@ -1733,14 +1760,17 @@ function createPlanner(cfg) {
     if (!kindReady()) return 1;
     if (el("type").value === "all") {
       const mix = currentKindMix();
-      const keys = ["private", "classic", "motorcycle"];
-      const ok =
-        mix &&
-        keys.every((k) => Number.isInteger(mix[k]) && mix[k] >= 0) &&
-        keys.reduce((s, k) => s + mix[k], 0) >= MIN_LOTS &&
-        keys.reduce((s, k) => s + mix[k], 0) <= MAX_LOTS;
-      if (!ok) return 1;
-    } else if (!lotsCommitted || !lotsReady()) {
+      if (mix) {
+        const keys = ["private", "classic", "motorcycle"];
+        const ok =
+          keys.every((k) => Number.isInteger(mix[k]) && mix[k] >= 0) &&
+          keys.reduce((s, k) => s + mix[k], 0) >= MIN_LOTS &&
+          keys.reduce((s, k) => s + mix[k], 0) <= MAX_LOTS;
+        if (!ok) return 1;
+      } else if (!lotsReady()) {
+        return 1;
+      }
+    } else if (!lotsReady()) {
       return 1;
     }
     const preferOn = el("prefer")
@@ -1980,6 +2010,7 @@ const PatternPlan = createPlanner({
   type: "pattern-type",
   kinds: "pattern-kinds",
   split: "pattern-split",
+  mixToggle: "pattern-mix-toggle",
   nPrefix: "pattern-n-",
   date: "pattern-date",
   dateDay: "pattern-date-day",

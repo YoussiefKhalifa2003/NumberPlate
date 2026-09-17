@@ -36,6 +36,7 @@ ASK = {
         "change_price": "And the target in dirhams: keep it, or set a new amount?",
         "change_lots": "How many plates: keep the current count, or a new number?",
         "hint_compare": "You're on Compare. Name two sides: two years, two auctions, or live vs electronic. Try \"2025 vs 2024\", \"auction 70 vs 71\", or \"live vs electronic\". You can also narrow both sides by kind or digit length.",
+        "hint_own": "You're on Ownership. I can explain the formula, but I cannot vote or submit. Price is the average of sample sales for the same category and pattern over the years you pick, times 25 percent, then the committee and the Director General. Sample history until the client file arrives.",
         "compare_need_two": "What should I compare? Two years, two auction numbers, or live vs electronic.",
         "compare_which_year": "Auction {n} ran in more than one year ({years}). Which year?",
         "compare_unknown_auction": "I can't find auction {n} in the sales file.",
@@ -70,6 +71,7 @@ ASK = {
         "change_price": "والمبيعات المستهدفة بالدراهم: نبقيها، أم رقم جديد؟",
         "change_lots": "كم لوحة: نبقي العدد الحالي، أم رقم جديد؟",
         "hint_compare": "أنت في المقارنة. سمّ طرفين: سنتين، أو مزادين، أو حضوري مقابل إلكتروني. جرّب «2025 مقابل 2024» أو «مزاد 70 مقابل 71» أو «حضوري مقابل إلكتروني». ويمكنك تضييق الطرفين بالنوع أو عدد الخانات.",
+        "hint_own": "أنت في الملكية. أشرح المعادلة ولا أصوّت ولا أقدّم الطلب. السعر متوسط مبيعات العيّنة لنفس الفئة والنمط خلال السنوات التي تختارها، ثم × 25٪، ثم اللجنة والمدير العام. السجل عيّنة إلى أن يصل ملف العميل.",
         "compare_need_two": "ماذا أقارن؟ سنتين، أو رقمي مزادين، أو حضوري مقابل إلكتروني.",
         "compare_which_year": "المزاد {n} أقيم في أكثر من سنة ({years}). أي سنة تقصد؟",
         "compare_unknown_auction": "لا أجد المزاد {n} في ملف المبيعات.",
@@ -93,6 +95,7 @@ ACK = {
         "prefs_save": "Saved. I'll use that as your default from now on.",
         "prefs_apply": "Applied your preferences.",
         "prefs_clear": "Forgotten. Back to the plain defaults.",
+        "own": "Ownership is mulkiya, not the auction estimate. Average of sample sales for the same category and pattern over the years you pick, times 25 percent. Committee, then the Director General. Sample history until the client file arrives.",
     },
     "ar": {
         "navigate": "تفضل.",
@@ -107,6 +110,7 @@ ACK = {
         "prefs_save": "حفظتها. سأعتمدها كإعدادك الافتراضي من الآن.",
         "prefs_apply": "طبّقت تفضيلاتك.",
         "prefs_clear": "نسيتها. رجعنا للإعدادات العادية.",
+        "own": "الملكية غير تقدير المزاد. متوسط مبيعات العيّنة لنفس الفئة والنمط خلال السنوات التي تختارها، ثم × 25٪. اللجنة ثم المدير العام. السجل عيّنة إلى أن يصل ملف العميل.",
     },
 }
 
@@ -173,6 +177,10 @@ def screen_playbook(tab: str | None) -> str:
         "compare": (
             "Screen: Compare. Two sides, each a year, an auction (year + number), or a channel. Emit compare.show with both sides. "
             "A single new value replaces side b unless they name a side. Kind, digits, and pattern narrow both sides."
+        ),
+        "own": (
+            "Screen: Ownership (mulkiya). Not Estimate. Explain the formula if asked: sample average for the same category and pattern, "
+            "times 25 percent, then committee then Director General. Navigate here with tab own. Do not vote or submit requests."
         ),
     }
     extra = packs.get(tab or "")

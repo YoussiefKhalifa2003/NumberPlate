@@ -2,3 +2,12 @@
 *.py[cod]
 .pytest_cache/
 data/uncovered_turns.jsonl
+data/mulkiya/letters/
+data/mulkiya/requests.json
+data/mulkiya/adtr.json
+data/mulkiya/sms.json
+data/mulkiya/events.json
+data/mulkiya/*.tmp
+tmp_node/
+tmp_shots/
+

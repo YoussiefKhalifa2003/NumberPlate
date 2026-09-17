@@ -459,6 +459,7 @@ const Assistant = (() => {
     }
     if (/^(المزاد|مزاد|auction|the auction)$/.test(token)) return "pattern";
     if (/خطوات|استعداد المزاد|auction strategy|\bstrategy\b/.test(fold)) return "pattern";
+    if (/ownership|mulkiya|mulkia|owning|الملكيه|ملكيه|تملك/.test(fold)) return "own";
     if (/غير المباع|unsold/.test(fold)) return "available";
     if (/مبيعات سابق|past sales/.test(fold)) return "book";
     if (/تقدير|estimate|valuat/.test(fold)) return "value";
@@ -723,6 +724,7 @@ const Assistant = (() => {
           book: "ai_now_book",
           available: "ai_now_available",
           compare: "ai_now_compare",
+          own: "ai_now_own",
         }[dest];
         say(nowKey ? t(nowKey) : t("ai_ack_done"));
       }
@@ -740,6 +742,7 @@ const Assistant = (() => {
     pattern: true,
     value: true,
     compare: true,
+    own: true,
   };
 
   const ASK_CHIPS = {
@@ -839,6 +842,7 @@ const Assistant = (() => {
     else if (tab === "book") keys = listTips(s.book, "book");
     else if (tab === "available") keys = listTips(s.unsold, "available");
     else if (tab === "compare") keys = compareTips(s.compare);
+    else if (tab === "own") keys = ["ai_tip_own_1", "ai_tip_own_2", "ai_tip_own_3"];
     else keys = ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"];
     if (
       s.prefs &&

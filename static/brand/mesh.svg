@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" fill="none">
+  <g stroke="#e8c97a" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="0.7" d="M120 8v28M120 204v28M8 120h28M204 120h28"/>
+    <path stroke-width="0.7" d="M40 40h24v-16M40 40v24M200 40h-24v-16M200 40v24M40 200h24v16M40 200v-24M200 200h-24v16M200 200v-24"/>
+    <circle cx="64" cy="24" r="2.2" fill="#e8c97a" stroke="none"/>
+    <circle cx="176" cy="24" r="2.2" fill="#e8c97a" stroke="none"/>
+    <circle cx="64" cy="216" r="2.2" fill="#e8c97a" stroke="none"/>
+    <circle cx="176" cy="216" r="2.2" fill="#e8c97a" stroke="none"/>
+    <circle cx="24" cy="64" r="2.2" fill="#e8c97a" stroke="none"/>
+    <circle cx="216" cy="64" r="2.2" fill="#e8c97a" stroke="none"/>
+    <circle cx="24" cy="176" r="2.2" fill="#e8c97a" stroke="none"/>
+    <circle cx="216" cy="176" r="2.2" fill="#e8c97a" stroke="none"/>
+    <path stroke-width="0.65" d="M52 52l18 18M188 52l-18 18M52 188l18-18M188 188l-18-18"/>
+    <polygon stroke-width="0.85" points="144.0,129.9 129.9,144.0 110.1,144.0 96.0,129.9 96.0,110.1 110.1,96.0 129.9,96.0 144.0,110.1"/>
+    <polygon stroke-width="0.8" points="120,108 132,120 120,132 108,120"/>
+    <path stroke-width="0.6" d="M88 88h-20M88 88v-20M152 88h20M152 88v-20M88 152h-20M88 152v20M152 152h20M152 152v20"/>
+    <circle cx="68" cy="68" r="2" fill="#e8c97a" stroke="none"/>
+    <circle cx="172" cy="68" r="2" fill="#e8c97a" stroke="none"/>
+    <circle cx="68" cy="172" r="2" fill="#e8c97a" stroke="none"/>
+    <circle cx="172" cy="172" r="2" fill="#e8c97a" stroke="none"/>
+    <path stroke-width="0.55" d="M0 0l36 36M240 0l-36 36M0 240l36-36M240 240l-36-36"/>
+  </g>
+</svg>

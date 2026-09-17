@@ -8,7 +8,7 @@ from pathlib import Path
 from queue import Queue
 from threading import Thread
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,6 +28,32 @@ from src.dashboard import (
 from src.predict import load_artifacts, parse_iso_date, predict_plate, _auction_label, _safe_auction_no, _safe_str
 from src.queries import QueryError, available_query, sold_query
 from src.strategy import StrategyError, export_csv, historic_hint, plan_lots, typical_sold_map
+from src.mulkiya.patterns import PATTERNS as MULKIYA_PATTERNS, suggest_pattern as mulkiya_suggest_pattern
+from src.mulkiya.pricing import QuoteError, quote_price as mulkiya_quote
+from src.mulkiya.settings import (
+    ENTITY_TYPES,
+    KINDS as MULKIYA_KINDS,
+    allowed_categories,
+    load_settings as mulkiya_load_settings,
+    reviewer_ids,
+    save_settings as mulkiya_save_settings,
+)
+from src.mulkiya.store import letters_dir
+from src.mulkiya.workflow import (
+    MulkiyaError,
+    attach_letter,
+    create_request as mulkiya_create,
+    decide as mulkiya_decide,
+    get_request as mulkiya_get,
+    letter_path as mulkiya_letter_path,
+    list_feed as mulkiya_feed,
+    list_requests as mulkiya_list,
+    recalculate as mulkiya_recalculate,
+    refresh_quote as mulkiya_refresh_quote,
+    submit_request as mulkiya_submit,
+    update_draft as mulkiya_update,
+    vote as mulkiya_vote,
+)
 
 mimetypes.add_type("font/ttf", ".ttf")
 
@@ -70,9 +96,22 @@ class StrategyIn(BaseModel):
     prefer_patterns: list[str] | None = None
 
 
+_NO_STORE = {"Cache-Control": "no-store, max-age=0"}
+
+
 @app.get("/")
+def landing():
+    return FileResponse(STATIC / "landing.html", headers=_NO_STORE)
+
+
+@app.get("/signin")
+def signin():
+    return FileResponse(STATIC / "signin.html", headers=_NO_STORE)
+
+
+@app.get("/app")
 def index():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=_NO_STORE)
 
 
 @app.get("/api/meta")
@@ -497,6 +536,233 @@ def available(
             }
         )
     return {"total": total, "rows": rows}
+
+
+def _mulkiya_http(exc: Exception) -> HTTPException:
+    return HTTPException(400, str(exc))
+
+
+def _mulkiya_role(request: Request) -> str:
+    role = (request.headers.get("x-mulkiya-role") or request.query_params.get("role") or "company").strip()
+    cfg = mulkiya_load_settings()
+    allowed = {"company", "dg", "admin", *reviewer_ids(cfg)}
+    if role not in allowed:
+        raise HTTPException(400, "unknown role")
+    return role
+
+
+class MulkiyaQuoteIn(BaseModel):
+    plate: str = Field(min_length=1, max_length=6)
+    category_id: int
+    pattern: str | None = None
+    years: int | None = None
+    as_of: str | None = None
+
+
+class MulkiyaRequestIn(BaseModel):
+    plate: str = Field(min_length=1, max_length=6)
+    category_id: int
+    plate_type: str = "private"
+    pattern: str | None = None
+    years: int | None = None
+    entity_type: str = "private"
+    entity_name: str = Field(min_length=1, max_length=120)
+
+
+class MulkiyaDraftIn(BaseModel):
+    plate: str | None = None
+    category_id: int | None = None
+    plate_type: str | None = None
+    pattern: str | None = None
+    years: int | None = None
+    entity_type: str | None = None
+    entity_name: str | None = None
+
+
+class MulkiyaVoteIn(BaseModel):
+    decision: str
+    remark: str = Field(min_length=1, max_length=500)
+
+
+class MulkiyaSettingsIn(BaseModel):
+    multiplier_pct: int | None = None
+    default_years: int | None = None
+    include_category_10: bool | None = None
+    reviewer_count: int | None = None
+    reviewer_names: list[str] | None = None
+
+
+@app.get("/api/mulkiya/meta")
+def mulkiya_meta(request: Request):
+    role = _mulkiya_role(request)
+    cfg = mulkiya_load_settings()
+    cats = allowed_categories(cfg)
+    return {
+        "role": role,
+        "settings": cfg,
+        "categories": [{"category_id": c, "category_title": f"Category {c}"} for c in cats],
+        "patterns": list(MULKIYA_PATTERNS),
+        "kinds": list(MULKIYA_KINDS),
+        "entity_types": list(ENTITY_TYPES),
+        "reviewer_ids": reviewer_ids(cfg),
+        "source": "sample",
+        "payment": "out_of_poc",
+    }
+
+
+@app.get("/api/mulkiya/settings")
+def mulkiya_settings_get(request: Request):
+    _mulkiya_role(request)
+    return mulkiya_load_settings()
+
+
+@app.put("/api/mulkiya/settings")
+def mulkiya_settings_put(body: MulkiyaSettingsIn, request: Request):
+    role = _mulkiya_role(request)
+    if role != "admin":
+        raise HTTPException(403, "only admin can change settings")
+    current = mulkiya_load_settings()
+    patch = body.model_dump(exclude_none=True)
+    current.update(patch)
+    return mulkiya_save_settings(current)
+
+
+@app.post("/api/mulkiya/quote")
+def mulkiya_quote_route(body: MulkiyaQuoteIn):
+    try:
+        return mulkiya_quote(
+            plate=body.plate,
+            category_id=body.category_id,
+            pattern=body.pattern,
+            years=body.years,
+            as_of=body.as_of,
+        )
+    except QuoteError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/suggest")
+def mulkiya_suggest(plate: str):
+    n = str(plate or "").strip()
+    if not n.isdigit() or not (1 <= len(n) <= 6):
+        raise HTTPException(400, "plate must be 1 to 6 digits")
+    return {"plate": n, "pattern": mulkiya_suggest_pattern(n)}
+
+
+@app.get("/api/mulkiya/requests")
+def mulkiya_requests_list(request: Request):
+    role = _mulkiya_role(request)
+    return {"rows": mulkiya_list(role)}
+
+
+@app.post("/api/mulkiya/requests")
+def mulkiya_requests_create(body: MulkiyaRequestIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_create(body.model_dump(), role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/requests/{request_id}")
+def mulkiya_requests_get(request_id: str, request: Request):
+    _mulkiya_role(request)
+    try:
+        return mulkiya_get(request_id)
+    except MulkiyaError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.patch("/api/mulkiya/requests/{request_id}")
+def mulkiya_requests_patch(request_id: str, body: MulkiyaDraftIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_update(request_id, body.model_dump(exclude_none=True), role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/quote")
+def mulkiya_requests_quote(request_id: str, request: Request):
+    _mulkiya_role(request)
+    try:
+        return mulkiya_refresh_quote(request_id)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/letter")
+async def mulkiya_requests_letter(request_id: str, request: Request, file: UploadFile = File(...)):
+    role = _mulkiya_role(request)
+    name = (file.filename or "letter.pdf").lower()
+    if not name.endswith(".pdf"):
+        raise HTTPException(400, "the official letter must be a PDF")
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "empty file")
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(400, "file is too large")
+    stored = f"{request_id}.pdf"
+    dest = letters_dir() / stored
+    dest.write_bytes(data)
+    try:
+        return attach_letter(request_id, stored, role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/requests/{request_id}/letter")
+def mulkiya_requests_letter_get(request_id: str, request: Request):
+    _mulkiya_role(request)
+    try:
+        path = mulkiya_letter_path(request_id)
+    except MulkiyaError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return FileResponse(path, media_type="application/pdf", filename="official-letter.pdf")
+
+
+@app.post("/api/mulkiya/requests/{request_id}/submit")
+def mulkiya_requests_submit(request_id: str, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_submit(request_id, role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/vote")
+def mulkiya_requests_vote(request_id: str, body: MulkiyaVoteIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_vote(request_id, role=role, decision=body.decision, remark=body.remark)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/decide")
+def mulkiya_requests_decide(request_id: str, body: MulkiyaVoteIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_decide(request_id, role=role, decision=body.decision, remark=body.remark)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/recalculate")
+def mulkiya_requests_recalculate(request_id: str, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_recalculate(request_id, role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/feed")
+def mulkiya_feed_route(request: Request):
+    role = _mulkiya_role(request)
+    if role not in ("admin", "dg"):
+        raise HTTPException(403, "feed is for admin")
+    return mulkiya_feed()
 
 
 @app.get("/api/assistant/health")

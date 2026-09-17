@@ -1,15 +1,15 @@
 const Charts = (() => {
   const PAPER_PALETTE = [
-    "#9f1d16",
-    "#2f4f4a",
-    "#3d4a73",
-    "#8a5a2b",
-    "#6b3f5a",
-    "#4a6a3b",
-    "#b85c38",
-    "#2c4a5e",
-    "#7a4e1d",
-    "#4d3b66",
+    "#1f4e46",
+    "#3d5a80",
+    "#c45c26",
+    "#5b4b8a",
+    "#2f6f4e",
+    "#8a4a3b",
+    "#2c6a7a",
+    "#6b5344",
+    "#4a6fa5",
+    "#7a3e5c",
   ];
   const DASH_PALETTE = [
     "#3b82f6",
@@ -544,7 +544,7 @@ const Charts = (() => {
         path.setAttribute("d", donutPath(cx, cy, outer, r0, a0, a1));
       }
       path.setAttribute("fill", color);
-      path.setAttribute("stroke", on ? (isDash() ? "#93c5fd" : "#1c140c") : (isDash() ? "#0b1220" : "#efe4cc"));
+      path.setAttribute("stroke", on ? (isDash() ? "#93a0b0" : "#12151c") : (isDash() ? "#151b24" : "#ffffff"));
       path.setAttribute("stroke-width", on ? "2.4" : "1.5");
       path.setAttribute("opacity", off ? "0.18" : "1");
       if (on) {
@@ -941,13 +941,13 @@ const Charts = (() => {
       svgEl("polyline", {
         points: xy.map((p) => `${p.x},${p.y}`).join(" "),
         fill: "none",
-        stroke: "#9f1d16",
+        stroke: isDash() ? "#5ee0c4" : "#1f4e46",
         "stroke-width": 2,
       })
     );
     const dots = [];
     xy.forEach((p) => {
-      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: "#9f1d16", opacity: 0 });
+      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: isDash() ? "#5ee0c4" : "#1f4e46", opacity: 0 });
       const hit = svgEl("circle", { cx: p.x, cy: p.y, r: 10, fill: "transparent" });
       hit.style.cursor = "pointer";
       svg.appendChild(vis);
@@ -1008,13 +1008,13 @@ const Charts = (() => {
       svgEl("polyline", {
         points: pts.map((p) => `${x(p.p)},${y(p.share)}`).join(" "),
         fill: "none",
-        stroke: "#9f1d16",
+        stroke: isDash() ? "#5ee0c4" : "#1f4e46",
         "stroke-width": 2,
       })
     );
     const dots = [];
     pts.forEach((p) => {
-      const vis = svgEl("circle", { cx: x(p.p), cy: y(p.share), r: 3, fill: "#9f1d16", opacity: 0 });
+      const vis = svgEl("circle", { cx: x(p.p), cy: y(p.share), r: 3, fill: isDash() ? "#5ee0c4" : "#1f4e46", opacity: 0 });
       const hit = svgEl("circle", { cx: x(p.p), cy: y(p.share), r: 9, fill: "transparent" });
       hit.style.cursor = "pointer";
       svg.appendChild(vis);
@@ -1322,13 +1322,13 @@ const Charts = (() => {
       svgEl("polyline", {
         points: xy.map((p) => `${p.x},${p.y}`).join(" "),
         fill: "none",
-        stroke: "#9f1d16",
+        stroke: isDash() ? "#5ee0c4" : "#1f4e46",
         "stroke-width": 2,
       })
     );
     const dots = [];
     xy.forEach((p) => {
-      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: "#9f1d16", opacity: 0 });
+      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: isDash() ? "#5ee0c4" : "#1f4e46", opacity: 0 });
       const hit = svgEl("circle", { cx: p.x, cy: p.y, r: 9, fill: "transparent" });
       hit.style.cursor = "pointer";
       svg.appendChild(vis);

@@ -515,6 +515,16 @@ TAB_WORDS = {
     "المقارنة": "compare",
     "المقارنه": "compare",
     "قارن": "compare",
+    "ownership": "own",
+    "mulkiya": "own",
+    "mulkia": "own",
+    "plate ownership": "own",
+    "owning": "own",
+    "own the plate": "own",
+    "ملكية": "own",
+    "الملكية": "own",
+    "تملك": "own",
+    "تملك اللوحة": "own",
 }
 
 # Compare: two sides named in one breath.
@@ -1369,7 +1379,7 @@ def is_proceed(text: str) -> bool:
 
 
 def parse_tab(text: str) -> str | None:
-    fold = _fold(text)
+    fold = re.sub(r"[?!؟،,.;:]+", " ", _fold(text))
     for phrase, tab in sorted(TAB_WORDS.items(), key=lambda kv: -len(kv[0])):
         if phrase == "valuat":
             if _fold(phrase) in fold:
@@ -1627,6 +1637,9 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
     data_q = parse_data_question(text)
     if data_q:
         return data_q
+    # Ownership is a workflow tab, not Estimate and not a sold-book lookup.
+    if parse_tab(text) == "own":
+        return None
     if tab == "compare" and parse_compare(text):
         return "compare"
     if parse_amount(text) and any(p in fold for p in ("target", "مستهدف", "million", "مليون", "dirham", "درهم")):

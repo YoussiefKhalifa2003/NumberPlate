@@ -6,9 +6,9 @@
   <title>Plate price</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=listfix2" />
+  <link rel="stylesheet" href="/static/styles.css?v=app13" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -20,12 +20,38 @@
 <body>
   <div class="sheet">
     <nav class="tabs" role="tablist">
-      <button class="tab is-on" data-tab="market" type="button" data-i18n="tab_market">Analysis</button>
-      <button class="tab" data-tab="book" type="button" data-i18n="tab_sales">Past sales</button>
-      <button class="tab" data-tab="available" type="button" data-i18n="tab_unsold">Unsold</button>
-      <button class="tab" data-tab="compare" type="button" data-i18n="tab_compare">Compare</button>
-      <button class="tab" data-tab="pattern" type="button" data-i18n="tab_strategy">Auction strategy</button>
-      <button class="tab" data-tab="value" type="button" data-i18n="tab_estimate">Estimate</button>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name" data-i18n="brand">Plates</span>
+      </div>
+      <button class="tab is-on" data-tab="market" type="button">
+        <span class="tab-ico" data-mark="market"></span>
+        <span data-i18n="tab_market">Analysis</span>
+      </button>
+      <button class="tab" data-tab="book" type="button">
+        <span class="tab-ico" data-mark="sales"></span>
+        <span data-i18n="tab_sales">Past sales</span>
+      </button>
+      <button class="tab" data-tab="available" type="button">
+        <span class="tab-ico" data-mark="unsold"></span>
+        <span data-i18n="tab_unsold">Unsold</span>
+      </button>
+      <button class="tab" data-tab="compare" type="button">
+        <span class="tab-ico" data-mark="compare"></span>
+        <span data-i18n="tab_compare">Compare</span>
+      </button>
+      <button class="tab" data-tab="pattern" type="button">
+        <span class="tab-ico" data-mark="strategy"></span>
+        <span data-i18n="tab_strategy">Auction strategy</span>
+      </button>
+      <button class="tab" data-tab="value" type="button">
+        <span class="tab-ico" data-mark="estimate"></span>
+        <span data-i18n="tab_estimate">Estimate</span>
+      </button>
+      <button class="tab" data-tab="own" type="button">
+        <span class="tab-ico" data-mark="own"></span>
+        <span data-i18n="tab_own">Ownership</span>
+      </button>
       <div class="chrome-end">
         <div class="prefs-wrap">
           <button type="button" class="prefs-btn" id="prefs-btn" aria-haspopup="dialog" aria-expanded="false" data-i18n="prefs_btn">My preferences</button>
@@ -85,6 +111,21 @@
             </div>
           </div>
         </div>
+        <div class="user-menu" id="user-menu">
+          <button type="button" class="user-btn" id="user-btn" aria-haspopup="menu" aria-expanded="false">
+            <span class="user-av" id="user-av">P</span>
+            <span class="user-copy">
+              <strong id="user-name">—</strong>
+              <em id="user-role">—</em>
+            </span>
+          </button>
+          <div class="user-pop" id="user-pop" hidden role="menu">
+            <p class="user-method" id="user-method"></p>
+            <p class="user-switch-lab" data-i18n="user_switch">Switch role</p>
+            <div id="user-roles" class="user-roles"></div>
+            <button type="button" class="user-out" data-signout data-i18n="user_signout">Sign out</button>
+          </div>
+        </div>
         <div class="theme-switch" role="group" data-i18n-aria="theme">
           <button type="button" class="theme-seg is-on" data-theme="paper" data-i18n="theme_light">Light</button>
           <button type="button" class="theme-seg" data-theme="night" data-i18n="theme_dark">Dark</button>
@@ -103,7 +144,7 @@
           <p class="lede" data-i18n="lede_market">
             Premium auction sales only. Ordinary general-lot prices are not in these charts.
           </p>
-          <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+          <p class="file-cite" data-i18n="file_cite">Premium auction sales file</p>
         </div>
       </div>
 
@@ -444,6 +485,7 @@
                     <span class="sk-kicker" data-i18n="strategy_lots">List size</span>
                     <p class="sk-lots-title" data-i18n="strategy_lots_title">How many plates on the list</p>
                     <p class="sk-lots-lead" data-i18n="strategy_lots_lead">The builder fills the auction sheet with this many lots. Eight is a short list; eighty is a full one.</p>
+                    <button type="button" class="open-book sk-mix-toggle" id="pattern-mix-toggle" hidden data-i18n="strategy_mix">Custom mix</button>
                   </div>
                   <div class="sk-lots-ctrl">
                     <input id="pattern-lots" class="sk-lots-num" type="text" inputmode="numeric" value="8" autocomplete="off" dir="ltr" data-i18n-aria="strategy_lots_title" />
@@ -621,6 +663,7 @@
     </section>
 
     <section id="panel-value" class="panel">
+      <h1 class="page-title" data-i18n="tab_estimate">Estimate</h1>
       <p class="lede" data-i18n="lede_estimate">
         Enter a plate. Distinctive numbers are priced from premium auctions.
         Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams.
@@ -702,6 +745,12 @@
       </aside>
       </div>
 
+      <section id="value-recent" class="value-recent" hidden>
+        <h2 data-i18n="est_recent">Recent premium sales</h2>
+        <p class="lede" data-i18n="est_recent_lead">Latest distinctive plates from the auction file.</p>
+        <div id="value-recent-cards" class="recent-cards"></div>
+      </section>
+
       <div id="signals-strip" class="signals" hidden></div>
 
       <div class="why-col why-band" id="why-band" hidden>
@@ -714,13 +763,13 @@
       <div id="proof-exact" hidden>
         <h2 class="comps-title" data-i18n="proof_exact_title">This plate in the auction file</h2>
         <p class="comps-lead" data-i18n="proof_exact_lead">This exact plate already sold. Click the card to open the auction proof.</p>
-        <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+        <p class="file-cite" data-i18n="file_cite">Premium auction sales file</p>
         <div id="proof-exact-cards" class="sale-grid"></div>
       </div>
 
       <div id="comps-wrap" hidden>
         <h2 class="comps-title" data-i18n="comps_title">Similar plates sold at auction</h2>
-        <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+        <p class="file-cite" data-i18n="file_cite">Premium auction sales file</p>
         <div id="comps-cards" class="sale-grid"></div>
       </div>
     </section>
@@ -732,7 +781,7 @@
           <p class="lede" data-i18n="lede_compare">
             Two slices of the sold book side by side: year against year, auction against auction, or live against electronic.
           </p>
-          <p class="file-cite" data-i18n="file_cite">Source: translated_files/Premium numbers sold at auction.xlsx</p>
+          <p class="file-cite" data-i18n="file_cite">Premium auction sales file</p>
         </div>
       </div>
 
@@ -846,6 +895,20 @@
       </div>
     </section>
 
+    <section id="panel-own" class="panel">
+      <div class="own-head">
+        <div>
+          <h1 class="page-title" data-i18n="own_title">Ownership</h1>
+          <p class="lede" data-i18n="own_lede">
+            Mulkiya only. Not the auction estimate. Sample history until the client file arrives.
+          </p>
+          <p class="file-cite" data-i18n="own_cite">Sample ownership sales until the client file arrives.</p>
+        </div>
+      </div>
+      <p class="own-banner" data-i18n="own_banner">Price is the average of matching sample sales for the same category and pattern, times 25%. Committee first, then the Director General. Payment is out of this POC.</p>
+      <div id="own-desk" class="own-desk"></div>
+    </section>
+
     <footer class="colophon">
       <span id="meta-range"></span>
       ·
@@ -930,11 +993,15 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/i18n.js?v=ai72"></script>
-  <script src="/static/charts.js?v=ai67"></script>
+  <script src="/static/session.js?v=app9"></script>
+  <script>Session.require();</script>
+  <script src="/static/i18n.js?v=ai80"></script>
+  <script src="/static/marks.js?v=app14"></script>
+  <script src="/static/charts.js?v=ai76"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai73"></script>
-  <script src="/static/strategy.js?v=ai69"></script>
-  <script src="/static/assistant.js?v=ai73"></script>
+  <script src="/static/app.js?v=ai78"></script>
+  <script src="/static/strategy.js?v=ai70"></script>
+  <script src="/static/mulkiya.js?v=ai81"></script>
+  <script src="/static/assistant.js?v=ai75"></script>
 </body>
 </html>

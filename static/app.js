@@ -298,22 +298,22 @@ function syncFit(tab) {
 function bindTabs() {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
+      const name = btn.dataset.tab;
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("is-on", b === btn));
-      $("panel-value").classList.toggle("is-on", btn.dataset.tab === "value");
-      $("panel-available").classList.toggle("is-on", btn.dataset.tab === "available");
-      $("panel-book").classList.toggle("is-on", btn.dataset.tab === "book");
-      if ($("panel-pattern")) $("panel-pattern").classList.toggle("is-on", btn.dataset.tab === "pattern");
-      $("panel-market").classList.toggle("is-on", btn.dataset.tab === "market");
-      if ($("panel-compare")) $("panel-compare").classList.toggle("is-on", btn.dataset.tab === "compare");
-      syncFit(btn.dataset.tab);
+      document.querySelectorAll(".panel").forEach((p) => {
+        p.classList.toggle("is-on", p.id === "panel-" + name);
+      });
+      APP_TABS.forEach((t) => document.body.classList.toggle("tab-" + t, t === name));
+      syncFit(name);
       applyTheme();
-      const prefilled = autoApplyPrefs(btn.dataset.tab);
-      if (btn.dataset.tab === "book" && !prefilled) loadLedger();
-      if (btn.dataset.tab === "available" && !prefilled) loadAvailable();
-      if (btn.dataset.tab === "market" && !prefilled) loadMarket();
-      if (btn.dataset.tab === "compare") loadCompare();
-      if (btn.dataset.tab === "pattern" && typeof PatternPlan !== "undefined") PatternPlan.load();
-      if (typeof Assistant !== "undefined" && Assistant.onTab) Assistant.onTab(btn.dataset.tab);
+      const prefilled = autoApplyPrefs(name);
+      if (name === "book" && !prefilled) loadLedger();
+      if (name === "available" && !prefilled) loadAvailable();
+      if (name === "market" && !prefilled) loadMarket();
+      if (name === "compare") seedCompare();
+      if (name === "pattern" && typeof PatternPlan !== "undefined") PatternPlan.load();
+      if (name === "own" && typeof Mulkiya !== "undefined") Mulkiya.load();
+      if (typeof Assistant !== "undefined" && Assistant.onTab) Assistant.onTab(name);
     });
   });
 }
@@ -495,6 +495,8 @@ function plateFace(c, variant) {
   </div>`;
 }
 
+window.plateFace = plateFace;
+
 function proofLines(c, extra, extraLabel) {
   const catBits = [I18n.categoryTitle(c.category_id, c.category_title), c.color_in_file].filter(Boolean);
   const cat = [...new Set(catBits)].join(", ");
@@ -627,6 +629,8 @@ function renderResult(data) {
     extra += `<p class="sold-hist">${t("similar_unsold", { n: data.similar_unsold.toLocaleString() })}</p>`;
   }
   banner.innerHTML = `<p>${headlineFor(data)}</p>${extra}`;
+  const recent = $("value-recent");
+  if (recent) recent.hidden = true;
   $("slip-id").textContent = `${data.plate} · ${I18n.categoryTitle(data.category_id, data.category_title)} · ${I18n.kind(data.plate_type)}`;
   $("slip-mid").textContent = aed(data.mid);
   renderAsOf($("slip-asof"), data.as_of, data.plate_type, data.n_digits);
@@ -888,9 +892,13 @@ function openBook(opts) {
   document.querySelector('[data-tab="book"]').click();
 }
 
-function kpiCell(label, value, sub) {
+function kpiCell(label, value, sub, mark) {
+  const ico =
+    mark && typeof Marks !== "undefined"
+      ? `<span class="mark mark-sm mark-${mark}" aria-hidden="true">${Marks.svg(mark)}</span>`
+      : "";
   return `<div class="kpi">
-    <p class="kpi-label">${label}</p>
+    <div class="kpi-head">${ico}<p class="kpi-label">${label}</p></div>
     <p class="kpi-value">${value}</p>
     ${sub ? `<p class="kpi-sub">${sub}</p>` : ""}
   </div>`;
@@ -926,10 +934,10 @@ function renderKpis(ov) {
   const clearBtn = $("market-clear");
   if (clearBtn) clearBtn.hidden = !marketSliced();
   $("market-kpis").innerHTML = [
-    kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), marketSliceLabel()),
-    kpiCell(t("kpi_typical"), aed(ov.median), t("kpi_typical_sub")),
-    kpiCell(t("kpi_last"), prettyDate(ov.last_sale) || t("none"), ov.p10 && ov.p90 ? t("range_to", { low: aed(ov.p10), high: aed(ov.p90) }) : ""),
-    kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub")),
+    kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), marketSliceLabel(), "sales"),
+    kpiCell(t("kpi_typical"), aed(ov.median), t("kpi_typical_sub"), "price"),
+    kpiCell(t("kpi_last"), prettyDate(ov.last_sale) || t("none"), ov.p10 && ov.p90 ? t("range_to", { low: aed(ov.p10), high: aed(ov.p90) }) : "", "last"),
+    kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub"), "unsold"),
   ].join("");
 }
 
@@ -1376,6 +1384,47 @@ async function loadMarket(opts = {}) {
   }
 }
 
+function shortSaleDate(iso) {
+  const parts = String(iso || "").split("-");
+  if (parts.length < 3) return String(iso || "");
+  const y = parts[0];
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  return I18n.get() === "ar"
+    ? `${d} ${I18n.monthName(m)} ${y}`
+    : `${I18n.monthName(m)} ${d}, ${y}`;
+}
+
+async function loadRecentSales() {
+  const box = $("value-recent");
+  const wrap = $("value-recent-cards");
+  if (!box || !wrap) return;
+  if (lastEstimate) {
+    box.hidden = true;
+    return;
+  }
+  try {
+    const data = await jget("/api/sold?sort=date&limit=4");
+    const rows = data.rows || [];
+    if (!rows.length) {
+      box.hidden = true;
+      return;
+    }
+    wrap.innerHTML = rows
+      .map(
+        (r) => `<button type="button" class="recent-card" data-recent-n="${r.plate_number}" data-recent-cat="${r.category_id}">
+          ${plateFace({ plate_number: r.plate_number, category_id: r.category_id, plate_type: "private" }, "nano")}
+          <span class="recent-price">${aed(r.sale_value)}</span>
+          <span class="recent-date">${shortSaleDate(r.sale_date)}</span>
+        </button>`
+      )
+      .join("");
+    box.hidden = false;
+  } catch (e) {
+    box.hidden = true;
+  }
+}
+
 function renderFooter(meta) {
   $("meta-range").textContent = `${meta.date_min} to ${meta.date_max}`;
   $("meta-count").textContent = t("footer_count", {
@@ -1459,6 +1508,8 @@ function refreshLang() {
     }
   }
   if (typeof PatternPlan !== "undefined" && PatternPlan.refresh) PatternPlan.refresh();
+  if (typeof Mulkiya !== "undefined" && Mulkiya.refresh) Mulkiya.refresh();
+  if (!lastEstimate) loadRecentSales();
   if ($("panel-compare") && $("panel-compare").classList.contains("is-on")) {
     fillComparePick("a");
     fillComparePick("b");
@@ -1469,7 +1520,7 @@ function refreshLang() {
   applyTheme();
 }
 
-const APP_TABS = ["market", "book", "available", "pattern", "value", "compare"];
+const APP_TABS = ["market", "book", "available", "pattern", "value", "compare", "own"];
 
 function showTab(tab) {
   const name = String(tab || "");
@@ -1535,6 +1586,7 @@ function getUiState() {
       last: est,
     },
     strategy: typeof PatternPlan !== "undefined" && PatternPlan.api ? PatternPlan.api.getState() : null,
+    own: typeof Mulkiya !== "undefined" && Mulkiya.api ? Mulkiya.api.getState() : null,
     compare: compareStateForUi(),
     prefs: typeof Prefs !== "undefined" ? Prefs.summary() : null,
     visible_summary: visibleSummary(tab, est),
@@ -1578,6 +1630,11 @@ function visibleSummary(tab, est) {
       const s = typeof PatternPlan !== "undefined" && PatternPlan.api ? PatternPlan.api.getState() : null;
       if (!s) return "Auction strategy: not started";
       return `Auction strategy: kind ${s.kind || "?"}, lots ${s.n_lots ?? "?"}, date ${s.auction_date || "?"}, target ${s.target_aed ?? "?"}${s.built ? ", list built" : ""}`;
+    }
+    if (tab === "own") {
+      const s = typeof Mulkiya !== "undefined" && Mulkiya.api ? Mulkiya.api.getState() : null;
+      if (!s) return "Ownership: mulkiya workflow";
+      return `Ownership: role ${s.role || "?"}, view ${s.view || "home"}${s.status ? `, ${s.status}` : ""}`;
     }
   } catch (e) {
     return "";
@@ -1940,15 +1997,15 @@ function renderCompareSide(side, s) {
   if (!title || !box) return;
   title.textContent = compareSideTitle(s);
   if (!s || !s.n_sales) {
-    box.innerHTML = kpiCell(t("kpi_sales"), "0", t("compare_empty_side"));
+    box.innerHTML = kpiCell(t("kpi_sales"), "0", t("compare_empty_side"), "sales");
     return;
   }
   const span = s.date_first && s.date_last ? `${formatIsoShort(s.date_first)} - ${formatIsoShort(s.date_last)}` : "";
   box.innerHTML =
-    kpiCell(t("kpi_sales"), Number(s.n_sales).toLocaleString(), I18n.auctionCount(s.n_auctions)) +
-    kpiCell(t("kpi_total"), aed(s.total), span) +
-    kpiCell(t("kpi_median"), aed(s.median), t("range_to", { low: aed(s.p10), high: aed(s.p90) })) +
-    kpiCell(t("kpi_mean"), aed(s.mean), s.top && s.top[0] ? t("compare_top", { plate: s.top[0].plate_number, v: aed(s.top[0].sale_value) }) : "");
+    kpiCell(t("kpi_sales"), Number(s.n_sales).toLocaleString(), I18n.auctionCount(s.n_auctions), "sales") +
+    kpiCell(t("kpi_total"), aed(s.total), span, "money") +
+    kpiCell(t("kpi_median"), aed(s.median), t("range_to", { low: aed(s.p10), high: aed(s.p90) }), "price") +
+    kpiCell(t("kpi_mean"), aed(s.mean), s.top && s.top[0] ? t("compare_top", { plate: s.top[0].plate_number, v: aed(s.top[0].sale_value) }) : "", "estimate");
 }
 
 function deltaCell(label, d, isMoney) {
@@ -2043,6 +2100,17 @@ function renderCompare(data) {
     shared: shared.length ? shared.join(" · ") : I18n.kind("all"),
   });
   renderCompareCharts(data);
+}
+
+async function seedCompare() {
+  if (!$("compare-type")) return;
+  await ensureCompareLists();
+  if (!compareUi.seeded) {
+    compareUi.seeded = true;
+    applyComparePreset("years");
+    return;
+  }
+  await loadCompare();
 }
 
 async function loadCompare() {
@@ -2432,12 +2500,34 @@ const App = {
 
 async function boot() {
   I18n.init();
+  if (typeof Marks !== "undefined") Marks.paint();
+  document.body.classList.add("tab-market");
   bindLang();
   bindTabs();
   bindTheme();
   bindSaleModal();
   bindCompare();
   bindPrefs();
+  if (typeof Session !== "undefined" && Session.bindChrome) Session.bindChrome();
+  loadRecentSales();
+  const recentWrap = $("value-recent-cards");
+  if (recentWrap) {
+    recentWrap.addEventListener("click", (e) => {
+      const card = e.target.closest("[data-recent-n]");
+      if (!card) return;
+      const n = card.getAttribute("data-recent-n");
+      const cat = card.getAttribute("data-recent-cat");
+      if ($("plate-type")) $("plate-type").value = "private";
+      setSkin("private");
+      if ($("category") && cat) {
+        $("category").value = cat;
+        $("plate-cat-chip").textContent = cat;
+      }
+      if ($("plate-number")) $("plate-number").value = n;
+      syncDigitClass();
+      valuePlate(n, "private", cat);
+    });
+  }
   const meta = await jget("/api/meta");
   lastMeta = meta;
   fillCategories(meta.categories);

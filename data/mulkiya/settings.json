@@ -1,0 +1,9 @@
+{
+  "multiplier_pct": 25,
+  "default_years": 5,
+  "years_min": 1,
+  "years_max": 10,
+  "include_category_10": false,
+  "reviewer_count": 3,
+  "reviewer_names": ["Reviewer 1", "Reviewer 2", "Reviewer 3"]
+}

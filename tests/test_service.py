@@ -232,6 +232,18 @@ def _empty_ui():
     }
 
 
+def test_open_ownership_explains_formula_and_does_not_vote():
+    plan = chat(_req("how is the ownership price calculated", _empty_ui()), llm=FakeLLM([]))
+    nav = next(x for x in plan.actions if x.name == "navigate")
+    assert nav.tab == "own"
+    assert plan.reply == ack_text("en", "own")
+    assert all("vote" not in a.name and "decide" not in a.name for a in plan.actions)
+    stuck = chat(_req("accept this ownership request", {"tab": "own"}), llm=FakeLLM([]))
+    names = [a.name for a in stuck.actions]
+    assert "estimate.value" not in names
+    assert all(n == "navigate" for n in names)
+
+
 def test_take_me_to_estimate_opens_without_llm():
     plan = chat(_req("take me to estimate now", _empty_ui()), llm=FakeLLM([]))
     a = next(x for x in plan.actions if x.name == "estimate.value")

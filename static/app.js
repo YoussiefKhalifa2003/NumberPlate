@@ -1744,19 +1744,36 @@ function renderBooksHead(a, facets) {
   renderMoveSpread(facets);
 }
 
-function renderMoveSpread(facets) {
-  const rows = (facets.by_moves || []).map((r, i) => ({
+function movesChoice() {
+  const raw = ($("books-min") && $("books-min").value) || "min:2";
+  if (raw.startsWith("eq:")) return { moves: Number(raw.slice(3)), min: 2 };
+  const n = Number(raw.startsWith("min:") ? raw.slice(4) : raw);
+  return { moves: null, min: Number.isFinite(n) && n >= 2 ? n : 2 };
+}
+
+function renderMoveSpread(facets, byMoves) {
+  const source = byMoves || (facets && facets.by_moves) || [];
+  const choice = movesChoice();
+  const rows = source.map((r, i) => ({
     label: t("books_n_moves", { n: r.moves }),
     value: r.n,
     moves: r.moves,
     color: Charts.PALETTE[i % Charts.PALETTE.length],
-    on: Number($("books-min").value) === r.moves,
+    on: choice.moves === r.moves,
   }));
   Charts.barList($("books-moves-list"), rows, {
     format: "count",
     labelWidth: "110px",
     onClick: (row) => {
-      $("books-min").value = String(row.moves);
+      const sel = $("books-min");
+      const value = "eq:" + row.moves;
+      if (![...sel.options].some((opt) => opt.value === value)) {
+        const opt = document.createElement("option");
+        opt.value = value;
+        opt.textContent = t("books_moves_exact", { n: row.moves });
+        sel.appendChild(opt);
+      }
+      sel.value = value;
       booksUi.offset = 0;
       loadMovers();
     },
@@ -1769,6 +1786,7 @@ function refreshBooksLang() {
   const cats = $("books-category").value;
   renderBooksHead(booksUi.activity, booksUi.facets);
   fillBooksFilters(booksUi.facets);
+  if (booksUi.spread) renderMoveSpread(booksUi.facets, booksUi.spread);
   $("books-digits").value = digits;
   $("books-category").value = cats;
   if (booksUi.rows) {
@@ -1781,10 +1799,22 @@ function refreshBooksLang() {
   }
 }
 
+function fillMoves(byMoves) {
+  const sel = $("books-min");
+  if (!sel) return;
+  const keep = sel.value || "min:2";
+  const groups = byMoves || (booksUi.facets && booksUi.facets.by_moves) || [];
+  sel.innerHTML =
+    `<option value="min:2">${t("books_moves_any")}</option>` +
+    groups.map((r) => `<option value="eq:${r.moves}">${t("books_moves_exact", { n: r.moves })}</option>`).join("");
+  sel.value = [...sel.options].some((opt) => opt.value === keep) ? keep : "min:2";
+}
+
 function fillBooksFilters(facets) {
   const digits = $("books-digits");
   const cats = $("books-category");
   const keep = (sel) => sel.querySelector("option").outerHTML;
+  fillMoves(facets.by_moves);
   digits.innerHTML =
     keep(digits) +
     (facets.digit_classes || [])
@@ -1808,7 +1838,8 @@ function booksFiltered() {
     $("books-kind").value !== "all" ||
     Boolean($("books-digits").value) ||
     Boolean($("books-category").value) ||
-    $("books-min").value !== "2" ||
+    movesChoice().moves != null ||
+    movesChoice().min !== 2 ||
     Boolean($("books-q").value.trim()) ||
     $("books-sort").value !== "moves"
   );
@@ -1816,27 +1847,46 @@ function booksFiltered() {
 
 async function loadMovers() {
   const seq = ++booksUi.seq;
+  const choice = movesChoice();
   const params = new URLSearchParams({
-    min_moves: $("books-min").value,
+    min_moves: String(choice.min),
     plate_type: $("books-kind").value,
     sort: $("books-sort").value,
     offset: String(booksUi.offset),
     limit: String(booksUi.limit),
   });
+  if (choice.moves) params.set("moves", String(choice.moves));
   if ($("books-digits").value) params.set("digit_class", $("books-digits").value);
   if ($("books-category").value) params.set("category_id", $("books-category").value);
-  const q = $("books-q").value.trim();
+  const raw = $("books-q").value.trim();
+  const q = raw.replace(/\D/g, "");
+  if (raw && !q) {
+    booksUi.total = 0;
+    booksUi.rows = [];
+    booksUi.open = null;
+    renderMovers([]);
+    $("books-count").textContent = t("books_count", { n: "0" });
+    $("books-count").classList.toggle("is-filtered", true);
+    $("books-page").textContent = t("page_of", { from: 0, to: 0, total: "0" });
+    $("books-prev").disabled = true;
+    $("books-next").disabled = true;
+    const clear = $("books-clear");
+    if (clear) clear.hidden = false;
+    return;
+  }
   if (q) params.set("q", q);
   let data;
   try {
     data = await booksGet("/api/mulkiya/movers?" + params.toString());
   } catch (e) {
+    $("books-count").textContent = t("books_filter_fail");
     return;
   }
   if (seq !== booksUi.seq) return;
   booksUi.total = data.total;
   booksUi.open = null;
   booksUi.rows = data.rows;
+  booksUi.spread = data.by_moves || null;
   renderMovers(data.rows);
   const clear = $("books-clear");
   if (clear) clear.hidden = !booksFiltered();
@@ -1844,9 +1894,10 @@ async function loadMovers() {
   const to = Math.min(booksUi.offset + booksUi.limit, data.total);
   $("books-page").textContent = t("page_of", { from, to, total: data.total.toLocaleString("en-AE") });
   $("books-count").textContent = t("books_count", { n: data.total.toLocaleString("en-AE") });
+  $("books-count").classList.toggle("is-filtered", booksFiltered());
   $("books-prev").disabled = booksUi.offset === 0;
   $("books-next").disabled = booksUi.offset + booksUi.limit >= data.total;
-  if (booksUi.facets) renderMoveSpread(booksUi.facets);
+  if (booksUi.facets) renderMoveSpread(booksUi.facets, booksUi.spread);
 }
 
 function alsoCell(r) {
@@ -1923,6 +1974,11 @@ function renderMovers(rows) {
 
 function bindBooks() {
   if (!$("books-table")) return;
+  $("books-filters").addEventListener("submit", (e) => {
+    e.preventDefault();
+    booksUi.offset = 0;
+    loadMovers();
+  });
   ["books-kind", "books-digits", "books-category", "books-min", "books-sort"].forEach((id) => {
     $(id).addEventListener("change", () => {
       booksUi.offset = 0;
@@ -1950,7 +2006,7 @@ function bindBooks() {
     $("books-kind").value = "all";
     $("books-digits").value = "";
     $("books-category").value = "";
-    $("books-min").value = "2";
+    $("books-min").value = "min:2";
     $("books-q").value = "";
     $("books-sort").value = "moves";
     booksUi.offset = 0;

@@ -39,6 +39,10 @@ from src.mulkiya.settings import (
     save_settings as mulkiya_save_settings,
 )
 from src.mulkiya.store import letters_dir
+from src.mulkiya.books import activity as mulkiya_activity
+from src.mulkiya.books import lookup as mulkiya_lookup
+from src.mulkiya.books import mover_facets as mulkiya_mover_facets
+from src.mulkiya.books import movers as mulkiya_movers
 from src.mulkiya.workflow import (
     MulkiyaError,
     attach_letter,
@@ -322,7 +326,7 @@ def predict(body: PredictIn):
 
 @app.get("/api/sold")
 def sold(
-    plate_type: str = "private",
+    plate_type: str = "all",
     digits: int | None = None,
     category_id: int | None = None,
     channel: str = "",
@@ -357,6 +361,7 @@ def sold(
         rows.append(
             {
                 "plate_number": str(int(r.plate_number)),
+                "plate_type": str(r.plate_type),
                 "category_title": r.category_title,
                 "category_id": int(r.category_id),
                 "sale_value": int(r.sale_value),
@@ -500,7 +505,7 @@ def strategy_export(
 
 @app.get("/api/available")
 def available(
-    plate_type: str = "private",
+    plate_type: str = "all",
     digits: int | None = None,
     category_id: int | None = None,
     q: str = "",
@@ -527,6 +532,7 @@ def available(
         rows.append(
             {
                 "plate_number": str(int(r.plate_number)),
+                "plate_type": str(r.plate_type),
                 "category_title": r.category_title,
                 "category_id": int(r.category_id),
                 "n_digits": int(r.n_digits),
@@ -590,6 +596,59 @@ class MulkiyaSettingsIn(BaseModel):
     include_category_10: bool | None = None
     reviewer_count: int | None = None
     reviewer_names: list[str] | None = None
+
+
+@app.get("/api/mulkiya/lookup")
+def mulkiya_lookup_route(plate: str, category_id: int, request: Request):
+    _mulkiya_role(request)
+    try:
+        return mulkiya_lookup(plate, category_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/mulkiya/activity")
+def mulkiya_activity_route(request: Request):
+    _mulkiya_role(request)
+    return mulkiya_activity()
+
+
+@app.get("/api/mulkiya/movers")
+def mulkiya_movers_route(
+    request: Request,
+    min_moves: int = 2,
+    plate_type: str = "all",
+    digit_class: str = "",
+    category_id: int | None = None,
+    q: str = "",
+    sort: str = "moves",
+    offset: int = 0,
+    limit: int = 50,
+):
+    _mulkiya_role(request)
+    if plate_type not in ("private", "classic", "motorcycle", "all", ""):
+        raise HTTPException(400, "Unknown plate kind")
+    if sort not in ("moves", "recent", "plate"):
+        raise HTTPException(400, "Unknown sort")
+    try:
+        return mulkiya_movers(
+            min_moves=min_moves,
+            plate_type=plate_type,
+            digit_class=digit_class,
+            category_id=category_id,
+            q=q,
+            sort=sort,
+            offset=offset,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/mulkiya/movers/facets")
+def mulkiya_mover_facets_route(request: Request):
+    _mulkiya_role(request)
+    return mulkiya_mover_facets()
 
 
 @app.get("/api/mulkiya/meta")

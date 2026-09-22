@@ -244,6 +244,13 @@ def test_open_ownership_explains_formula_and_does_not_vote():
     assert all(n == "navigate" for n in names)
 
 
+def test_ownership_books_and_ownership_are_two_screens():
+    books = chat(_req("open the ownership books", _empty_ui()), llm=FakeLLM([]))
+    assert any(a.name == "navigate" and a.tab == "books" for a in books.actions)
+    own = chat(_req("open ownership", _empty_ui()), llm=FakeLLM([]))
+    assert any(a.name == "navigate" and a.tab == "own" for a in own.actions)
+
+
 def test_take_me_to_estimate_opens_without_llm():
     plan = chat(_req("take me to estimate now", _empty_ui()), llm=FakeLLM([]))
     a = next(x for x in plan.actions if x.name == "estimate.value")
@@ -1284,7 +1291,7 @@ def test_reset_filters_on_past_sales():
     ):
         plan = chat(_req(text, ui), llm=FakeLLM([]))
         a = next(x for x in plan.actions if x.name == "sold.search")
-        assert a.plate_type == "private", text
+        assert a.plate_type == "all", text
         assert not a.year, text
         assert not a.channel, text
         assert not a.pattern, text

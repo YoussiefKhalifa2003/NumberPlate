@@ -43,7 +43,7 @@ def _sample_unsold(view) -> list[dict[str, Any]]:
 
 def count_unsold(
     *,
-    plate_type: str = "private",
+    plate_type: str = "all",
     digits: int | None = None,
     q: str | None = None,
     category_id: int | None = None,
@@ -61,7 +61,7 @@ def count_unsold(
 
 def count_sold(
     *,
-    plate_type: str = "private",
+    plate_type: str = "all",
     digits: int | None = None,
     q: str | None = None,
     auction: str | None = None,

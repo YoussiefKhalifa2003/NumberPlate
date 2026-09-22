@@ -178,6 +178,11 @@ def screen_playbook(tab: str | None) -> str:
             "Screen: Compare. Two sides, each a year, an auction (year + number), or a channel. Emit compare.show with both sides. "
             "A single new value replaces side b unless they name a side. Kind, digits, and pattern narrow both sides."
         ),
+        "books": (
+            "Screen: Ownership books. The three ADTR extracts, read only: titled stock, grants, and transfers. "
+            "They hold no amounts, so never quote a price from them. The list shows plate and category pairs that "
+            "appear twice or more in transfers. Navigate here with tab books."
+        ),
         "own": (
             "Screen: Ownership (mulkiya). Not Estimate. Explain the formula if asked: sample average for the same category and pattern, "
             "times 25 percent, then committee then Director General. Navigate here with tab own. Do not vote or submit requests."

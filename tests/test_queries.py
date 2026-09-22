@@ -75,3 +75,30 @@ def test_sold_digits_and_auction_and_zero(sold):
     auctioned = sold_query(sold, plate_type="private", auction="12")
     if len(auctioned) and "auction_number" in auctioned.columns:
         assert (auctioned["auction_number"] == 12).all()
+
+
+def test_all_kinds_keeps_every_type(sold, inv):
+    sold_all = sold_query(sold, plate_type="all")
+    assert len(sold_all) == len(sold)
+    assert set(sold_all["plate_type"]) >= {"private", "classic", "motorcycle"}
+    unsold_all = available_query(inv, plate_type="all")
+    listed = inv[inv["available_for_sale"] == 1]
+    assert len(unsold_all) == len(listed)
+    assert set(unsold_all["plate_type"]) >= {"private", "classic", "motorcycle"}
+    first = list(sold_all.head(15)["plate_type"])
+    assert set(first) >= {"private", "classic", "motorcycle"}
+    assert first[:9] != ["private", "classic", "motorcycle"] * 3
+    again = sold_query(sold, plate_type="all")
+    key = ["plate_number", "plate_type", "sale_date", "sale_value"]
+    assert again[key].head(20).equals(sold_all[key].head(20))
+    for kind in ("private", "classic", "motorcycle"):
+        dates = pd.to_datetime(sold_all.loc[sold_all["plate_type"] == kind, "sale_date"]).to_numpy()
+        if len(dates) > 1:
+            assert (dates[1:] <= dates[:-1]).all()
+    digits = unsold_all["n_digits"].to_numpy()
+    assert (digits[1:] >= digits[:-1]).all()
+    for _, g in unsold_all.groupby("n_digits", sort=True):
+        nums = g["plate_number"].to_numpy()
+        assert (nums[1:] >= nums[:-1]).all()
+    with pytest.raises(QueryError):
+        sold_query(sold, plate_type="taxi")

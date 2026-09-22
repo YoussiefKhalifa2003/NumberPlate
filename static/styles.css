@@ -2106,6 +2106,19 @@ html[dir="rtl"] .qmark-pop {
   opacity: 1;
   visibility: visible;
 }
+.slip .qmark {
+  vertical-align: 0.15em;
+  margin-inline-start: 8px;
+}
+.slip .qmark:hover,
+.slip .qmark:focus,
+.slip .qmark:focus-visible {
+  z-index: 6;
+}
+.slip .money .qmark-pop {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
 
 table.plain th, table.ledger th {
   text-align: start;

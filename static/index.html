@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app39" />
+  <link rel="stylesheet" href="/static/styles.css?v=app41" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -773,10 +773,22 @@
               <li data-i18n="desk_5">For rare plates (1–2 digits, motorcycles), trust the range, not the mid.</li>
             </ul>
             <p class="slip-id" id="slip-id"></p>
-            <p class="money" id="slip-mid"></p>
+            <p class="money">
+              <span id="slip-mid"></span>
+              <button type="button" class="qmark" data-i18n-aria="mid_tip">
+                <span aria-hidden="true">?</span>
+                <span class="qmark-pop" role="tooltip" data-i18n="mid_tip">The middle estimate. A model trained on premium auction sales, blended with similar plates that sold. It is not a bid.</span>
+              </button>
+            </p>
             <div id="slip-asof" class="asof" hidden></div>
             <div id="slip-forecast" class="forecast" hidden></div>
-            <p class="range" id="slip-range"></p>
+            <p class="range">
+              <span id="slip-range"></span>
+              <button type="button" class="qmark" data-i18n-aria="range_tip">
+                <span aria-hidden="true">?</span>
+                <span class="qmark-pop" role="tooltip" data-i18n="range_tip">The low and the high around that middle, from the same model and the same similar sales. On a rare plate, use this band, not only the middle.</span>
+              </button>
+            </p>
             <p class="conf" id="slip-conf"></p>
             <p class="caveat" id="slip-caveat"></p>
             <p class="note" id="slip-note"></p>
@@ -1146,7 +1158,7 @@
   </div>
   <script src="/static/session.js?v=app9"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai102"></script>
+  <script src="/static/i18n.js?v=ai103"></script>
   <script src="/static/marks.js?v=app14"></script>
   <script src="/static/charts.js?v=ai91"></script>
   <script src="/static/prefs.js?v=ai67"></script>

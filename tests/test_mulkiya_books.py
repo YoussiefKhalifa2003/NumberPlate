@@ -1,0 +1,272 @@
+"""ADTR extract lookups. Small frames, not the full workbooks."""
+
+from __future__ import annotations
+
+import inspect
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from src.mulkiya.books import activity, lookup, mover_facets, movers, reset_books, use_frames
+from src.mulkiya.pricing import quote_price
+from src.mulkiya import settings as mk_settings
+from src.mulkiya.store import letters_dir, reset_dir, write_json
+from src.mulkiya.workflow import MulkiyaError, attach_letter, create_request, submit_request
+
+SALES = [
+    {
+        "plate": "2000",
+        "category_id": 4,
+        "pattern": "palindrome",
+        "plate_type": "private",
+        "sale_price": 100000,
+        "sale_date": "2024-01-01",
+        "source": "sample",
+    }
+]
+
+
+def _pdf(path: Path) -> None:
+    path.write_bytes(b"%PDF-1.1\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
+
+
+@pytest.fixture
+def frames(tmp_path):
+    reset_dir(tmp_path)
+    write_json("sample_sales.json", SALES)
+    mk_settings.save_settings(mk_settings.default_settings())
+    yield
+    reset_books()
+    reset_dir(None)
+
+
+def _stock():
+    return pd.DataFrame(
+        [
+            {"Plate number": 141, "Category": "Category 8", "Plate type": "Private", "Digit class": "3-digit"},
+            {"Plate number": 141, "Category": "Category 8", "Plate type": "Private", "Digit class": "3-digit"},
+            {"Plate number": 7, "Category": "Red", "Plate type": "Classic", "Digit class": "1-digit"},
+            {"Plate number": 8, "Category": "nope", "Plate type": "Private", "Digit class": "1-digit"},
+        ]
+    )
+
+
+def _grants():
+    return pd.DataFrame(
+        [
+            {
+                "Plate number": 141,
+                "Category": "Category 9",
+                "Plate type": "Private",
+                "Digit class": "3-digit",
+                "Transaction date": "2024-02-01",
+            },
+            {
+                "Plate number": 141,
+                "Category": "Category 9",
+                "Plate type": "Private",
+                "Digit class": "3-digit",
+                "Transaction date": "2024-05-01",
+            },
+            {
+                "Plate number": 3000,
+                "Category": "Category 4",
+                "Plate type": "Private",
+                "Digit class": "4-digit",
+                "Transaction date": "2023-01-15",
+            },
+        ]
+    )
+
+
+def _transfers():
+    days = ["2024-01-01", "2024-03-01", "2025-01-01", "2025-06-01", "2026-09-15"]
+    rows = [
+        {
+            "Plate number": 2000,
+            "Category": "Category 4",
+            "Plate type": "Private",
+            "Digit class": "4-digit",
+            "Transaction date": day,
+            "Pattern": "AAAA" if day != "2026-09-15" else "XYZK",
+        }
+        for day in days
+    ]
+    rows.append(
+        {
+            "Plate number": 141,
+            "Category": "Category 8",
+            "Plate type": "Motorcycle",
+            "Digit class": "3-digit",
+            "Transaction date": "2025-04-01",
+            "Pattern": "XY00",
+        }
+    )
+    return pd.DataFrame(rows)
+
+
+def _load():
+    use_frames(_stock(), _grants(), _transfers())
+
+
+def test_same_digits_stay_in_their_category(frames):
+    _load()
+    eight = lookup(141, 8)
+    nine = lookup(141, 9)
+    assert eight["on_stock"] is True
+    assert eight["grant_count"] == 0
+    assert eight["transfer_count"] == 1
+    assert nine["on_stock"] is False
+    assert nine["grant_count"] == 2
+    assert nine["grant_first"] == "2024-02-01"
+    assert nine["transfer_count"] == 0
+
+
+def test_stock_blocks_submit_transfer_only_does_not(frames):
+    _load()
+    titled = lookup(3000, 4)
+    assert titled["already_titled"] is True
+    row = create_request(
+        {"plate": "3000", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "a.pdf")
+    attach_letter(row["id"], "a.pdf")
+    with pytest.raises(MulkiyaError, match="already in the ownership extract"):
+        submit_request(row["id"])
+
+    moved = lookup(2000, 4)
+    assert moved["already_titled"] is False
+    assert moved["transfer_count"] == 5
+    other = create_request(
+        {"plate": "2000", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "b.pdf")
+    attach_letter(other["id"], "b.pdf")
+    submitted = submit_request(other["id"])
+    assert submitted["status"] == "in_review"
+
+
+def test_five_transfers_keep_first_last_and_latest_pattern(frames):
+    _load()
+    hit = lookup("2000", 4)
+    assert hit["transfer_count"] == 5
+    assert hit["transfer_first"] == "2024-01-01"
+    assert hit["transfer_last"] == "2026-09-15"
+    assert hit["latest_pattern"] == "XYZK"
+    assert hit["transfer_dates"][0] == "2024-01-01"
+    assert hit["transfer_dates"][-1] == "2026-09-15"
+
+
+def test_activity_totals_are_not_added_together(frames):
+    _load()
+    act = activity()
+    assert act["stock_n"] == 2
+    assert act["grant_n"] == 3
+    assert act["transfer_n"] == 6
+    assert act["grant_n"] + act["transfer_n"] != act["stock_n"]
+    assert act["repeat_keys"] == 1
+    assert act["transfers_by_kind"]["private"] == 5
+    assert act["transfers_by_kind"]["motorcycle"] == 1
+    assert act["transfers_by_kind"]["classic"] == 0
+
+
+def test_partial_year_when_max_date_is_not_year_end(frames):
+    _load()
+    years = {row["year"]: row for row in activity()["transfers_by_year"]}
+    assert years[2026]["partial"] is True
+    assert years[2026]["n"] == 1
+    assert years[2025]["partial"] is False
+
+
+def test_quote_stays_on_sample(frames):
+    import src.mulkiya.pricing as pricing
+
+    src = inspect.getsource(pricing)
+    assert "books" not in src
+    assert "sold.parquet" not in src
+    q = quote_price(plate="2000", category_id=4, pattern="palindrome", years=5, as_of="2026-09-16")
+    assert q["source"] == "sample"
+    assert q["price"] == 25000
+
+
+def test_red_maps_and_unparsed_category_is_dropped(frames):
+    _load()
+    red = lookup(7, 0)
+    assert red["on_stock"] is True
+    assert red["plate_type"] == "classic"
+    assert lookup(8, 0)["on_stock"] is False
+    assert activity()["stock_n"] == 2
+
+
+def test_movers_hold_only_keys_that_moved_twice_or_more(frames):
+    _load()
+    out = movers()
+    assert out["total"] == activity()["repeat_keys"] == 1
+    row = out["rows"][0]
+    assert row["plate"] == "2000"
+    assert row["category_id"] == 4
+    assert row["moves"] == 5
+    assert row["first"] == "2024-01-01"
+    assert row["last"] == "2026-09-15"
+    assert row["latest_pattern"] == "XYZK"
+    assert row["dates"] == ["2024-01-01", "2024-03-01", "2025-01-01", "2025-06-01", "2026-09-15"]
+    # The single transfer for 141 in category 8 stays out.
+    assert all(hit["plate"] != "141" for hit in out["rows"])
+
+
+def test_mover_filters_and_paging(frames):
+    _load()
+    assert movers(min_moves=6)["total"] == 0
+    assert movers(plate_type="motorcycle")["total"] == 0
+    assert movers(digit_class="4-digit")["total"] == 1
+    assert movers(category_id=9)["total"] == 0
+    assert movers(q="9")["total"] == 0
+    assert movers(q="20")["total"] == 1
+    page = movers(offset=1)
+    assert page["rows"] == [] and page["total"] == 1
+    with pytest.raises(ValueError):
+        movers(q="abc")
+
+
+def test_mover_row_keeps_the_three_facts_apart(frames):
+    auction = pd.DataFrame([{"plate_number": 2000, "category_id": 4, "sale_date": "2025-06-01", "sale_value": 9000}])
+    use_frames(_stock(), _grants(), _transfers(), auction)
+    row = movers()["rows"][0]
+    assert row["on_stock"] is False
+    assert row["grant_count"] == 0
+    assert row["auction"] == {"date": "2025-06-01", "sale_value": 9000}
+    assert "price" not in row and "sale_price" not in row
+
+
+def test_mover_facets_count_keys_not_events(frames):
+    _load()
+    facets = mover_facets()
+    assert facets["keys"] == 1
+    assert facets["by_moves"] == [{"moves": 5, "n": 1}]
+    assert facets["kinds"] == {"private": 1, "classic": 0, "motorcycle": 0}
+    assert facets["digit_classes"] == [{"digit_class": "4-digit", "n": 1}]
+
+
+def test_overlap_counts_transfer_keys_only(frames):
+    _load()
+    ov = activity()["overlap"]
+    assert ov["transfer_keys"] == 2
+    assert ov["transfer_plates"] == 2
+    assert ov["on_stock"] == 1
+    assert ov["granted"] == 0
+    assert ov["auction"] == 0
+
+
+def test_auction_line_is_latest_sale_only(frames):
+    auction = pd.DataFrame(
+        [
+            {"plate_number": 2000, "category_id": 4, "sale_date": "2023-01-01", "sale_value": 1000},
+            {"plate_number": 2000, "category_id": 4, "sale_date": "2025-06-01", "sale_value": 9000},
+            {"plate_number": 2000, "category_id": 9, "sale_date": "2025-06-01", "sale_value": 50},
+        ]
+    )
+    use_frames(_stock(), _grants(), _transfers(), auction)
+    hit = lookup(2000, 4)
+    assert hit["auction"] == {"date": "2025-06-01", "sale_value": 9000}
+    assert lookup(141, 8)["auction"] is None

@@ -325,6 +325,7 @@ const Charts = (() => {
       const fill = node("span", `bar-fill${val < 0 ? " is-neg" : ""}`);
       const pct = w(val) * (hasNeg ? 0.5 : 1);
       fill.style.width = `${pct}%`;
+      if (row.color && val >= 0) fill.style.background = row.color;
       if (hasNeg) {
         if (val < 0) fill.style.right = "50%";
         else fill.style.left = "50%";

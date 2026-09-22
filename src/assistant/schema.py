@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TABS = ("market", "book", "available", "pattern", "value", "compare", "own")
+TABS = ("market", "books", "book", "available", "pattern", "value", "compare", "own")
 KINDS = ("all", "private", "classic", "motorcycle")
 SEARCH_KINDS = ("private", "classic", "motorcycle")
 PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "any")
@@ -35,7 +35,7 @@ def _iso_date(v: str) -> str:
 
 class Navigate(Frozen):
     name: Literal["navigate"] = "navigate"
-    tab: Literal["market", "book", "available", "pattern", "value", "compare", "own"]
+    tab: Literal["market", "books", "book", "available", "pattern", "value", "compare", "own"]
 
 
 class SetLanguage(Frozen):
@@ -157,14 +157,14 @@ class StrategyExportList(Frozen):
 
 class UnsoldSearch(Frozen):
     name: Literal["unsold.search"] = "unsold.search"
-    plate_type: Literal["private", "classic", "motorcycle"] = "private"
+    plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     digits: int | None = None
     q: str | None = None
 
 
 class SoldSearch(Frozen):
     name: Literal["sold.search"] = "sold.search"
-    plate_type: Literal["private", "classic", "motorcycle"] = "private"
+    plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     digits: int | None = None
     q: str | None = None
     auction: str | None = None
@@ -328,7 +328,7 @@ class PrefsClear(Frozen):
 
 class DataCountUnsold(Frozen):
     name: Literal["data.count_unsold"] = "data.count_unsold"
-    plate_type: Literal["private", "classic", "motorcycle"] = "private"
+    plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     digits: int | None = None
     q: str | None = None
     category_id: int | None = None
@@ -336,7 +336,7 @@ class DataCountUnsold(Frozen):
 
 class DataCountSold(Frozen):
     name: Literal["data.count_sold"] = "data.count_sold"
-    plate_type: Literal["private", "classic", "motorcycle"] = "private"
+    plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     digits: int | None = None
     q: str | None = None
     auction: str | None = None

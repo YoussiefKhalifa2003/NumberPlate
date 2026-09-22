@@ -845,6 +845,7 @@ _TAB_LABEL = {
         "pattern": "Auction strategy",
         "value": "Estimate",
         "compare": "Compare",
+        "books": "Ownership books",
         "own": "Ownership",
     },
     "ar": {
@@ -854,6 +855,7 @@ _TAB_LABEL = {
         "pattern": "استعداد المزاد",
         "value": "التقدير",
         "compare": "المقارنة",
+        "books": "سجلات الملكية",
         "own": "الملكية",
     },
 }
@@ -1259,7 +1261,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     digits = entities.get("digits")
     auction = entities.get("auction")
     mix = entities.get("kind_mix") if isinstance(entities.get("kind_mix"), dict) else None
-    plate_kind = kind if kind in ("private", "classic", "motorcycle") else "private"
+    plate_kind = kind if kind in ("private", "classic", "motorcycle", "all") else "all"
 
     # New filters stack on what the user already has on screen, unless they ask to clear.
     keep = not entities.get("reset")
@@ -1269,7 +1271,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     def _search_args() -> dict[str, Any]:
         prev = shown_unsold if keep else {}
         a: dict[str, Any] = {"plate_type": plate_kind}
-        if kind not in ("private", "classic", "motorcycle") and prev.get("plate_type") in ("private", "classic", "motorcycle"):
+        if kind not in ("private", "classic", "motorcycle", "all") and prev.get("plate_type") in ("private", "classic", "motorcycle", "all"):
             a["plate_type"] = prev["plate_type"]
         d = digits if digits in (1, 2, 3, 4, 5) else prev.get("digits")
         if d in (1, 2, 3, 4, 5):
@@ -1282,7 +1284,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     def _sold_args() -> dict[str, Any]:
         prev = shown_book if keep else {}
         a: dict[str, Any] = {"plate_type": plate_kind}
-        if kind not in ("private", "classic", "motorcycle") and prev.get("plate_type") in ("private", "classic", "motorcycle"):
+        if kind not in ("private", "classic", "motorcycle", "all") and prev.get("plate_type") in ("private", "classic", "motorcycle", "all"):
             a["plate_type"] = prev["plate_type"]
         d = digits if digits in (1, 2, 3, 4, 5) else prev.get("digits")
         if d in (1, 2, 3, 4, 5):

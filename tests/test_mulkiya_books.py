@@ -223,6 +223,10 @@ def test_mover_filters_and_paging(frames):
     assert movers(category_id=9)["total"] == 0
     assert movers(q="9")["total"] == 0
     assert movers(q="20")["total"] == 1
+    exact = movers(moves=5)
+    assert exact["total"] == 1
+    assert exact["by_moves"] == [{"moves": 5, "n": 1}]
+    assert movers(moves=2)["total"] == 0
     page = movers(offset=1)
     assert page["rows"] == [] and page["total"] == 1
     with pytest.raises(ValueError):

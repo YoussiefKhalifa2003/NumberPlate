@@ -6556,6 +6556,14 @@ body.ai-open .compare-charts { grid-template-columns: 1fr; }
 }
 .books-head h2 { margin: 0 0 2px; font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
 .books-head .chart-lead { margin: 0; }
+.books-count {
+  margin: 2px 0 0;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.books-count.is-filtered { color: var(--red); }
 #books-filters { margin: 12px 0 4px; max-width: none; width: 100%; grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .books-scroll { overflow-x: auto; }
 table.books-table { font-size: 15px; }

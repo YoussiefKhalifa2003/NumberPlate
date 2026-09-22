@@ -89,6 +89,7 @@ def activity() -> dict:
 def movers(
     *,
     min_moves: int = 2,
+    moves: int | None = None,
     plate_type: str = "all",
     digit_class: str = "",
     category_id: int | None = None,
@@ -97,21 +98,32 @@ def movers(
     offset: int = 0,
     limit: int = 50,
 ) -> dict:
-    """Plates that changed hands more than once. Identity is plate + category."""
+    """Plates that changed hands more than once. Identity is plate + category.
+
+    ``moves`` is an exact count. Without it, ``min_moves`` keeps every plate
+    that moved at least that many times.
+    """
     rows = _books()["movers"]
     text = str(q or "").strip()
     if text and not text.isdigit():
         raise ValueError("plate must be digits")
     least = max(2, int(min_moves or 2))
-    picked = [
+    exact = int(moves) if moves is not None else None
+    base = [
         row
         for row in rows
-        if row["moves"] >= least
-        and (plate_type in ("", "all") or row["plate_type"] == plate_type)
+        if (plate_type in ("", "all") or row["plate_type"] == plate_type)
         and (not digit_class or row["digit_class"] == digit_class)
         and (category_id is None or row["category_id"] == int(category_id))
         and (not text or row["plate"].startswith(text))
     ]
+    counts: dict[int, int] = {}
+    for row in base:
+        counts[row["moves"]] = counts.get(row["moves"], 0) + 1
+    if exact is not None:
+        picked = [row for row in base if row["moves"] == exact]
+    else:
+        picked = [row for row in base if row["moves"] >= least]
     if sort == "recent":
         picked.sort(key=lambda r: (r["last"] or "", r["moves"]), reverse=True)
     elif sort == "plate":
@@ -126,6 +138,7 @@ def movers(
         "limit": size,
         "rows": picked[start : start + size],
         "moves_max": max((row["moves"] for row in picked), default=0),
+        "by_moves": [{"moves": n, "n": counts[n]} for n in sorted(counts)],
     }
 
 

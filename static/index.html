@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app37" />
+  <link rel="stylesheet" href="/static/styles.css?v=app38" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -959,8 +959,8 @@
         </div>
         <div class="chart-block" id="books-moves">
           <h2 data-i18n="books_moves">How many times they moved</h2>
-          <p class="chart-lead" data-i18n="books_moves_lead">
-            Plates counted once per category. Click a bar to load that group below.
+            <p class="chart-lead" data-i18n="books_moves_lead">
+            Plates counted once per category. Click a bar to show only that many moves below.
           </p>
           <div id="books-moves-list" class="chart-mount"></div>
         </div>
@@ -970,7 +970,7 @@
         <div class="books-head">
           <div>
             <h2 data-i18n="books_movers">Plates that moved more than once</h2>
-            <p class="chart-lead" id="books-count"></p>
+            <p class="books-count" id="books-count" aria-live="polite"></p>
           </div>
           <button type="button" class="open-book" id="books-clear" hidden data-i18n="clear_filters">Clear filters</button>
         </div>
@@ -998,18 +998,14 @@
             </select>
           </label>
           <label>
-            <span data-i18n="books_min_moves">Moves at least</span>
+            <span data-i18n="books_min_moves">Moves</span>
             <select id="books-min">
-              <option value="2" selected>2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
+              <option value="min:2" selected data-i18n="books_moves_any">2 or more</option>
             </select>
           </label>
           <label>
             <span data-i18n="plate">Plate</span>
-            <input id="books-q" type="search" placeholder="12345" maxlength="6" inputmode="numeric" />
+            <input id="books-q" type="search" maxlength="6" inputmode="numeric" data-i18n-placeholder="books_plate_ph" placeholder="Starts with" />
           </label>
           <label>
             <span data-i18n="sort">Sort</span>
@@ -1150,11 +1146,11 @@
   </div>
   <script src="/static/session.js?v=app9"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai95"></script>
+  <script src="/static/i18n.js?v=ai100"></script>
   <script src="/static/marks.js?v=app14"></script>
   <script src="/static/charts.js?v=ai91"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai99"></script>
+  <script src="/static/app.js?v=ai101"></script>
   <script src="/static/strategy.js?v=ai70"></script>
   <script src="/static/mulkiya.js?v=ai89"></script>
   <script src="/static/assistant.js?v=ai75"></script>

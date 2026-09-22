@@ -617,6 +617,7 @@ def mulkiya_activity_route(request: Request):
 def mulkiya_movers_route(
     request: Request,
     min_moves: int = 2,
+    moves: int | None = None,
     plate_type: str = "all",
     digit_class: str = "",
     category_id: int | None = None,
@@ -633,6 +634,7 @@ def mulkiya_movers_route(
     try:
         return mulkiya_movers(
             min_moves=min_moves,
+            moves=moves,
             plate_type=plate_type,
             digit_class=digit_class,
             category_id=category_id,

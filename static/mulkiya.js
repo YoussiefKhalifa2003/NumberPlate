@@ -19,7 +19,6 @@ const Mulkiya = (() => {
   let bound = false;
   let roleLock = false;
   let painting = false;
-  let activity = null;
   let plateFact = null;
 
   function blankDraft() {
@@ -192,14 +191,6 @@ const Mulkiya = (() => {
     feed = await api("/api/mulkiya/feed");
   }
 
-  async function loadActivity() {
-    try {
-      activity = await api("/api/mulkiya/activity");
-    } catch (e) {
-      activity = null;
-    }
-  }
-
   async function loadPlateFact() {
     if (!/^\d{1,6}$/.test(String(draft.plate || ""))) {
       plateFact = null;
@@ -215,78 +206,6 @@ const Mulkiya = (() => {
     } catch (e) {
       plateFact = null;
     }
-  }
-
-  function num(n) {
-    return Number(n || 0).toLocaleString();
-  }
-
-  function activityBrief() {
-    if (!activity || role !== "company") return "";
-    const a = activity;
-    const grants = Object.fromEntries((a.grants_by_year || []).map((r) => [r.year, r]));
-    const transfers = Object.fromEntries((a.transfers_by_year || []).map((r) => [r.year, r]));
-    const years = [...new Set([...Object.keys(grants), ...Object.keys(transfers)])].map(Number).sort((x, y) => x - y);
-    const yearRows = years.length
-      ? years
-          .map((year) => {
-            const g = grants[year];
-            const tr = transfers[year];
-            const partial = (g && g.partial) || (tr && tr.partial);
-            return `<tr>
-              <th>${year}${partial ? `<i>${esc(t("own_part"))}</i>` : ""}</th>
-              <td>${g ? num(g.n) : esc(t("dash"))}</td>
-              <td>${tr ? num(tr.n) : esc(t("dash"))}</td>
-            </tr>`;
-          })
-          .join("")
-      : "";
-    const top = (a.transfers_by_category || []).slice(0, 4);
-    const max = top.length ? top[0].n : 1;
-    const bars = top.length
-      ? top
-          .map((r) => {
-            const width = Math.max(4, Math.round((r.n / max) * 100));
-            return `<div class="own-bar">
-              <span>${esc(t("category_n", { n: r.category_id }))}</span>
-              <span class="own-bar-track"><span style="width:${width}%"></span></span>
-              <strong>${num(r.n)}</strong>
-            </div>`;
-          })
-          .join("")
-      : `<p class="own-mixline">${esc(t("dash"))}</p>`;
-    const kind = a.transfers_by_kind || {};
-    const mix = []
-      .concat((a.transfers_by_digits || []).map((r) => `${r.digit_class} ${num(r.n)}`))
-      .concat([
-        `${t("kind_private")} ${num(kind.private)}`,
-        `${t("kind_classic")} ${num(kind.classic)}`,
-        `${t("kind_motorcycle")} ${num(kind.motorcycle)}`,
-      ])
-      .join(" · ");
-    const cell = (lab, n) => `<article class="own-stat"><p>${esc(lab)}</p><strong>${num(n)}</strong></article>`;
-    return `<section class="own-brief">
-      <div class="own-stat-row">
-        ${cell(t("own_fact_stock"), a.stock_n)}
-        ${cell(t("own_fact_grants"), a.grant_n)}
-        ${cell(t("own_fact_transfers"), a.transfer_n)}
-        ${cell(t("own_fact_repeat"), a.repeat_keys)}
-      </div>
-      <div class="own-detail">
-        <div>
-          <h3>${esc(t("own_by_year"))}</h3>
-          <table class="own-year">
-            <thead><tr><th></th><th>${esc(t("own_fact_grants"))}</th><th>${esc(t("own_fact_transfers"))}</th></tr></thead>
-            <tbody>${yearRows}</tbody>
-          </table>
-        </div>
-        <div>
-          <h3>${esc(t("own_busiest"))}</h3>
-          ${bars}
-          <p class="own-mixline">${esc(mix)}</p>
-        </div>
-      </div>
-    </section>`;
   }
 
   function plateCard() {
@@ -420,7 +339,7 @@ const Mulkiya = (() => {
     const nextOff = step === 3 && (!quote || quote.empty) ? " disabled" : "";
     const titled = plateFact && plateFact.already_titled;
     const nextOff4 = step === 4 && (!draft.file || !quote || quote.empty || titled) ? " disabled" : "";
-    return `<footer class="sk-wiz-bar own-bar">${back}
+    return `<footer class="sk-wiz-bar">${back}
       <button type="button" class="stamp" data-own-next${step === 4 ? nextOff4 : nextOff}>${esc(nextLab)}</button>
     </footer>`;
   }
@@ -756,7 +675,6 @@ const Mulkiya = (() => {
       if (banner) banner.hidden = true;
       let html = "";
       if (err) html += `<p class="honest">${esc(err)}</p>`;
-      if (role === "company" && view !== "wizard" && view !== "case") html += activityBrief();
       if (role === "company") {
         html += view === "wizard" ? companyWizard() : view === "case" && caseRow ? caseView(caseRow, "company") : companyHome();
       } else if (isReviewer()) html += queueView("review");
@@ -773,8 +691,6 @@ const Mulkiya = (() => {
     try {
       await loadMeta();
       await loadRows();
-      if (role === "company") await loadActivity();
-      else activity = null;
       if (role === "admin") {
         try {
           await loadFeed();
@@ -1052,8 +968,6 @@ const Mulkiya = (() => {
     try {
       await loadMeta();
       await loadRows();
-      if (role === "company") await loadActivity();
-      else activity = null;
       paint();
     } catch (e) {
       err = e.message;

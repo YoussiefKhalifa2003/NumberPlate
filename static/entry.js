@@ -84,6 +84,124 @@ const Entry = (() => {
       .join("");
   }
 
+  function bez(pts, t) {
+    const u = 1 - t;
+    const [a, b, c, d] = pts;
+    return [
+      u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0],
+      u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1],
+    ];
+  }
+
+  function auroraPaths() {
+    return [
+      { c: "#e8c97a", w: 2.3, s: 0.3, n: 3, p: [[-0.14, 0.74], [0.16, 0.56], [0.5, 0.82], [1.08, 0.62]] },
+      { c: "#f3e0a8", w: 1.5, s: 0.36, n: 3, p: [[-0.1, 0.84], [0.2, 0.68], [0.54, 0.92], [1.1, 0.74]] },
+      { c: "#5ee0c4", w: 1.7, s: 0.24, n: 2, p: [[-0.12, 0.64], [0.26, 0.48], [0.6, 0.7], [1.12, 0.54]] },
+      { c: "#e8c97a", w: 1.45, s: 0.22, n: 2, p: [[1.12, 0.28], [0.72, 0.18], [0.36, 0.36], [-0.1, 0.24]] },
+      { c: "#7dcea0", w: 1.4, s: 0.32, n: 2, p: [[1.14, 0.8], [0.68, 0.64], [0.3, 0.86], [-0.12, 0.72]] },
+    ];
+  }
+
+  function startAurora(host) {
+    const canvas = document.createElement("canvas");
+    canvas.className = "au-canvas";
+    host.appendChild(canvas);
+    const fibers = auroraPaths();
+    const state = { ctx: null, w: 0, h: 0, t0: 0, raf: 0 };
+
+    function fit() {
+      const rect = host.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      state.ctx = ctx;
+      state.w = w;
+      state.h = h;
+    }
+
+    function drawFiber(fiber, now) {
+      const { ctx, w, h } = state;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.globalAlpha = 0.28;
+      ctx.strokeStyle = fiber.c;
+      ctx.lineWidth = fiber.w * 0.85;
+      ctx.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const [x, y] = bez(fiber.p, i / 40);
+        if (i === 0) ctx.moveTo(x * w, y * h);
+        else ctx.lineTo(x * w, y * h);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      for (let n = 0; n < fiber.n; n++) {
+        const t = (now * fiber.s + n / fiber.n) % 1;
+        const tail = 0.2;
+        const segs = 20;
+        for (let i = 0; i < segs; i++) {
+          const t0 = t - tail * (1 - i / segs);
+          const t1 = t - tail * (1 - (i + 1) / segs);
+          if (t1 < 0) continue;
+          const a = bez(fiber.p, Math.max(0, t0));
+          const b = bez(fiber.p, Math.min(1, t1));
+          ctx.beginPath();
+          ctx.moveTo(a[0] * w, a[1] * h);
+          ctx.lineTo(b[0] * w, b[1] * h);
+          ctx.globalAlpha = 0.2 + 0.8 * (i / segs);
+          ctx.strokeStyle = fiber.c;
+          ctx.lineWidth = fiber.w * (0.45 + 0.7 * (i / segs));
+          ctx.stroke();
+        }
+        const head = bez(fiber.p, t);
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = "#fff6d0";
+        ctx.shadowColor = fiber.c;
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.arc(head[0] * w, head[1] * h, Math.max(1.6, fiber.w * 1.15), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+      ctx.restore();
+    }
+
+    function frame(ts) {
+      if (!state.t0) state.t0 = ts;
+      const now = (ts - state.t0) / 1000;
+      const { ctx, w, h } = state;
+      if (ctx && !document.hidden) {
+        ctx.clearRect(0, 0, w, h);
+        ctx.globalCompositeOperation = "lighter";
+        fibers.forEach((fiber) => drawFiber(fiber, now));
+        ctx.globalCompositeOperation = "source-over";
+      }
+      state.raf = window.requestAnimationFrame(frame);
+    }
+
+    fit();
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(fit).observe(host);
+    } else {
+      window.addEventListener("resize", fit);
+    }
+    state.raf = window.requestAnimationFrame(frame);
+  }
+
+  function paintAurora() {
+    if (!document.body.classList.contains("is-signin")) return;
+    document.querySelectorAll(".entry-aurora").forEach((el) => {
+      if (el.dataset.au === "1") return;
+      el.dataset.au = "1";
+      startAurora(el);
+    });
+  }
+
   function goApp(sess) {
     Session.set(sess);
     location.href = "/app";
@@ -168,6 +286,7 @@ const Entry = (() => {
 
   function boot() {
     bindChrome();
+    paintAurora();
     if (document.body.classList.contains("is-landing")) bindLanding();
     if (document.body.classList.contains("is-signin")) bindSignin();
   }

@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .books import lookup as book_lookup
 from .patterns import PATTERNS, suggest_pattern
 from .pricing import QuoteError, quote_price
 from .settings import (
@@ -271,6 +272,11 @@ def submit_request(request_id: str, *, role: str = "company") -> dict:
             raise MulkiyaError("only a draft can be submitted")
         if not row.get("letter_name"):
             raise MulkiyaError("upload the official letter first")
+        hit = book_lookup(row["plate"], int(row["category_id"]))
+        if hit["already_titled"]:
+            raise MulkiyaError(
+                "this plate is already in the ownership extract, so a new grant is not opened from here"
+            )
         q = _quote_for(row, cfg)
         if q.get("empty") or not q.get("price"):
             raise MulkiyaError("no sample sales in that window, so there is no price")

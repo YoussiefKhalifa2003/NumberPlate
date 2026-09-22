@@ -37,10 +37,17 @@ SALES = [
 
 @pytest.fixture
 def mkdir(tmp_path):
+    import pandas as pd
+
+    from src.mulkiya.books import reset_books, use_frames
+
     reset_dir(tmp_path)
     write_json("sample_sales.json", SALES)
     mk_settings.save_settings(mk_settings.default_settings())
+    empty = pd.DataFrame()
+    use_frames(empty, empty, empty)
     yield tmp_path
+    reset_books()
     reset_dir(None)
 
 
@@ -233,12 +240,12 @@ def test_entry_pages():
     assert home.status_code == 200
     assert b"land-hero" in home.content
     assert b"land-feats" in home.content
-    assert b"mesh-rosette" in home.content
+    assert b"entry-aurora" not in home.content
     assert b'data-mark="price"' in home.content
     signin = client.get("/signin")
     assert signin.status_code == 200
     assert b"in-uae" in signin.content
-    assert b"uae-flag" in signin.content
+    assert b"entry-aurora" in signin.content
     assert b'data-mark="company"' in signin.content
     desk = client.get("/app")
     assert desk.status_code == 200

@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Plate price</title>
+  <title>Plates</title>
+  <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app13" />
+  <link rel="stylesheet" href="/static/styles.css?v=app37" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -18,41 +19,81 @@
   </script>
 </head>
 <body>
-  <div class="sheet">
-    <nav class="tabs" role="tablist">
+  <div class="app-shell">
+    <aside class="app-side" id="app-side">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">P</span>
         <span class="brand-name" data-i18n="brand">Plates</span>
       </div>
-      <button class="tab is-on" data-tab="market" type="button">
-        <span class="tab-ico" data-mark="market"></span>
-        <span data-i18n="tab_market">Analysis</span>
-      </button>
-      <button class="tab" data-tab="book" type="button">
-        <span class="tab-ico" data-mark="sales"></span>
-        <span data-i18n="tab_sales">Past sales</span>
-      </button>
-      <button class="tab" data-tab="available" type="button">
-        <span class="tab-ico" data-mark="unsold"></span>
-        <span data-i18n="tab_unsold">Unsold</span>
-      </button>
-      <button class="tab" data-tab="compare" type="button">
-        <span class="tab-ico" data-mark="compare"></span>
-        <span data-i18n="tab_compare">Compare</span>
-      </button>
-      <button class="tab" data-tab="pattern" type="button">
-        <span class="tab-ico" data-mark="strategy"></span>
-        <span data-i18n="tab_strategy">Auction strategy</span>
-      </button>
-      <button class="tab" data-tab="value" type="button">
-        <span class="tab-ico" data-mark="estimate"></span>
-        <span data-i18n="tab_estimate">Estimate</span>
-      </button>
-      <button class="tab" data-tab="own" type="button">
-        <span class="tab-ico" data-mark="own"></span>
-        <span data-i18n="tab_own">Ownership</span>
-      </button>
-      <div class="chrome-end">
+      <nav class="app-nav" role="tablist">
+        <div class="nav-group is-open" id="nav-dash">
+          <button class="nav-parent" type="button" id="dash-toggle" aria-expanded="true" aria-controls="dash-sub">
+            <span class="tab-ico" data-mark="market"></span>
+            <span data-i18n="nav_dashboard">Dashboard</span>
+            <svg class="nav-caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5L6 8l3-3.5"/></svg>
+          </button>
+          <div class="nav-sub" id="dash-sub">
+            <button class="tab tab-child is-on" data-tab="market" type="button">
+              <span data-i18n="tab_market">Analysis</span>
+            </button>
+            <button class="tab tab-child" data-tab="books" type="button">
+              <span data-i18n="tab_books">Ownership books</span>
+              <span class="tab-new" data-i18n="nav_new">New</span>
+            </button>
+          </div>
+        </div>
+        <button class="tab" data-tab="book" type="button">
+          <span class="tab-ico" data-mark="sales"></span>
+          <span data-i18n="tab_sales">Past sales</span>
+        </button>
+        <button class="tab" data-tab="available" type="button">
+          <span class="tab-ico" data-mark="unsold"></span>
+          <span data-i18n="tab_unsold">Unsold</span>
+        </button>
+        <button class="tab" data-tab="compare" type="button">
+          <span class="tab-ico" data-mark="compare"></span>
+          <span data-i18n="tab_compare">Compare</span>
+        </button>
+        <button class="tab" data-tab="pattern" type="button">
+          <span class="tab-ico" data-mark="strategy"></span>
+          <span data-i18n="tab_strategy">Auction strategy</span>
+        </button>
+        <button class="tab" data-tab="value" type="button">
+          <span class="tab-ico" data-mark="estimate"></span>
+          <span data-i18n="tab_estimate">Estimate</span>
+        </button>
+        <button class="tab" data-tab="own" type="button">
+          <span class="tab-ico" data-mark="own"></span>
+          <span data-i18n="tab_own">Ownership</span>
+          <span class="tab-new" data-i18n="nav_new">New</span>
+        </button>
+      </nav>
+      <div class="app-side-foot">
+        <div class="user-menu" id="user-menu">
+          <button type="button" class="user-btn" id="user-btn" aria-haspopup="menu" aria-expanded="false">
+            <span class="user-av" id="user-av">P</span>
+            <span class="user-copy">
+              <strong id="user-name">—</strong>
+              <em id="user-role">—</em>
+            </span>
+          </button>
+          <div class="user-pop" id="user-pop" hidden role="menu">
+            <p class="user-method" id="user-method"></p>
+            <p class="user-switch-lab" data-i18n="user_switch">Switch role</p>
+            <div id="user-roles" class="user-roles"></div>
+            <button type="button" class="user-out" data-signout data-i18n="user_signout">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="side-scrim" id="side-scrim" hidden></div>
+    <div class="app-main">
+      <header class="app-top">
+        <button type="button" class="side-toggle" id="side-toggle" aria-expanded="false" data-i18n-aria="menu_open" aria-label="Menu">
+          <span></span><span></span><span></span>
+        </button>
+        <h1 class="app-title" id="app-title" data-i18n="tab_market">Analysis</h1>
+        <div class="chrome-end">
         <div class="prefs-wrap">
           <button type="button" class="prefs-btn" id="prefs-btn" aria-haspopup="dialog" aria-expanded="false" data-i18n="prefs_btn">My preferences</button>
           <div id="prefs-panel" class="prefs-panel" role="dialog" aria-labelledby="prefs-title" hidden>
@@ -111,21 +152,6 @@
             </div>
           </div>
         </div>
-        <div class="user-menu" id="user-menu">
-          <button type="button" class="user-btn" id="user-btn" aria-haspopup="menu" aria-expanded="false">
-            <span class="user-av" id="user-av">P</span>
-            <span class="user-copy">
-              <strong id="user-name">—</strong>
-              <em id="user-role">—</em>
-            </span>
-          </button>
-          <div class="user-pop" id="user-pop" hidden role="menu">
-            <p class="user-method" id="user-method"></p>
-            <p class="user-switch-lab" data-i18n="user_switch">Switch role</p>
-            <div id="user-roles" class="user-roles"></div>
-            <button type="button" class="user-out" data-signout data-i18n="user_signout">Sign out</button>
-          </div>
-        </div>
         <div class="theme-switch" role="group" data-i18n-aria="theme">
           <button type="button" class="theme-seg is-on" data-theme="paper" data-i18n="theme_light">Light</button>
           <button type="button" class="theme-seg" data-theme="night" data-i18n="theme_dark">Dark</button>
@@ -134,17 +160,14 @@
           <button type="button" class="lang-btn is-on" data-set-lang="en" lang="en">EN</button>
           <button type="button" class="lang-btn" data-set-lang="ar" lang="ar">عربي</button>
         </div>
-      </div>
-    </nav>
+        </div>
+      </header>
 
     <section id="panel-market" class="panel is-on">
       <div class="market-head">
         <div>
           <h1 class="page-title" data-i18n="market_title">Analysis</h1>
-          <p class="lede" data-i18n="lede_market">
-            Premium auction sales only. Ordinary general-lot prices are not in these charts.
-          </p>
-          <p class="file-cite" data-i18n="file_cite">Premium auction sales file</p>
+          <p class="lede" data-i18n="lede_market">Premium auction sales only. Typical means the median, the middle sale.</p>
         </div>
       </div>
 
@@ -174,29 +197,6 @@
 
       <div class="kpi-strip" id="market-kpis"></div>
       <p class="honest" id="market-holdout"></p>
-
-      <div class="chart-grid">
-        <div class="chart-block" id="block-kinds">
-          <h2 data-i18n="by_kind">By kind</h2>
-          <p class="chart-lead" data-i18n="kinds_lead">Share of money. The number in the middle is total AED. Click a slice to filter that kind.</p>
-          <div id="chart-kinds" class="chart-mount"></div>
-        </div>
-        <div class="chart-block" id="block-channel">
-          <h2 data-i18n="live_vs_elec">Live vs electronic</h2>
-          <p class="chart-lead" id="channel-lead" data-i18n="channel_lead">Typical sale in the room versus online. Click a row to filter.</p>
-          <div id="chart-channel" class="chart-mount"></div>
-        </div>
-        <div class="chart-block" id="block-digits">
-          <h2 data-i18n="digit_length">Digit length</h2>
-          <p class="chart-lead" data-i18n="digits_lead">Typical sale by length. Click a row to filter.</p>
-          <div id="chart-digits" class="chart-mount"></div>
-        </div>
-        <div class="chart-block" id="block-patterns">
-          <h2 data-i18n="patterns_add">What patterns add</h2>
-          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">Extra paid over plates of the same length without the pattern. Click a row to filter.</p>
-          <div id="chart-patterns" class="chart-mount"></div>
-        </div>
-      </div>
 
       <div class="usage-card" id="usage-card">
         <div class="usage-head">
@@ -239,10 +239,39 @@
         <div id="usage-legend" class="usage-legend"></div>
       </div>
 
-      <div id="auction-nights" hidden>
-        <h2 class="timeline-title" data-i18n="auctions_month">Auctions this month</h2>
-        <p class="chart-lead" id="timeline-lead"></p>
-        <div id="timeline"></div>
+      <div class="chart-grid dash-four">
+        <div class="chart-block" id="block-kinds">
+          <h2 data-i18n="by_kind">By kind</h2>
+          <p class="chart-lead" data-i18n="kinds_lead">Share of money. The number in the middle is total AED. Click a slice to filter that kind.</p>
+          <div id="chart-kinds" class="chart-mount"></div>
+        </div>
+        <div class="chart-block" id="block-channel">
+          <h2 data-i18n="live_vs_elec">Live vs electronic</h2>
+          <p class="chart-lead" id="channel-lead" data-i18n="channel_lead">Typical sale in the room versus online. Click a row to filter.</p>
+          <div id="chart-channel" class="chart-mount"></div>
+        </div>
+        <div class="chart-block" id="block-digits">
+          <h2 data-i18n="digit_length">Digit length</h2>
+          <p class="chart-lead" data-i18n="digits_lead">Typical sale by length. Click a row to filter.</p>
+          <div id="chart-digits" class="chart-mount"></div>
+        </div>
+        <div class="chart-block" id="block-patterns">
+          <h2 data-i18n="patterns_add">What patterns add</h2>
+          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">Extra paid over plates of the same length without the pattern. Click a row to filter.</p>
+          <div id="chart-patterns" class="chart-mount"></div>
+        </div>
+      </div>
+
+      <div class="dash-bottom">
+        <div class="chart-block" id="top-sales">
+          <h2 data-i18n="top_sales">Highest sales</h2>
+          <div id="top-sales-list"></div>
+        </div>
+        <div id="auction-nights" hidden>
+          <h2 class="timeline-title" data-i18n="auctions_month">Auctions this month</h2>
+          <p class="chart-lead" id="timeline-lead"></p>
+          <div id="timeline"></div>
+        </div>
       </div>
     </section>
 
@@ -257,6 +286,7 @@
         <label>
           <span data-i18n="kind">Kind</span>
           <select id="book-type">
+            <option value="all" selected data-i18n="kind_all">All kinds</option>
             <option value="private" data-i18n="kind_private">Private</option>
             <option value="classic" data-i18n="kind_classic">Classic</option>
             <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
@@ -319,6 +349,7 @@
           <thead>
             <tr>
               <th data-i18n="col_plate">Plate</th>
+              <th class="col-kind" data-i18n="col_kind">Kind</th>
               <th data-i18n="col_category">Category</th>
               <th data-i18n="col_price">Price paid</th>
               <th data-i18n="col_date">Date sold</th>
@@ -354,6 +385,7 @@
           <label>
             <span data-i18n="kind">Kind</span>
             <select id="av-type">
+              <option value="all" selected data-i18n="kind_all">All kinds</option>
               <option value="private" data-i18n="kind_private">Private</option>
               <option value="classic" data-i18n="kind_classic">Classic</option>
               <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
@@ -381,6 +413,7 @@
         <table class="ledger" id="available-table">
           <colgroup>
             <col class="av-c-plate" />
+            <col class="av-c-kind" />
             <col class="av-c-cat" />
             <col class="av-c-digits" />
             <col class="av-c-pattern" />
@@ -389,10 +422,17 @@
           <thead>
             <tr>
               <th data-i18n="col_plate">Plate</th>
-              <th id="av-cat-h" data-i18n="col_category">Category</th>
+              <th class="col-kind" data-i18n="col_kind">Kind</th>
+              <th id="av-cat-h" class="col-cat" data-i18n="col_category">Category</th>
               <th data-i18n="col_digits">Digits</th>
               <th data-i18n="col_pattern">Pattern</th>
-              <th data-i18n="col_typical">Typical sold</th>
+              <th class="th-tip">
+                <span data-i18n="col_typical">Typical sold</span>
+                <button type="button" class="qmark" data-i18n-aria="typical_tip">
+                  <span aria-hidden="true">?</span>
+                  <span class="qmark-pop" role="tooltip" data-i18n="typical_tip">The middle auction price for the same kind, number of digits, and category. Half of those sales were higher and half were lower.</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -872,6 +912,7 @@
       <div class="kpi-strip delta-strip" id="compare-deltas"></div>
 
       <div class="chart-grid compare-charts" id="compare-charts" hidden>
+        <div class="compare-legend" id="compare-legend"></div>
         <div class="chart-block">
           <h2 data-i18n="digit_length">Digit length</h2>
           <p class="chart-lead" data-i18n="compare_digits_lead">Typical sale by length, side A against side B.</p>
@@ -895,17 +936,130 @@
       </div>
     </section>
 
+    <section id="panel-books" class="panel">
+      <div class="market-head">
+        <div>
+          <h1 class="page-title" data-i18n="books_title">Ownership books</h1>
+          <p class="lede" data-i18n="books_lede">
+            The three ADTR extracts, read only. They carry no amounts, so nothing on this page is a price.
+          </p>
+        </div>
+      </div>
+
+      <div class="kpi-strip" id="books-kpis"></div>
+
+      <div class="dash-bottom books-insight">
+        <div class="chart-block" id="books-overlap">
+          <h2 data-i18n="books_overlap">Where the same plate shows up</h2>
+          <p class="chart-lead" data-i18n="books_overlap_lead">
+            Out of the plate and category pairs in the transfers file. These are separate facts about one plate, not a total.
+          </p>
+          <div id="books-overlap-list" class="chart-mount"></div>
+          <p class="file-cite" id="books-cite"></p>
+        </div>
+        <div class="chart-block" id="books-moves">
+          <h2 data-i18n="books_moves">How many times they moved</h2>
+          <p class="chart-lead" data-i18n="books_moves_lead">
+            Plates counted once per category. Click a bar to load that group below.
+          </p>
+          <div id="books-moves-list" class="chart-mount"></div>
+        </div>
+      </div>
+
+      <div class="books-table-card">
+        <div class="books-head">
+          <div>
+            <h2 data-i18n="books_movers">Plates that moved more than once</h2>
+            <p class="chart-lead" id="books-count"></p>
+          </div>
+          <button type="button" class="open-book" id="books-clear" hidden data-i18n="clear_filters">Clear filters</button>
+        </div>
+
+        <form id="books-filters" class="sales-filters">
+          <label>
+            <span data-i18n="kind">Kind</span>
+            <select id="books-kind">
+              <option value="all" selected data-i18n="kind_all">All kinds</option>
+              <option value="private" data-i18n="kind_private">Private</option>
+              <option value="classic" data-i18n="kind_classic">Classic</option>
+              <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="digits">Digits</span>
+            <select id="books-digits">
+              <option value="" data-i18n="any">Any</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="category">Category</span>
+            <select id="books-category">
+              <option value="" data-i18n="any">Any</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="books_min_moves">Moves at least</span>
+            <select id="books-min">
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="plate">Plate</span>
+            <input id="books-q" type="search" placeholder="12345" maxlength="6" inputmode="numeric" />
+          </label>
+          <label>
+            <span data-i18n="sort">Sort</span>
+            <select id="books-sort">
+              <option value="moves" selected data-i18n="books_sort_moves">Most moves</option>
+              <option value="recent" data-i18n="books_sort_recent">Latest move</option>
+              <option value="plate" data-i18n="books_sort_plate">Plate number</option>
+            </select>
+          </label>
+        </form>
+
+        <div class="books-scroll">
+          <table class="plain books-table" id="books-table">
+            <thead>
+              <tr>
+                <th data-i18n="plate">Plate</th>
+                <th data-i18n="category">Category</th>
+                <th data-i18n="kind">Kind</th>
+                <th data-i18n="books_moves_col">Moves</th>
+                <th data-i18n="books_first">First move</th>
+                <th data-i18n="books_last">Latest move</th>
+                <th data-i18n="books_also">Also in</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="books-foot">
+          <p class="table-hint" data-i18n="books_hint">Click a row to see every move date for that plate.</p>
+          <div class="pager">
+            <button type="button" class="paper-btn" id="books-prev" data-i18n="prev">Previous</button>
+            <span id="books-page"></span>
+            <button type="button" class="paper-btn" id="books-next" data-i18n="next">Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="panel-own" class="panel">
       <div class="own-head">
         <div>
           <h1 class="page-title" data-i18n="own_title">Ownership</h1>
           <p class="lede" data-i18n="own_lede">
-            Mulkiya only. Not the auction estimate. Sample history until the client file arrives.
+            Counts below are from the three ADTR extracts. The 25% price is still the sample file, because those extracts have no amounts.
           </p>
-          <p class="file-cite" data-i18n="own_cite">Sample ownership sales until the client file arrives.</p>
+          <p class="file-cite" data-i18n="own_cite">ADTR extracts: titled stock, grants, and transfers. No prices in those files.</p>
         </div>
       </div>
-      <p class="own-banner" data-i18n="own_banner">Price is the average of matching sample sales for the same category and pattern, times 25%. Committee first, then the Director General. Payment is out of this POC.</p>
+      <p class="own-banner" data-i18n="own_banner">The 25% figure is the sample average times 25%. The ADTR files do not contain amounts. Committee first, then the Director General. Payment is out of this POC.</p>
       <div id="own-desk" class="own-desk"></div>
     </section>
 
@@ -914,6 +1068,7 @@
       ·
       <span id="meta-count"></span>
     </footer>
+    </div>
   </div>
 
   <button type="button" class="ai-launch" id="ai-launch" aria-expanded="false" data-i18n-aria="ai_open">
@@ -995,13 +1150,13 @@
   </div>
   <script src="/static/session.js?v=app9"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai80"></script>
+  <script src="/static/i18n.js?v=ai95"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/charts.js?v=ai76"></script>
+  <script src="/static/charts.js?v=ai91"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai78"></script>
+  <script src="/static/app.js?v=ai99"></script>
   <script src="/static/strategy.js?v=ai70"></script>
-  <script src="/static/mulkiya.js?v=ai81"></script>
+  <script src="/static/mulkiya.js?v=ai89"></script>
   <script src="/static/assistant.js?v=ai75"></script>
 </body>
 </html>

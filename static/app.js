@@ -295,15 +295,55 @@ function syncFit(tab) {
   document.body.classList.toggle("fit", FIT_TABS.includes(name));
 }
 
+function setAppTitle(btn) {
+  const title = $("app-title");
+  const key = btn && btn.querySelector("[data-i18n]") && btn.querySelector("[data-i18n]").getAttribute("data-i18n");
+  if (!title || !key) return;
+  title.setAttribute("data-i18n", key);
+  title.textContent = t(key);
+}
+
+function setSideOpen(open) {
+  const side = $("app-side");
+  const scrim = $("side-scrim");
+  const toggle = $("side-toggle");
+  if (side) side.classList.toggle("is-open", open);
+  if (scrim) scrim.hidden = !open;
+  if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+// The Dashboard group stays lit while either of its pages is open.
+function syncNavGroups(btn) {
+  document.querySelectorAll(".nav-group").forEach((group) => {
+    group.classList.toggle("is-live", group.contains(btn));
+  });
+}
+
+function bindNavGroups() {
+  document.querySelectorAll(".nav-group .nav-parent").forEach((parent) => {
+    parent.addEventListener("click", () => {
+      const group = parent.closest(".nav-group");
+      const open = !group.classList.contains("is-open");
+      group.classList.toggle("is-open", open);
+      parent.setAttribute("aria-expanded", open ? "true" : "false");
+      // Opening the group with nothing of its own selected lands on its first page.
+      if (open && !group.querySelector(".tab.is-on")) group.querySelector(".tab").click();
+    });
+  });
+}
+
 function bindTabs() {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       const name = btn.dataset.tab;
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("is-on", b === btn));
+      syncNavGroups(btn);
       document.querySelectorAll(".panel").forEach((p) => {
         p.classList.toggle("is-on", p.id === "panel-" + name);
       });
       APP_TABS.forEach((t) => document.body.classList.toggle("tab-" + t, t === name));
+      setAppTitle(btn);
+      setSideOpen(false);
       syncFit(name);
       applyTheme();
       const prefilled = autoApplyPrefs(name);
@@ -312,6 +352,7 @@ function bindTabs() {
       if (name === "market" && !prefilled) loadMarket();
       if (name === "compare") seedCompare();
       if (name === "pattern" && typeof PatternPlan !== "undefined") PatternPlan.load();
+      if (name === "books") loadBooks();
       if (name === "own" && typeof Mulkiya !== "undefined") Mulkiya.load();
       if (typeof Assistant !== "undefined" && Assistant.onTab) Assistant.onTab(name);
     });
@@ -703,20 +744,25 @@ async function loadLedger() {
   state.total = data.total;
   const tb = document.querySelector("#ledger tbody");
   if (!data.rows.length) {
-    tb.innerHTML = `<tr class="empty"><td colspan="7">${t("empty_sales")}</td></tr>`;
+    tb.innerHTML = `<tr class="empty"><td colspan="8">${t("empty_sales")}</td></tr>`;
   } else {
+    // Bar under each price: how that sale compares with the dearest one on this page.
+    const pageMax = Math.max(1, ...data.rows.map((r) => Number(r.sale_value) || 0));
     tb.innerHTML = data.rows
-      .map(
-        (r) => `<tr data-n="${r.plate_number}" data-t="${$("book-type").value}" data-c="${r.category_id}">
-        <td>${plateFace({ ...r, plate_type: $("book-type").value })}</td>
+      .map((r) => {
+        const kind = r.plate_type || $("book-type").value;
+        const pct = Math.max(6, Math.round(((Number(r.sale_value) || 0) / pageMax) * 100));
+        return `<tr data-n="${r.plate_number}" data-t="${kind}" data-c="${r.category_id}">
+        <td>${plateFace({ ...r, plate_type: kind })}</td>
+        <td class="col-kind">${I18n.kind(kind)}</td>
         <td>${catCell(r)}</td>
-        <td class="paid">${aed(r.sale_value)}</td>
+        <td class="paid">${aed(r.sale_value)}<i class="cell-meter" aria-hidden="true"><b style="width:${pct}%"></b></i></td>
         <td>${r.sale_date}</td>
         <td>${r.auction_number ? "#" + r.auction_number : ""}</td>
         <td>${I18n.locLabel(r.auction_type || "")}</td>
         <td>${I18n.locLabel(r.plate_source || t("abu_dhabi"))}</td>
-      </tr>`
-      )
+      </tr>`;
+      })
       .join("");
     tb.querySelectorAll("tr").forEach((tr) => {
       tr.addEventListener("click", () => {
@@ -749,6 +795,7 @@ async function loadLedger() {
     : t("sales_none", { kind });
   $("prev-page").disabled = state.offset === 0;
   $("next-page").disabled = state.offset + state.limit >= state.total;
+  $("ledger").classList.toggle("hide-kind", $("book-type").value !== "all");
   if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
 }
 
@@ -773,22 +820,25 @@ async function loadAvailable() {
   if (seq !== avState.seq) return;
   avState.total = data.total;
   const kind = $("av-type").value;
-  const showCat = kind === "private";
+  const showCat = kind === "private" || kind === "all";
   $("available-table").classList.toggle("hide-cat", !showCat);
+  $("available-table").classList.toggle("hide-kind", kind !== "all");
   const tb = document.querySelector("#available-table tbody");
   if (!data.rows.length) {
-    tb.innerHTML = `<tr class="empty"><td colspan="5">${t("empty_unsold")}</td></tr>`;
+    tb.innerHTML = `<tr class="empty"><td colspan="6">${t("empty_unsold")}</td></tr>`;
   } else {
     tb.innerHTML = data.rows
-      .map(
-        (r) => `<tr data-n="${r.plate_number}" data-t="${kind}" data-c="${r.category_id}">
-        <td>${plateFace({ ...r, plate_type: kind })}</td>
-        <td>${I18n.categoryTitle(r.category_id, r.category_title)}</td>
+      .map((r) => {
+        const rowKind = r.plate_type || kind;
+        return `<tr data-n="${r.plate_number}" data-t="${rowKind}" data-c="${r.category_id}">
+        <td>${plateFace({ ...r, plate_type: rowKind })}</td>
+        <td class="col-kind">${I18n.kind(rowKind)}</td>
+        <td class="col-cat">${I18n.categoryTitle(r.category_id, r.category_title)}</td>
         <td>${r.n_digits}</td>
         <td>${r.distinction_grade || ""}</td>
         <td class="paid">${r.typical_sold ? aed(r.typical_sold) : t("dash")}</td>
-      </tr>`
-      )
+      </tr>`;
+      })
       .join("");
     tb.querySelectorAll("tr").forEach((tr) => {
       tr.addEventListener("click", () => {
@@ -878,7 +928,8 @@ function applyMarketSlice() {
 }
 
 function openBook(opts) {
-  const kind = opts.plate_type === "all" ? "private" : opts.plate_type || "private";
+  const kinds = ["all", "private", "classic", "motorcycle"];
+  const kind = kinds.includes(opts.plate_type) ? opts.plate_type : "all";
   $("book-type").value = kind;
   $("book-digits").value = opts.digits != null && opts.digits !== "" ? String(opts.digits) : "";
   $("book-q").value = "";
@@ -892,16 +943,52 @@ function openBook(opts) {
   document.querySelector('[data-tab="book"]').click();
 }
 
-function kpiCell(label, value, sub, mark) {
+function kpiCell(label, value, sub, mark, attrs, opt) {
   const ico =
     mark && typeof Marks !== "undefined"
       ? `<span class="mark mark-sm mark-${mark}" aria-hidden="true">${Marks.svg(mark)}</span>`
       : "";
-  return `<div class="kpi">
-    <div class="kpi-head">${ico}<p class="kpi-label">${label}</p></div>
+  if (!opt || !opt.tone) {
+    return `<div class="kpi${attrs ? " is-click" : ""}" ${attrs || ""}>
+      <div class="kpi-head">${ico}<p class="kpi-label">${label}</p></div>
+      <p class="kpi-value">${value}</p>
+      ${sub ? `<p class="kpi-sub">${sub}</p>` : ""}
+    </div>`;
+  }
+  const title = opt.title ? ` title="${String(opt.title).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"` : "";
+  const glyph = mark && typeof Marks !== "undefined" ? Marks.svg(mark, "kpi-ico") : "";
+  const foot = opt.foot
+    ? `<p class="kpi-foot"><span>${opt.foot}</span>${trendGlyph(opt.dir)}</p>`
+    : "";
+  return `<div class="kpi has-tone${attrs ? " is-click" : ""}" data-tone="${opt.tone}"${title} ${attrs || ""}>
+    ${glyph}
     <p class="kpi-value">${value}</p>
+    <p class="kpi-label">${label}</p>
     ${sub ? `<p class="kpi-sub">${sub}</p>` : ""}
+    ${foot}
   </div>`;
+}
+
+// Matches the footer band: rising, falling, or a flat rule when there is no change to show.
+function trendGlyph(dir) {
+  const d = dir === "up" ? "M1 12L7 5l4 4 7-8" : dir === "down" ? "M1 1l6 7 4-4 7 8" : "M1 7h17";
+  const tip = dir === "up" ? '<path d="M18 1h-5M18 1v5"/>' : dir === "down" ? '<path d="M18 12h-5M18 12V7"/>' : "";
+  return `<svg class="kpi-trend" viewBox="0 0 19 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/>${tip}</svg>`;
+}
+
+function yoyBits(ov, key) {
+  const y = ov && ov.yoy;
+  const pct = y && y[key];
+  if (pct == null || !Number.isFinite(Number(pct))) return null;
+  const n = Math.round(Number(pct));
+  const sign = n > 0 ? "+" : "";
+  const month = I18n.monthName(y.through_month);
+  return {
+    foot: `<bdi>${sign}${n}%</bdi>`,
+    dir: n > 0 ? "up" : n < 0 ? "down" : "flat",
+    note: t("yoy_vs", { vs: y.vs_year, month }),
+    title: t("dash_yoy", { year: y.year, vs: y.vs_year, month }),
+  };
 }
 
 function marketSliceLabel() {
@@ -933,12 +1020,71 @@ function clearMarketSlice() {
 function renderKpis(ov) {
   const clearBtn = $("market-clear");
   if (clearBtn) clearBtn.hidden = !marketSliced();
+  const rec = ov.record;
+  const salesY = yoyBits(ov, "n_pct");
+  const totalY = yoyBits(ov, "total_pct");
+  const medY = yoyBits(ov, "median_pct");
+  const slice = marketSliceLabel();
+  const range = ov.p10 && ov.p90 ? t("range_to", { low: aed(ov.p10), high: aed(ov.p90) }) : "";
   $("market-kpis").innerHTML = [
-    kpiCell(t("kpi_sales"), (ov.n_sales || 0).toLocaleString("en-AE"), marketSliceLabel(), "sales"),
-    kpiCell(t("kpi_typical"), aed(ov.median), t("kpi_typical_sub"), "price"),
-    kpiCell(t("kpi_last"), prettyDate(ov.last_sale) || t("none"), ov.p10 && ov.p90 ? t("range_to", { low: aed(ov.p10), high: aed(ov.p90) }) : "", "last"),
-    kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub"), "unsold"),
+    kpiCell(
+      t("kpi_sales"),
+      (ov.n_sales || 0).toLocaleString("en-AE"),
+      salesY ? (marketSliced() ? slice : salesY.note) : slice,
+      "sales",
+      "",
+      { tone: "sales", foot: salesY ? salesY.foot : slice, dir: salesY && salesY.dir, title: salesY ? salesY.title : "" }
+    ),
+    kpiCell(
+      t("kpi_total"),
+      aed(ov.total),
+      totalY ? totalY.note : "",
+      "money",
+      "",
+      { tone: "money", foot: totalY ? totalY.foot : t("kpi_in_view"), dir: totalY && totalY.dir, title: totalY ? totalY.title : "" }
+    ),
+    kpiCell(
+      t("kpi_typical"),
+      aed(ov.median),
+      range || t("kpi_typical_sub"),
+      "price",
+      "",
+      { tone: "typical", foot: medY ? medY.foot : t("kpi_typical_sub"), dir: medY && medY.dir, title: medY ? medY.title : "" }
+    ),
+    kpiCell(
+      t("kpi_record"),
+      rec ? aed(rec.sale_value) : t("dash"),
+      rec ? `${t("plate")} ${rec.plate_number}` : "",
+      "estimate",
+      rec ? `data-kpi="record" data-n="${rec.plate_number}" data-t="${rec.plate_type}" data-c="${rec.category_id}"` : "",
+      { tone: "record", foot: rec ? prettyDate(rec.sale_date) : t("dash") }
+    ),
+    kpiCell(t("kpi_nights"), (ov.n_auctions || 0).toLocaleString("en-AE"), "", "market", "", { tone: "nights", foot: t("kpi_in_view") }),
+    kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub"), "unsold", 'data-kpi="unsold"', { tone: "unsold", foot: t("kpi_unsold_foot") }),
   ].join("");
+  renderTopSales(ov);
+}
+
+function renderTopSales(ov) {
+  const box = $("top-sales-list");
+  if (!box) return;
+  const rows = ov.top || [];
+  if (!rows.length) {
+    box.innerHTML = `<p class="table-hint">${t("empty_sales")}</p>`;
+    return;
+  }
+  const max = Math.max(1, ...rows.map((r) => Number(r.sale_value) || 0));
+  box.innerHTML = rows
+    .map((r, i) => {
+      const pct = Math.max(8, Math.round(((Number(r.sale_value) || 0) / max) * 100));
+      const color = Charts.PALETTE[i % Charts.PALETTE.length];
+      return `<button type="button" class="top-row" data-n="${r.plate_number}" data-t="${r.plate_type}" data-c="${r.category_id}">
+        <span>${plateFace(r, "nano")}</span>
+        <span>${prettyDate(r.sale_date)}</span>
+        <strong>${aed(r.sale_value)}<i class="top-meter" aria-hidden="true"><b style="width:${pct}%;background:${color}"></b></i></strong>
+      </button>`;
+    })
+    .join("");
 }
 
 function renderHoldout(ov) {
@@ -953,7 +1099,7 @@ function renderHoldout(ov) {
 
 function renderDigitCliff(ov) {
   const picked = marketDigits();
-  const rows = (ov.by_digits || []).map((d) => {
+  const rows = (ov.by_digits || []).map((d, i) => {
     const id = String(d.n_digits);
     return {
       label: I18n.digitsLabel(d.n_digits),
@@ -961,6 +1107,7 @@ function renderDigitCliff(ov) {
       n: d.n,
       digits: d.n_digits,
       weak: d.n < 25,
+      color: Charts.PALETTE[i % Charts.PALETTE.length],
       on: picked === id,
       off: Boolean(picked) && picked !== id,
     };
@@ -994,8 +1141,8 @@ function renderChannel(ov) {
   Charts.barList(
     $("chart-channel"),
     [
-      { label: t("channel_live"), value: live.median, n: live.n, id: "live", on: picked === "live", off: Boolean(picked) && picked !== "live" },
-      { label: t("channel_electronic"), value: elec.median, n: elec.n, id: "electronic", on: picked === "electronic", off: Boolean(picked) && picked !== "electronic" },
+      { label: t("channel_live"), value: live.median, n: live.n, id: "live", color: Charts.PALETTE[0], on: picked === "live", off: Boolean(picked) && picked !== "live" },
+      { label: t("channel_electronic"), value: elec.median, n: elec.n, id: "electronic", color: Charts.PALETTE[1], on: picked === "electronic", off: Boolean(picked) && picked !== "electronic" },
     ],
     {
       log: true,
@@ -1012,12 +1159,13 @@ function onChannelClick(id) {
 
 function renderPatterns(ov) {
   const picked = marketUi.patternPick || "";
-  const rows = (ov.patterns || []).map((p) => ({
+  const rows = (ov.patterns || []).map((p, i) => ({
     id: p.id,
     label: I18n.pattern(p.id) || I18n.locLabel(p.label),
     sub: (p.examples || []).length ? t("eg", { list: p.examples.join(", ") }) : "",
     value: p.lift,
     n: p.n,
+    color: Charts.PALETTE[(i + 2) % Charts.PALETTE.length],
     on: picked === p.id,
     off: Boolean(picked) && picked !== p.id,
   }));
@@ -1323,7 +1471,7 @@ async function fillEventDrawer(year, auction) {
       <div class="sale-grid">${cards}</div>`;
     bindSaleCards(drawer);
     drawer.querySelector(".open-book").addEventListener("click", () => {
-      const kind = marketKind() === "all" ? "private" : marketKind();
+      const kind = marketKind();
       openBook({
         plate_type: kind,
         year,
@@ -1490,6 +1638,7 @@ function bindTheme() {
 }
 
 function refreshLang() {
+  setAppTitle(document.querySelector(".tab.is-on"));
   if (lastMeta) {
     fillCategories(lastMeta.categories);
     renderBookHeader(lastMeta);
@@ -1517,10 +1666,299 @@ function refreshLang() {
   }
   if (prefsPanelOpen()) fillPrefsPanel();
   else renderPrefsSaved();
+  refreshBooksLang();
   applyTheme();
 }
 
-const APP_TABS = ["market", "book", "available", "pattern", "value", "compare", "own"];
+/* Ownership books: the three ADTR extracts, read only. No amounts in those files. */
+const booksUi = { seeded: false, offset: 0, limit: 25, total: 0, open: null, activity: null, facets: null, rows: null, seq: 0 };
+
+function booksRole() {
+  try {
+    return localStorage.getItem("plate-own-role") || "company";
+  } catch (e) {
+    return "company";
+  }
+}
+
+async function booksGet(path) {
+  const r = await fetch(path, { headers: { "x-mulkiya-role": booksRole() } });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function loadBooks() {
+  if (booksUi.seeded) return;
+  booksUi.seeded = true;
+  try {
+    const [activity, facets] = await Promise.all([
+      booksGet("/api/mulkiya/activity"),
+      booksGet("/api/mulkiya/movers/facets"),
+    ]);
+    booksUi.activity = activity;
+    booksUi.facets = facets;
+    renderBooksHead(activity, facets);
+    fillBooksFilters(facets);
+    loadMovers();
+  } catch (e) {
+    booksUi.seeded = false;
+    const box = $("books-kpis");
+    if (box) box.innerHTML = `<p class="table-hint">${t("books_off")}</p>`;
+  }
+}
+
+function booksSpan(from, to) {
+  if (!from || !to) return "";
+  const a = prettyDate(from);
+  const b = prettyDate(to);
+  // Isolate each date so Arabic keeps day, month, year in that order, start then end.
+  if (I18n.isAr()) return `<span class="book-when" dir="ltr">${a} إلى ${b}</span>`;
+  return `${a} – ${b}`;
+}
+
+function renderBooksHead(a, facets) {
+  const num = (n) => Number(n || 0).toLocaleString("en-AE");
+  $("books-kpis").innerHTML = [
+    kpiCell(t("books_stock"), num(a.stock_n), t("books_stock_sub"), "own", "", { tone: "unsold", foot: t("books_no_dates") }),
+    kpiCell(t("books_grants"), num(a.grant_n), booksSpan(a.grant_min, a.grant_max), "approved", "", { tone: "typical", foot: t("books_no_price") }),
+    kpiCell(t("books_transfers"), num(a.transfer_n), booksSpan(a.transfer_min, a.transfer_max), "compare", "", { tone: "sales", foot: t("books_no_price") }),
+    kpiCell(t("books_repeat"), num(a.repeat_keys), t("books_repeat_sub"), "market", "", { tone: "money", foot: t("books_listed") }),
+  ].join("");
+
+  const ov = a.overlap || {};
+  const keys = Number(ov.transfer_keys || 0);
+  const pct = (n) => (keys ? Math.round((Number(n || 0) / keys) * 100) : 0);
+  Charts.barList(
+    $("books-overlap-list"),
+    [
+      { label: t("books_in_stock"), value: ov.on_stock, note: `${pct(ov.on_stock)}%`, color: Charts.PALETTE[0] },
+      { label: t("books_in_grants"), value: ov.granted, note: `${pct(ov.granted)}%`, color: Charts.PALETTE[1] },
+      { label: t("books_in_auction"), value: ov.auction, note: `${pct(ov.auction)}%`, color: Charts.PALETTE[2] },
+    ],
+    { format: "count", labelWidth: "150px" }
+  );
+  $("books-cite").textContent = t("books_cite", {
+    keys: keys.toLocaleString("en-AE"),
+    plates: Number(ov.transfer_plates || 0).toLocaleString("en-AE"),
+  });
+  renderMoveSpread(facets);
+}
+
+function renderMoveSpread(facets) {
+  const rows = (facets.by_moves || []).map((r, i) => ({
+    label: t("books_n_moves", { n: r.moves }),
+    value: r.n,
+    moves: r.moves,
+    color: Charts.PALETTE[i % Charts.PALETTE.length],
+    on: Number($("books-min").value) === r.moves,
+  }));
+  Charts.barList($("books-moves-list"), rows, {
+    format: "count",
+    labelWidth: "110px",
+    onClick: (row) => {
+      $("books-min").value = String(row.moves);
+      booksUi.offset = 0;
+      loadMovers();
+    },
+  });
+}
+
+function refreshBooksLang() {
+  if (!booksUi.activity || !booksUi.facets) return;
+  const digits = $("books-digits").value;
+  const cats = $("books-category").value;
+  renderBooksHead(booksUi.activity, booksUi.facets);
+  fillBooksFilters(booksUi.facets);
+  $("books-digits").value = digits;
+  $("books-category").value = cats;
+  if (booksUi.rows) {
+    booksUi.open = null;
+    renderMovers(booksUi.rows);
+    const from = booksUi.total === 0 ? 0 : booksUi.offset + 1;
+    const to = Math.min(booksUi.offset + booksUi.limit, booksUi.total);
+    $("books-page").textContent = t("page_of", { from, to, total: booksUi.total.toLocaleString("en-AE") });
+    $("books-count").textContent = t("books_count", { n: booksUi.total.toLocaleString("en-AE") });
+  }
+}
+
+function fillBooksFilters(facets) {
+  const digits = $("books-digits");
+  const cats = $("books-category");
+  const keep = (sel) => sel.querySelector("option").outerHTML;
+  digits.innerHTML =
+    keep(digits) +
+    (facets.digit_classes || [])
+      .map((d) => {
+        const n = Number(String(d.digit_class).match(/(\d+)/)?.[1]);
+        const label = Number.isFinite(n) ? I18n.digitsLabel(n) : I18n.locLabel(d.digit_class);
+        return `<option value="${d.digit_class}">${label}</option>`;
+      })
+      .join("");
+  cats.innerHTML =
+    keep(cats) +
+    (facets.categories || [])
+      .slice()
+      .sort((a, b) => a.category_id - b.category_id)
+      .map((c) => `<option value="${c.category_id}">${I18n.categoryTitle(c.category_id, "")}</option>`)
+      .join("");
+}
+
+function booksFiltered() {
+  return (
+    $("books-kind").value !== "all" ||
+    Boolean($("books-digits").value) ||
+    Boolean($("books-category").value) ||
+    $("books-min").value !== "2" ||
+    Boolean($("books-q").value.trim()) ||
+    $("books-sort").value !== "moves"
+  );
+}
+
+async function loadMovers() {
+  const seq = ++booksUi.seq;
+  const params = new URLSearchParams({
+    min_moves: $("books-min").value,
+    plate_type: $("books-kind").value,
+    sort: $("books-sort").value,
+    offset: String(booksUi.offset),
+    limit: String(booksUi.limit),
+  });
+  if ($("books-digits").value) params.set("digit_class", $("books-digits").value);
+  if ($("books-category").value) params.set("category_id", $("books-category").value);
+  const q = $("books-q").value.trim();
+  if (q) params.set("q", q);
+  let data;
+  try {
+    data = await booksGet("/api/mulkiya/movers?" + params.toString());
+  } catch (e) {
+    return;
+  }
+  if (seq !== booksUi.seq) return;
+  booksUi.total = data.total;
+  booksUi.open = null;
+  booksUi.rows = data.rows;
+  renderMovers(data.rows);
+  const clear = $("books-clear");
+  if (clear) clear.hidden = !booksFiltered();
+  const from = data.total === 0 ? 0 : booksUi.offset + 1;
+  const to = Math.min(booksUi.offset + booksUi.limit, data.total);
+  $("books-page").textContent = t("page_of", { from, to, total: data.total.toLocaleString("en-AE") });
+  $("books-count").textContent = t("books_count", { n: data.total.toLocaleString("en-AE") });
+  $("books-prev").disabled = booksUi.offset === 0;
+  $("books-next").disabled = booksUi.offset + booksUi.limit >= data.total;
+  if (booksUi.facets) renderMoveSpread(booksUi.facets);
+}
+
+function alsoCell(r) {
+  const bits = [];
+  if (r.on_stock) bits.push(`<span class="book-chip is-stock">${t("books_chip_stock")}</span>`);
+  if (r.grant_count) bits.push(`<span class="book-chip is-grant">${t("books_chip_grant")}</span>`);
+  if (r.auction) bits.push(`<span class="book-chip is-auction">${t("books_chip_auction")}</span>`);
+  return bits.length ? bits.join("") : `<span class="book-chip is-none">${t("books_chip_none")}</span>`;
+}
+
+function moverDetail(r) {
+  const dates = (r.dates || []).map((d) => `<li>${prettyDate(d)}</li>`).join("");
+  const facts = [];
+  facts.push(r.on_stock ? t("books_fact_stock_yes") : t("books_fact_stock_no"));
+  facts.push(r.grant_count ? t("books_fact_grant_yes", { n: r.grant_count }) : t("books_fact_grant_no"));
+  facts.push(
+    r.auction
+      ? t("books_fact_auction_yes", { money: aed(r.auction.sale_value), date: prettyDate(r.auction.date) })
+      : t("books_fact_auction_no")
+  );
+  const pattern = r.latest_pattern ? `<p class="book-pattern">${t("books_fact_pattern", { code: r.latest_pattern })}</p>` : "";
+  return `<tr class="book-detail"><td colspan="7">
+    <div class="book-detail-grid">
+      <div>
+        <h4>${t("books_all_moves", { n: r.moves })}</h4>
+        <ol class="book-dates">${dates}</ol>
+      </div>
+      <div>
+        <h4>${t("books_same_plate")}</h4>
+        <ul class="book-facts">${facts.map((f) => `<li>${f}</li>`).join("")}</ul>
+        ${pattern}
+      </div>
+    </div>
+  </td></tr>`;
+}
+
+function renderMovers(rows) {
+  const tb = document.querySelector("#books-table tbody");
+  if (!rows.length) {
+    tb.innerHTML = `<tr class="empty"><td colspan="7">${t("books_empty")}</td></tr>`;
+    return;
+  }
+  const max = Math.max(...rows.map((r) => r.moves));
+  tb.innerHTML = rows
+    .map((r, i) => {
+      const width = Math.max(10, Math.round((r.moves / max) * 100));
+      return `<tr class="book-row" data-i="${i}">
+        <td><strong class="book-plate">${r.plate}</strong></td>
+        <td>${I18n.categoryTitle(r.category_id, "")}</td>
+        <td>${I18n.kind(r.plate_type)}</td>
+        <td class="book-moves">
+          <strong>${r.moves}</strong>
+          <i class="cell-meter" aria-hidden="true"><b style="width:${width}%"></b></i>
+        </td>
+        <td>${prettyDate(r.first)}</td>
+        <td>${prettyDate(r.last)}</td>
+        <td class="book-also">${alsoCell(r)}</td>
+      </tr>`;
+    })
+    .join("");
+  tb.querySelectorAll(".book-row").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const i = Number(tr.dataset.i);
+      const open = booksUi.open === i;
+      tb.querySelectorAll(".book-detail").forEach((el) => el.remove());
+      tb.querySelectorAll(".book-row").forEach((el) => el.classList.remove("is-open"));
+      booksUi.open = open ? null : i;
+      if (open) return;
+      tr.classList.add("is-open");
+      tr.insertAdjacentHTML("afterend", moverDetail(rows[i]));
+    });
+  });
+}
+
+function bindBooks() {
+  if (!$("books-table")) return;
+  ["books-kind", "books-digits", "books-category", "books-min", "books-sort"].forEach((id) => {
+    $(id).addEventListener("change", () => {
+      booksUi.offset = 0;
+      loadMovers();
+    });
+  });
+  let qTimer = null;
+  $("books-q").addEventListener("input", () => {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => {
+      booksUi.offset = 0;
+      loadMovers();
+    }, 220);
+  });
+  $("books-prev").addEventListener("click", () => {
+    booksUi.offset = Math.max(0, booksUi.offset - booksUi.limit);
+    loadMovers();
+  });
+  $("books-next").addEventListener("click", () => {
+    if (booksUi.offset + booksUi.limit >= booksUi.total) return;
+    booksUi.offset += booksUi.limit;
+    loadMovers();
+  });
+  $("books-clear").addEventListener("click", () => {
+    $("books-kind").value = "all";
+    $("books-digits").value = "";
+    $("books-category").value = "";
+    $("books-min").value = "2";
+    $("books-q").value = "";
+    $("books-sort").value = "moves";
+    booksUi.offset = 0;
+    loadMovers();
+  });
+}
+
+const APP_TABS = ["market", "books", "book", "available", "pattern", "value", "compare", "own"];
 
 function showTab(tab) {
   const name = String(tab || "");
@@ -1551,13 +1989,13 @@ function getUiState() {
     lang: I18n.get(),
     theme: marketNightOn() ? "night" : "paper",
     unsold: {
-      plate_type: $("av-type") ? $("av-type").value : "private",
+      plate_type: $("av-type") ? $("av-type").value : "all",
       digits: $("av-digits") && $("av-digits").value ? Number($("av-digits").value) : null,
       q: $("av-q") ? $("av-q").value.trim() : "",
       total: avState.total,
     },
     book: {
-      plate_type: $("book-type") ? $("book-type").value : "private",
+      plate_type: $("book-type") ? $("book-type").value : "all",
       digits: $("book-digits") && $("book-digits").value ? Number($("book-digits").value) : null,
       q: $("book-q") ? $("book-q").value.trim() : "",
       auction: $("book-auction") ? $("book-auction").value.trim() : "",
@@ -1644,7 +2082,7 @@ function visibleSummary(tab, est) {
 
 async function searchUnsold(opts) {
   const o = opts || {};
-  const kinds = ["private", "classic", "motorcycle"];
+  const kinds = ["all", "private", "classic", "motorcycle"];
   // Filters first: showTab() kicks off its own load, so it must see the new values.
   if (o.plate_type && kinds.includes(o.plate_type)) $("av-type").value = o.plate_type;
   $("av-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
@@ -1657,7 +2095,7 @@ async function searchUnsold(opts) {
 
 async function searchSold(opts) {
   const o = opts || {};
-  const kinds = ["private", "classic", "motorcycle"];
+  const kinds = ["all", "private", "classic", "motorcycle"];
   const channels = ["", "live", "electronic"];
   const patterns = ["", "repdigit", "palindrome", "round", "paired"];
   const sorts = ["date", "price"];
@@ -2049,6 +2487,19 @@ function renderCompareCharts(data) {
     { id: "a", label: compareSideTitle(data.a), color: "var(--ink)" },
     { id: "b", label: compareSideTitle(data.b), color: "var(--up)" },
   ];
+  const legend = $("compare-legend");
+  if (legend) {
+    legend.replaceChildren();
+    keys.forEach((k) => {
+      const chip = document.createElement("span");
+      chip.className = "compare-key";
+      const swatch = document.createElement("i");
+      swatch.style.background = k.color;
+      chip.appendChild(swatch);
+      chip.appendChild(document.createTextNode(k.label));
+      legend.appendChild(chip);
+    });
+  }
   const digitRows = mergeRows(
     data.a.by_digits,
     data.b.by_digits,
@@ -2331,7 +2782,8 @@ async function applyPrefs(tab) {
   if (typeof Prefs === "undefined" || Prefs.isEmpty()) return { ok: false, error: t("prefs_none") };
   const p = Prefs.get();
   const name = APP_TABS.includes(tab) ? tab : currentTabName();
-  const searchKind = p.kind && p.kind !== "all" ? p.kind : undefined;
+  const searchKind = p.kind || "all";
+  const estimateKind = p.kind && p.kind !== "all" ? p.kind : null;
   if (name === "market") {
     await filterMarket({ plate_type: p.kind || undefined, digits: p.digits ?? undefined, pattern: Prefs.toMarketPattern(p.patterns) || undefined });
   } else if (name === "available") {
@@ -2345,9 +2797,9 @@ async function applyPrefs(tab) {
     });
   } else if (name === "value") {
     showTab("value");
-    if (searchKind) {
-      $("plate-type").value = searchKind;
-      setSkin(searchKind);
+    if (estimateKind) {
+      $("plate-type").value = estimateKind;
+      setSkin(estimateKind);
     }
     if (p.category_id && $("plate-type").value === "private") {
       $("category").value = String(p.category_id);
@@ -2504,6 +2956,8 @@ async function boot() {
   document.body.classList.add("tab-market");
   bindLang();
   bindTabs();
+  bindNavGroups();
+  bindBooks();
   bindTheme();
   bindSaleModal();
   bindCompare();
@@ -2644,6 +3098,35 @@ async function boot() {
       loadAvailable();
     }
   });
+
+  const kpis = $("market-kpis");
+  if (kpis) {
+    kpis.addEventListener("click", (e) => {
+      const card = e.target.closest("[data-kpi]");
+      if (!card) return;
+      if (card.dataset.kpi === "unsold") {
+        searchUnsold({ plate_type: $("market-type").value, digits: $("market-digits").value || null });
+        return;
+      }
+      if (card.dataset.kpi === "record" && card.dataset.n) {
+        document.querySelector('[data-tab="value"]').click();
+        valuePlate(card.dataset.n, card.dataset.t, card.dataset.c);
+      }
+    });
+  }
+  const tops = $("top-sales-list");
+  if (tops) {
+    tops.addEventListener("click", (e) => {
+      const row = e.target.closest(".top-row");
+      if (!row) return;
+      document.querySelector('[data-tab="value"]').click();
+      valuePlate(row.dataset.n, row.dataset.t, row.dataset.c);
+    });
+  }
+  const sideToggle = $("side-toggle");
+  if (sideToggle) sideToggle.addEventListener("click", () => setSideOpen(!$("app-side").classList.contains("is-open")));
+  const scrim = $("side-scrim");
+  if (scrim) scrim.addEventListener("click", () => setSideOpen(false));
 
   let fitTimer = null;
   window.addEventListener("resize", () => {

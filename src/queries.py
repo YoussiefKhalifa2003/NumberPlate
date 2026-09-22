@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+
+import numpy as np
 import pandas as pd
 
 from .dashboard import filter_sales
@@ -9,16 +12,66 @@ from .dashboard import filter_sales
 SOLD_CHANNELS = ("live", "electronic")
 SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired")
 KINDS = ("private", "classic", "motorcycle")
+KIND_FILTERS = (*KINDS, "all")
+_KIND_ORDER = {"private": 0, "classic": 1, "motorcycle": 2}
 
 
 class QueryError(ValueError):
     pass
 
 
+def _kind_rank(view: pd.DataFrame) -> pd.Series:
+    return view["plate_type"].map(_KIND_ORDER).fillna(9)
+
+
+def _mix_seed(*parts) -> int:
+    raw = "|".join("" if p is None else str(p) for p in parts)
+    return int(hashlib.md5(raw.encode("utf-8")).hexdigest()[:8], 16)
+
+
+def _deal_kinds(view: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """Mix kinds without a Private/Classic/Motorcycle stripe. Order inside each kind stays as sorted."""
+    if view.empty or "plate_type" not in view.columns:
+        return view
+    decks = [view.index[view["plate_type"] == kind].to_numpy() for kind in KINDS]
+    decks = [d for d in decks if len(d)]
+    if len(decks) <= 1:
+        return view
+    rng = np.random.default_rng(_mix_seed(seed, "deal"))
+    pos = [0] * len(decks)
+    sizes = [len(d) for d in decks]
+    live = list(range(len(decks)))
+    order = np.empty(sum(sizes), dtype=decks[0].dtype)
+    k = 0
+    while live:
+        j = int(rng.integers(0, len(live)))
+        i = live[j]
+        order[k] = decks[i][pos[i]]
+        k += 1
+        pos[i] += 1
+        if pos[i] >= sizes[i]:
+            live.pop(j)
+    return view.loc[order]
+
+SOLD_CHANNELS = ("live", "electronic")
+SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired")
+KINDS = ("private", "classic", "motorcycle")
+KIND_FILTERS = (*KINDS, "all")
+_KIND_ORDER = {"private": 0, "classic": 1, "motorcycle": 2}
+
+
+class QueryError(ValueError):
+    pass
+
+
+def _kind_rank(view: pd.DataFrame) -> pd.Series:
+    return view["plate_type"].map(_KIND_ORDER).fillna(9)
+
+
 def sold_query(
     sold: pd.DataFrame,
     *,
-    plate_type: str = "private",
+    plate_type: str = "all",
     digits: int | None = None,
     category_id: int | None = None,
     channel: str = "",
@@ -33,12 +86,12 @@ def sold_query(
         raise QueryError("Channel must be live or electronic")
     if pattern and pattern not in SOLD_PATTERNS:
         raise QueryError("Unknown pattern")
-    if plate_type not in KINDS:
-        raise QueryError("Kind must be private, classic, or motorcycle")
-    view = sold[sold["plate_type"] == plate_type]
+    if plate_type not in KIND_FILTERS:
+        raise QueryError("Kind must be private, classic, motorcycle, or all")
+    view = sold if plate_type == "all" else sold[sold["plate_type"] == plate_type]
     if digits:
         view = view[view["n_digits"] == int(digits)]
-    if category_id is not None and plate_type == "private":
+    if category_id is not None and plate_type in ("private", "all"):
         view = view[view["category_id"] == int(category_id)]
     if channel or pattern:
         view = filter_sales(view, channel=channel or None, pattern=pattern or None)
@@ -51,31 +104,52 @@ def sold_query(
     year_s = str(year or "").strip()
     if len(year_s) == 4 and year_s.isdigit():
         view = view[view["sale_date"].dt.year == int(year_s)]
-    if sort == "price":
-        view = view.sort_values("sale_value", ascending=False)
+    ranked = view.copy()
+    ranked["_kind_i"] = _kind_rank(ranked)
+    if "auction_number" in ranked.columns:
+        ranked["_auc"] = pd.to_numeric(ranked["auction_number"], errors="coerce").fillna(-1)
     else:
-        view = view.sort_values("sale_date", ascending=False)
-    return view
+        ranked["_auc"] = -1
+    if sort == "price":
+        ranked = ranked.sort_values(["sale_value", "sale_date", "_kind_i"], ascending=[False, False, True])
+    else:
+        ranked = ranked.sort_values(
+            ["sale_date", "_auc", "_kind_i", "sale_value"],
+            ascending=[False, False, True, False],
+        )
+    ranked = ranked.drop(columns=["_kind_i", "_auc"])
+    if plate_type == "all":
+        ranked = _deal_kinds(
+            ranked,
+            _mix_seed(digits, category_id, channel, pattern, q, auction, year, sort),
+        )
+    return ranked
 
 
 def available_query(
     inv: pd.DataFrame,
     *,
-    plate_type: str = "private",
+    plate_type: str = "all",
     digits: int | None = None,
     category_id: int | None = None,
     q: str = "",
 ) -> pd.DataFrame:
     """Filter unsold stock. Exact plate match on q. Does not paginate."""
-    if plate_type not in KINDS:
-        raise QueryError("Kind must be private, classic, or motorcycle")
-    view = inv[inv["plate_type"] == plate_type].copy()
+    if plate_type not in KIND_FILTERS:
+        raise QueryError("Kind must be private, classic, motorcycle, or all")
+    view = (inv if plate_type == "all" else inv[inv["plate_type"] == plate_type]).copy()
     if digits:
         view = view[view["n_digits"] == int(digits)]
-    if category_id is not None and plate_type == "private":
+    if category_id is not None and plate_type in ("private", "all"):
         view = view[view["category_id"] == int(category_id)]
     q_s = str(q or "").strip()
     if q_s.isdigit():
         view = view[view["plate_number"] == int(q_s)]
     view = view[view["available_for_sale"] == 1]
-    return view.sort_values(["n_digits", "plate_number"])
+    if plate_type == "all":
+        ranked = view.copy()
+        ranked["_kind_i"] = ranked["plate_type"].map(_KIND_ORDER).fillna(9)
+        view = ranked.sort_values(["n_digits", "plate_number", "_kind_i"]).drop(columns=["_kind_i"])
+    else:
+        view = view.sort_values(["n_digits", "plate_number"])
+    return view

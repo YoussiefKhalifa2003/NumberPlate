@@ -90,7 +90,7 @@ The page reads three extracts. Counts are never added together.
 
 The chart drills from year to month to day. Every calendar day from 1 January 2023 through 15 September 2026 has at least one transfer. Days after 15 September 2026 are empty because the file ends, not because the market was closed.
 
-The Arabic source workbooks sit at the repo root. `src/translate_books.py` maps them to the English files. Numbers, dates, and Latin pattern codes are copied as they are. `src/combine_books.py` and `src/compare_books.py` write joined workbooks used to check repeats. The desk does not read those joined files.
+The Arabic source workbooks and the English extracts live on the machine that runs the desk. They are not in git. `src/translate_books.py` maps the Arabic files to the English extracts. Numbers, dates, and Latin pattern codes are copied as they are. `src/combine_books.py` and `src/compare_books.py` write joined workbooks used to check repeats. The desk does not read those joined files.
 
 ---
 
@@ -204,7 +204,7 @@ src/
 data/                  Sold and unsold parquet, market snapshot, sample sales
 models/                Fitted model and holdout metrics
 static/                HTML, CSS, JS, favicon, plate face
-translated_files/      Sold book, inventories, and the three ADTR extracts
+translated_files/      Local only. Sold book, inventories, and the three ADTR extracts. Not in git.
 ```
 
 ---
@@ -251,6 +251,8 @@ Ownership routes take the role from `X-Mulkiya-Role`.
 ---
 
 ## Data
+
+These workbooks are client data. They stay on the machine that runs the desk and are not in the repository.
 
 | Source | Role |
 | --- | --- |

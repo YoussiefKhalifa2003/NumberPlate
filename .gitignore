@@ -16,6 +16,11 @@ env/
 # Office lock files
 ~$*
 
+# Client data. Kept on the machine that runs the desk, never in git.
+translated_files/
+*.xlsx
+*.docx
+
 # Runtime ownership files (sample settings and sales stay in the repo)
 data/uncovered_turns.jsonl
 data/mulkiya/letters/

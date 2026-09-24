@@ -360,6 +360,7 @@ function bindTabs() {
       if (name === "compare") seedCompare();
       if (name === "pattern" && typeof PatternPlan !== "undefined") PatternPlan.load();
       if (name === "books") loadBooks();
+      if (name === "odesk") loadOdesk();
       if (name === "own" && typeof Mulkiya !== "undefined") Mulkiya.load();
       if (typeof Assistant !== "undefined" && Assistant.onTab) Assistant.onTab(name);
     });
@@ -1907,6 +1908,50 @@ async function loadStory() {
   renderStory(data);
 }
 
+function pairPlot(rows, label) {
+  const max = Math.max(1, ...rows.flatMap((row) => [row.stock || 0, row.grants || 0]));
+  const bar = (n, kind) => {
+    const h = Math.max(3, Math.round((n / max) * 88));
+    return `<i class="pair-${kind}" title="${n.toLocaleString("en-AE")}" style="height:${h}px"></i>`;
+  };
+  return `<div class="month-legend"><span class="year-key"><i class="pair-stock"></i>${t("odesk_stock")}</span><span class="year-key"><i class="pair-grants"></i>${t("odesk_grants")}</span></div><div class="month-bars-row">${rows.map((row) => `<div class="month-bars"><span class="month-bars-plot">${bar(row.stock, "stock")}${bar(row.grants, "grants")}</span><em>${label(row)}</em><small>${Number(row.stock).toLocaleString("en-AE")}</small><small>${Number(row.grants).toLocaleString("en-AE")}</small></div>`).join("")}</div>`;
+}
+
+function renderOdesk(data) {
+  const num = (n) => Number(n || 0).toLocaleString("en-AE");
+  $("odesk-kpis").innerHTML = [
+    kpiCell(t("odesk_stock"), num(data.stock_n), t("odesk_lede"), "own", "", { tone: "unsold" }),
+    kpiCell(t("odesk_grants"), num(data.grant_n), data.grant_min ? `${prettyDate(data.grant_min)} – ${prettyDate(data.grant_max)}` : "", "approved", "", { tone: "typical" }),
+    kpiCell(t("odesk_both"), num(data.on_both), t("odesk_cats_lead"), "compare", "", { tone: "sales" }),
+    kpiCell(t("odesk_span"), data.months ? String(data.months.length) : "0", t("odesk_months_lead"), "market", "", { tone: "money" }),
+  ].join("");
+  const months = $("odesk-months");
+  if (months) {
+    const max = Math.max(1, ...(data.months || []).map((row) => row.n));
+    months.innerHTML = `<div class="month-bars-row">${(data.months || []).map((row) => {
+      const h = Math.max(3, Math.round((row.n / max) * 88));
+      return `<div class="month-bars"><span class="month-bars-plot"><i class="pair-grants" style="height:${h}px"></i></span><em>${I18n.monthName(row.month)}</em><b>${row.n.toLocaleString("en-AE")}</b></div>`;
+    }).join("")}</div>`;
+    const lead = $("odesk-months-lead");
+    if (lead && data.grant_min) lead.textContent = `${t("odesk_months_lead")} ${prettyDate(data.grant_min)} – ${prettyDate(data.grant_max)}.`;
+  }
+  const digits = $("odesk-digits");
+  if (digits) digits.innerHTML = pairPlot(data.digits || [], (row) => I18n.digitsLabel(row.n));
+  const cats = $("odesk-cats");
+  if (cats) cats.innerHTML = pairPlot(data.categories || [], (row) => String(row.category_id));
+}
+
+async function loadOdesk() {
+  if (loadOdesk.done) return;
+  try {
+    renderOdesk(await booksGet("/api/mulkiya/ownership"));
+    loadOdesk.done = true;
+  } catch (e) {
+    const box = $("odesk-kpis");
+    if (box) box.innerHTML = `<p class="table-hint">${e.message || t("books_off")}</p>`;
+  }
+}
+
 async function loadBooks() {
   if (booksUi.seeded) return;
   booksUi.seeded = true;
@@ -2375,7 +2420,7 @@ function bindBooks() {
   });
 }
 
-const APP_TABS = ["market", "books", "book", "available", "pattern", "value", "compare", "own"];
+const APP_TABS = ["market", "odesk", "books", "book", "available", "pattern", "value", "compare", "own"];
 
 function showTab(tab) {
   const name = String(tab || "");

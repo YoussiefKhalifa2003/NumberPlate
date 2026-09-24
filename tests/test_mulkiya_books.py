@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.mulkiya.books import activity, lookup, move_line, move_story, mover_facets, movers, reset_books, use_frames
+from src.mulkiya.books import activity, lookup, move_line, move_story, mover_facets, movers, ownership_desk, reset_books, use_frames
 from src.mulkiya.words import plate_word
 from src.mulkiya.pricing import quote_price
 from src.mulkiya import settings as mk_settings
@@ -353,3 +353,13 @@ def test_transfer_story_growth_forecast_and_words(frames):
     assert words["8055"]["sale"]["sale_value"] == 250000
     assert words["533"]["sale"] is None
     assert story["digits"]["top"] in (3, 4, 5)
+
+
+def test_ownership_desk_counts_stock_and_grants(frames):
+    _load()
+    desk = ownership_desk()
+    assert desk["stock_n"] >= 1
+    assert desk["grant_n"] >= 1
+    assert desk["digits"]
+    assert desk["categories"]
+    assert isinstance(desk["on_both"], int)

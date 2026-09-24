@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app63" />
+  <link rel="stylesheet" href="/static/styles.css?v=app65" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -35,6 +35,9 @@
           <div class="nav-sub" id="dash-sub">
             <button class="tab tab-child is-on" data-tab="market" type="button">
               <span data-i18n="tab_market">Analysis</span>
+            </button>
+            <button class="tab tab-child" data-tab="odesk" type="button">
+              <span data-i18n="tab_odesk">Ownership dashboard</span>
             </button>
             <button class="tab tab-child" data-tab="books" type="button">
               <span data-i18n="tab_books">Transfer</span>
@@ -1009,6 +1012,33 @@
       </div>
     </section>
 
+    <section id="panel-odesk" class="panel">
+      <div class="market-head">
+        <div>
+          <h1 class="page-title" data-i18n="odesk_title">Ownership dashboard</h1>
+          <p class="lede" data-i18n="odesk_lede">Counts from the titled-stock file and the grants file. These files have no prices.</p>
+        </div>
+      </div>
+      <div class="kpi-strip" id="odesk-kpis"></div>
+      <section class="usage-card">
+        <h2 data-i18n="odesk_months">When grants happened</h2>
+        <p class="chart-lead" id="odesk-months-lead"></p>
+        <div id="odesk-months"></div>
+      </section>
+      <div class="dash-bottom books-insight">
+        <section class="chart-block">
+          <h2 data-i18n="odesk_digits">Digit length</h2>
+          <p class="chart-lead" data-i18n="odesk_digits_lead">Titled stock beside grants. The taller bar is the larger count.</p>
+          <div id="odesk-digits"></div>
+        </section>
+        <section class="chart-block">
+          <h2 data-i18n="odesk_cats">Category</h2>
+          <p class="chart-lead" data-i18n="odesk_cats_lead">Same category in both files. They are not a total.</p>
+          <div id="odesk-cats"></div>
+        </section>
+      </div>
+    </section>
+
     <section id="panel-books" class="panel">
       <div class="market-head">
         <div>
@@ -1255,11 +1285,11 @@
   </div>
   <script src="/static/session.js?v=app13"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai119"></script>
+  <script src="/static/i18n.js?v=ai120"></script>
   <script src="/static/marks.js?v=app14"></script>
   <script src="/static/charts.js?v=ai102"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai126"></script>
+  <script src="/static/app.js?v=ai128"></script>
   <script src="/static/strategy.js?v=ai71"></script>
   <script src="/static/mulkiya.js?v=ai107"></script>
   <script src="/static/assistant.js?v=ai78"></script>

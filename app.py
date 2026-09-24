@@ -54,6 +54,7 @@ from src.mulkiya.books import mover_facets as mulkiya_mover_facets
 from src.mulkiya.books import move_line as mulkiya_move_line
 from src.mulkiya.books import move_story as mulkiya_move_story
 from src.mulkiya.books import movers as mulkiya_movers
+from src.mulkiya.books import ownership_desk as mulkiya_ownership_desk
 from src.mulkiya.workflow import (
     MulkiyaError,
     attach_letter,
@@ -659,6 +660,12 @@ def mulkiya_lookup_route(plate: str, category_id: int, request: Request):
         return mulkiya_lookup(plate, category_id)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/mulkiya/ownership")
+def mulkiya_ownership_route(request: Request):
+    _mulkiya_role(request)
+    return mulkiya_ownership_desk()
 
 
 @app.get("/api/mulkiya/activity")

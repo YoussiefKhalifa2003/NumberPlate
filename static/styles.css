@@ -6782,6 +6782,11 @@ body.ai-open .books-insight { grid-template-columns: 1fr; }
 .month-bars em { display: block; margin-top: 6px; font-style: normal; font-size: 11px; }
 .month-bars.is-hot { background: rgba(31, 111, 91, 0.08); border-radius: 8px; }
 .month-bars.is-hot em { font-weight: 700; }
+.pair-stock { background: #1f6f5b; }
+.pair-grants { background: #1e3a5f; }
+.year-key i.pair-stock, .year-key i.pair-grants { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+#odesk-months .month-bars-row, #odesk-digits .month-bars-row, #odesk-cats .month-bars-row { grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); }
+.month-bars small { display: block; font-size: 11px; line-height: 1.2; }
 @media (prefers-reduced-motion: reduce) {
   .venn-bubble, .tail-col i, .channel-card i { transition: none; }
 }

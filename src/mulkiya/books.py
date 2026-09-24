@@ -572,6 +572,55 @@ def _kind(value) -> str:
     return _KIND.get(text, text)
 
 
+def ownership_desk() -> dict:
+    """Counts from titled stock and grants. No prices."""
+    books = _books()
+    stock = books["stock"]
+    grants = books["grants"]
+    stock_digits: dict[int, int] = {}
+    stock_cats: dict[int, int] = {}
+    for plate, cid in stock:
+        length = len(str(plate))
+        stock_digits[length] = stock_digits.get(length, 0) + 1
+        stock_cats[int(cid)] = stock_cats.get(int(cid), 0) + 1
+    grant_digits: dict[int, int] = {}
+    grant_cats: dict[int, int] = {}
+    months: dict[tuple[int, int], int] = {}
+    days: list[date] = []
+    grant_n = 0
+    for (plate, cid), rows in grants.items():
+        for row in rows:
+            grant_n += 1
+            length = len(str(plate))
+            grant_digits[length] = grant_digits.get(length, 0) + 1
+            grant_cats[int(cid)] = grant_cats.get(int(cid), 0) + 1
+            day = row.get("date")
+            if day:
+                days.append(day)
+                months[(day.year, day.month)] = months.get((day.year, day.month), 0) + 1
+    lengths = sorted(set(stock_digits) | set(grant_digits))
+    cats = sorted(set(stock_cats) | set(grant_cats))
+    return {
+        "stock_n": len(stock),
+        "grant_n": grant_n,
+        "grant_min": _iso(min(days)) if days else None,
+        "grant_max": _iso(max(days)) if days else None,
+        "on_both": sum(1 for key in stock if key in grants),
+        "digits": [
+            {"n": n, "stock": stock_digits.get(n, 0), "grants": grant_digits.get(n, 0)}
+            for n in lengths
+        ],
+        "categories": [
+            {"category_id": cid, "stock": stock_cats.get(cid, 0), "grants": grant_cats.get(cid, 0)}
+            for cid in cats
+        ],
+        "months": [
+            {"year": year, "month": month, "n": months[(year, month)]}
+            for year, month in sorted(months)
+        ],
+    }
+
+
 def _iso(day: date | None) -> str | None:
     if day is None:
         return None

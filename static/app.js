@@ -1136,7 +1136,7 @@ function renderDigitCliff(ov) {
       off: Boolean(picked) && picked !== id,
     };
   });
-  Charts.digitPlates($("chart-digits"), rows, {
+  Charts.digitPlates($("chart-digits"), rows.map((row) => ({ ...row, median: row.value })), {
     on: picked,
     money: aed,
     face: (row) => plateFace({ plate_number: "1".repeat(Math.max(1, row.digits)), category_id: 1, plate_type: "private" }, "nano"),
@@ -1167,6 +1167,7 @@ function renderChannel(ov) {
     on: picked,
     live: t("channel_live"),
     electronic: t("channel_electronic"),
+    sales: t("sales_word"),
     money: aed,
     onClick: onChannelClick,
   });
@@ -1845,10 +1846,10 @@ function renderStory(data) {
   }
   const split = $("books-forecast-split");
   if (split) {
-    const bits = [];
-    Object.entries(forecast.by_digits || {}).forEach(([n, row]) => bits.push(`${I18n.digitsLabel(n)} ${Number(row.next_year || 0).toLocaleString("en-AE")}`));
-    Object.entries(forecast.by_pattern || {}).forEach(([name, row]) => bits.push(`${I18n.pattern(name)} ${Number(row.next_year || 0).toLocaleString("en-AE")}`));
-    split.textContent = bits.join("  ·  ");
+    const chip = (label, n) => `<span class="forecast-chip"><em>${label}</em><b>${Number(n || 0).toLocaleString("en-AE")}</b></span>`;
+    const digits = Object.entries(forecast.by_digits || {}).map(([n, row]) => chip(I18n.digitsLabel(n), row.next_year)).join("");
+    const pats = Object.entries(forecast.by_pattern || {}).map(([name, row]) => chip(I18n.pattern(name), row.next_year)).join("");
+    split.innerHTML = `<div class="forecast-chips">${digits}</div><div class="forecast-chips">${pats}</div>`;
   }
   if (data.overlap && Charts.overlapDiscs) {
     Charts.overlapDiscs($("books-overlap-list"), data.overlap, {
@@ -1872,6 +1873,7 @@ function renderStory(data) {
           sel.appendChild(opt);
         }
         sel.value = value;
+        document.querySelectorAll(".tail-col").forEach((el) => el.classList.toggle("is-on", Number(el.dataset.moves) === moves));
         booksUi.offset = 0;
         loadMovers();
       },
@@ -1885,7 +1887,7 @@ function renderStory(data) {
     shelf.innerHTML = words.map((item) => {
       const sale = item.sale;
       const note = sale ? `${aed(sale.sale_value)} · ${prettyDate(sale.date)}` : t("books_words_missing");
-      return `<article class="plate-stat word-plate">${typeof plateFace === "function" ? plateFace({ plate_number: item.plate, category_id: item.category_id, plate_type: "private" }, "mini") : item.plate}<b>${item.word}</b><em>${note}</em></article>`;
+      return `<article class="word-card">${typeof plateFace === "function" ? plateFace({ plate_number: item.plate, category_id: item.category_id, plate_type: "private" }, "nano") : item.plate}<b>${item.word}</b><em>${note}</em></article>`;
     }).join("");
   }
 }
@@ -2150,10 +2152,11 @@ function fillBooksFilters(facets) {
   const pats = $("books-pattern");
   if (!digits || !cats || !pats) return;
   const legend = (id) => digits.id === id ? digits.querySelector("legend").outerHTML : id === "books-category" ? cats.querySelector("legend").outerHTML : pats.querySelector("legend").outerHTML;
-  digits.innerHTML = legend("books-digits") + [3, 4, 5].map((n) => checkBox("digits", n, I18n.digitsLabel(n))).join("");
-  cats.innerHTML = legend("books-category") + (facets.categories || []).slice().sort((a, b) => a.category_id - b.category_id).map((c) => checkBox("categories", c.category_id, I18n.categoryTitle(c.category_id, ""))).join("");
+  const menu = (id, boxes) => `${legend(id)}<details class="check-drop"><summary>${t("any")}</summary><div class="check-pop">${boxes}</div></details>`;
+  digits.innerHTML = menu("books-digits", [3, 4, 5].map((n) => checkBox("digits", n, I18n.digitsLabel(n))).join(""));
+  cats.innerHTML = menu("books-category", (facets.categories || []).slice().sort((a, b) => a.category_id - b.category_id).map((c) => checkBox("categories", c.category_id, I18n.categoryTitle(c.category_id, ""))).join(""));
   const names = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "other"];
-  pats.innerHTML = legend("books-pattern") + names.map((name) => checkBox("patterns", name, I18n.pattern(name))).join("");
+  pats.innerHTML = menu("books-pattern", names.map((name) => checkBox("patterns", name, I18n.pattern(name))).join(""));
 }
 
 function booksFiltered() {

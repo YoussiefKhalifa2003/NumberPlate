@@ -1664,13 +1664,14 @@ const Charts = (() => {
     const max = Math.max(1, ...vals);
     const x = (i) => pad.l + (years.length < 2 ? (w - pad.l - pad.r) / 2 : (i * (w - pad.l - pad.r)) / (years.length - 1));
     const y = (n) => pad.t + (1 - n / max) * (h - pad.t - pad.b);
-    const lines = rows.map((row) => {
+    const palette = ["#1f6f5b", "#1e3a5f", "#c45c26", "#6b4c9a", "#0e7490", "#9a3412", "#3f6212", "#1d4ed8", "#a16207", "#be123c", "#334155", "#0f766e"];
+    const lines = rows.map((row, idx) => {
       const pts = years.map((year, i) => {
         const n = Number((row.years || {})[String(year)] || (row.years || {})[year]) || 0;
         return `${x(i)},${y(n)}`;
       }).join(" ");
       const hot = row.month === opts.hot;
-      return `<polyline data-month="${row.month}" points="${pts}" fill="none" stroke="${hot ? "var(--ink)" : "var(--line)"}" stroke-width="${hot ? 2.6 : 1.2}" />`;
+      return `<polyline data-month="${row.month}" points="${pts}" fill="none" stroke="${palette[idx % palette.length]}" stroke-width="${hot ? 3 : 1.4}" opacity="${hot ? 1 : 0.55}" />`;
     }).join("");
     const labels = years.map((year, i) => `<text x="${x(i)}" y="${h - 8}" text-anchor="middle" fill="currentColor" font-size="12">${year}</text>`).join("");
     mount.innerHTML = `<svg class="slope-svg" viewBox="0 0 ${w} ${h}" role="img">${lines}${labels}</svg>`;
@@ -1681,11 +1682,11 @@ const Charts = (() => {
 
   function overlapDiscs(mount, overlap, opts) {
     const items = [
-      { id: "stock", n: overlap.on_stock || 0, label: opts.stock, left: 48 },
-      { id: "grant", n: overlap.granted || 0, label: opts.grant, left: 128 },
-      { id: "auction", n: overlap.auction || 0, label: opts.auction, left: 88 },
+      { id: "stock", n: overlap.on_stock || 0, label: opts.stock },
+      { id: "grant", n: overlap.granted || 0, label: opts.grant },
+      { id: "auction", n: overlap.auction || 0, label: opts.auction },
     ];
-    mount.innerHTML = `<div class="disc-stage">${items.map((item, i) => `<button type="button" class="disc disc-${i}" data-disc="${item.id}" style="left:${item.left}px"><b>${Number(item.n).toLocaleString("en-AE")}</b><span>${item.label}</span></button>`).join("")}<p class="disc-only">${opts.only}: <b>${Number(overlap.none_of_three || 0).toLocaleString("en-AE")}</b></p></div>`;
+    mount.innerHTML = `<div class="venn">${items.map((item, i) => `<button type="button" class="venn-item" data-disc="${item.id}"><i class="venn-bubble venn-${i}"></i><b>${Number(item.n).toLocaleString("en-AE")}</b><span>${item.label}</span></button>`).join("")}<p class="disc-only">${opts.only}: <b>${Number(overlap.none_of_three || 0).toLocaleString("en-AE")}</b></p></div>`;
     mount.querySelectorAll("[data-disc]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.disc)));
   }
 
@@ -1700,20 +1701,17 @@ const Charts = (() => {
 
   function channelFields(mount, live, elec, opts) {
     const priceMax = Math.max(live.median || 0, elec.median || 0, 1);
-    const countMax = Math.max(live.n || 0, elec.n || 0, 1);
     const field = (id, row, name) => {
-      const dots = Math.max(4, Math.min(42, Math.round(6 + 36 * ((row.n || 0) / countMax))));
-      const lift = Math.round(48 + 110 * ((row.median || 0) / priceMax));
-      const size = 8 + 16 * ((row.median || 0) / priceMax);
-      return `<button type="button" class="field${opts.on === id ? " is-on" : ""}" data-field="${id}"><span class="field-sky" style="height:${lift}px">${Array.from({ length: dots }, () => `<i style="width:${size}px;height:${size}px"></i>`).join("")}</span><b>${name}</b><em>${opts.money(row.median)} · ${Number(row.n || 0).toLocaleString("en-AE")}</em></button>`;
+      const lift = Math.max(18, Math.round(120 * ((row.median || 0) / priceMax)));
+      return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(row.median)}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><i style="height:${lift}px"></i></button>`;
     };
-    mount.innerHTML = `<div class="fields">${field("live", live, opts.live)}${field("electronic", elec, opts.electronic)}</div>`;
+    mount.innerHTML = `<div class="channel-pair">${field("live", live, opts.live)}${field("electronic", elec, opts.electronic)}</div>`;
     mount.querySelectorAll("[data-field]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.field)));
   }
 
   function digitPlates(mount, rows, opts) {
     const max = Math.max(1, ...rows.map((row) => row.median || 0));
-    mount.innerHTML = `<div class="plate-row">${rows.map((row) => `<button type="button" class="plate-stat${opts.on === String(row.digits) ? " is-on" : ""}" data-digits="${row.digits}"><span class="plate-scale" style="transform:scale(${0.72 + 0.5 * ((row.median || 0) / max)})">${opts.face(row)}</span><b>${opts.money(row.median)}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}</em></button>`).join("")}</div>`;
+    mount.innerHTML = `<div class="plate-row">${rows.map((row) => `<button type="button" class="plate-stat${opts.on === String(row.digits) ? " is-on" : ""}" data-digits="${row.digits}">${opts.face(row)}<b>${opts.money(row.median)}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}</em></button>`).join("")}</div>`;
     mount.querySelectorAll("[data-digits]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.digits)));
   }
 

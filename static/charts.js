@@ -1669,12 +1669,17 @@ const Charts = (() => {
       }).join("");
       const hot = row.month === opts.hot ? " is-hot" : "";
       const name = opts.monthName ? opts.monthName(row.month) : String(row.month);
-      return `<button type="button" class="month-bars${hot}" data-month="${row.month}"><span class="month-bars-plot">${bars}</span><em>${name}</em></button>`;
+      const pct = row.pct == null ? "" : `${row.pct > 0 ? "+" : ""}${row.pct}%`;
+      return `<button type="button" class="month-bars${hot}" data-month="${row.month}"><span class="month-bars-plot">${bars}</span><em>${name}</em><small class="month-pct">${pct}</small></button>`;
     }).join("");
-    mount.innerHTML = `<div class="month-legend">${legend}</div><div class="month-bars-row">${body}</div>`;
+    mount.innerHTML = `<div class="month-stage"><div class="month-legend">${legend}</div><div class="month-bars-row">${body}</div></div>`;
+    const focus = (btn) => {
+      mount.querySelectorAll(".month-bars").forEach((el) => el.classList.toggle("is-focus", el === btn));
+      if (opts.onHover) opts.onHover(Number(btn.dataset.month));
+    };
     mount.querySelectorAll(".month-bars").forEach((btn) => {
-      btn.addEventListener("mouseenter", () => opts.onHover && opts.onHover(Number(btn.dataset.month)));
-      btn.addEventListener("click", () => opts.onHover && opts.onHover(Number(btn.dataset.month)));
+      btn.addEventListener("mouseenter", () => focus(btn));
+      btn.addEventListener("click", () => focus(btn));
     });
   }
 
@@ -1700,8 +1705,8 @@ const Charts = (() => {
   function channelFields(mount, live, elec, opts) {
     const priceMax = Math.max(live.median || 0, elec.median || 0, 1);
     const field = (id, row, name) => {
-      const lift = Math.max(18, Math.round(120 * ((row.median || 0) / priceMax)));
-      return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(row.median)}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><i style="height:${lift}px"></i></button>`;
+      const width = Math.max(8, Math.round(100 * ((row.median || 0) / priceMax)));
+      return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(row.median)}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><span class="meter"><i style="width:${width}%"></i></span></button>`;
     };
     mount.innerHTML = `<div class="channel-pair">${field("live", live, opts.live)}${field("electronic", elec, opts.electronic)}</div>`;
     mount.querySelectorAll("[data-field]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.field)));

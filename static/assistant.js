@@ -950,8 +950,9 @@ const Assistant = (() => {
     history = [];
     lastResults = [];
     announcedTab = currentTab();
+    gated = true;
     addMsg("assistant", t("ai_hello"));
-    addMsg("assistant", gated ? hereCopy() : t("ai_lang_prompt"));
+    addMsg("assistant", hereCopy());
   }
 
   function pickLang(lang) {
@@ -1040,8 +1041,8 @@ const Assistant = (() => {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && open) setOpen(false);
     });
-    // Language is always asked before the first message, every page load.
-    gated = false;
+    // Language follows the page. The buttons still switch the page, then the chatbot.
+    gated = true;
     paintGate();
     if (typeof I18n.onChange === "function") I18n.onChange(onLang);
   }

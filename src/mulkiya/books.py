@@ -6,6 +6,7 @@ separately and never become a grant or transfer price.
 
 from __future__ import annotations
 
+import calendar
 import re
 import threading
 from datetime import date
@@ -84,6 +85,67 @@ def lookup(plate: str | int, category_id: int) -> dict:
 
 def activity() -> dict:
     return dict(_books()["activity"])
+
+
+def move_line(*, year: int | None = None, month: int | None = None) -> dict:
+    """Transfer counts over time. One row in the transfers file is one move.
+
+    No year: one point per year. A year: its months. A year and month: each day.
+    """
+    days = _books()["transfer_days"]
+    by_year = _by_year(days)
+    peak = max(by_year, key=lambda row: (row["n"], -row["year"])) if by_year else None
+    if year is not None and month is not None:
+        y, m = int(year), int(month)
+        if m < 1 or m > 12:
+            raise ValueError("month must be 1 to 12")
+        last = calendar.monthrange(y, m)[1]
+        counts: dict[int, int] = {}
+        for day in days:
+            if day.year == y and day.month == m:
+                counts[day.day] = counts.get(day.day, 0) + 1
+        points = [{"day": d, "n": counts.get(d, 0)} for d in range(1, last + 1)]
+        grain = "day"
+    elif year is not None:
+        y = int(year)
+        counts = {}
+        for day in days:
+            if day.year == y:
+                counts[day.month] = counts.get(day.month, 0) + 1
+        present = [day.month for day in days if day.year == y]
+        start, end = (min(present), max(present)) if present else (1, 12)
+        points = [{"month": m, "n": counts.get(m, 0)} for m in range(start, end + 1)]
+        grain = "month"
+    else:
+        points = [
+            {
+                "year": row["year"],
+                "n": row["n"],
+                "partial": row["partial"],
+                "peak": bool(peak and row["year"] == peak["year"]),
+            }
+            for row in by_year
+        ]
+        grain = "year"
+    latest_year = max((day.year for day in days), default=None)
+    month_counts: dict[int, int] = {}
+    if latest_year is not None:
+        for day in days:
+            if day.year == latest_year:
+                month_counts[day.month] = month_counts.get(day.month, 0) + 1
+    busy_month = max(month_counts, key=month_counts.get) if month_counts else None
+    return {
+        "grain": grain,
+        "peak": (
+            {"year": peak["year"], "n": peak["n"], "partial": peak["partial"]} if peak else None
+        ),
+        "busiest_month": (
+            {"year": latest_year, "month": busy_month, "n": month_counts[busy_month]}
+            if busy_month is not None
+            else None
+        ),
+        "points": points,
+    }
 
 
 def movers(
@@ -229,6 +291,7 @@ def _assemble(
             grant_map,
             auction_index,
         ),
+        "transfer_days": [row["date"] for row in transfer_rows],
         "movers": _movers(stock_map, grant_map, transfer_map, auction_index),
     }
 
@@ -316,6 +379,10 @@ def _activity(
             "on_stock": sum(1 for key in keys if key in stock_map),
             "granted": sum(1 for key in keys if key in grants),
             "auction": sum(1 for key in keys if key in auctions),
+            # Transfers only: the key is in none of the other two extracts, and never sold at auction.
+            "none_of_three": sum(
+                1 for key in keys if key not in stock_map and key not in grants and key not in auctions
+            ),
         },
         "stock_keys": len(stock_map),
         "grant_keys": len(grants),

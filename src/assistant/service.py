@@ -992,6 +992,20 @@ def _kind_only_on_data_tab(entities: dict[str, Any], tab_now: str, text: str) ->
     return any(p in fold for p in _REFINE_CUES)
 
 
+def _support_suffix(lang: str) -> str:
+    try:
+        from src.mulkiya.settings import load_settings
+
+        contact = str(load_settings().get("support_contact") or "").strip()
+    except Exception:
+        contact = ""
+    if not contact:
+        return ""
+    if lang == "ar":
+        return f" إذا احتجت شخصاً: {contact}"
+    return f" If you need a person: {contact}"
+
+
 def _fallback_plan(
     lang: str,
     missing: list[str],
@@ -1010,6 +1024,7 @@ def _fallback_plan(
         return _stamp_ask_key(PlanOut(reply=hi, ask=None, confirm=False, lang=lang), lang)
     if not strategy_flow:
         q = hint_text(lang, tab) if tab else ask_text(lang, "offline_ask")
+        q = q + _support_suffix(lang)
         return _stamp_ask_key(PlanOut(reply=q, ask=None, confirm=False, lang=lang), lang)
     key = missing[0] if missing else "offline_ask"
     q = ask_text(lang, key)

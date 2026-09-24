@@ -18,6 +18,7 @@ from src.clean import CATEGORY_TITLES, DATA_DIR
 from src.inventory import EXAMPLES_PATH
 from src.dashboard import (
     CompareError,
+    auction_pattern_prices,
     auction_catalog,
     auction_event,
     compare as market_compare,
@@ -25,9 +26,17 @@ from src.dashboard import (
     series as market_series,
     timeline as market_timeline,
 )
-from src.predict import load_artifacts, parse_iso_date, predict_plate, _auction_label, _safe_auction_no, _safe_str
+from src.predict import (
+    estimate_price,
+    load_artifacts,
+    parse_iso_date,
+    predict_plate,
+    _auction_label,
+    _safe_auction_no,
+    _safe_str,
+)
 from src.queries import QueryError, available_query, sold_query
-from src.strategy import StrategyError, export_csv, historic_hint, plan_lots, typical_sold_map
+from src.strategy import StrategyError, export_csv, historic_hint, plan_lots
 from src.mulkiya.patterns import PATTERNS as MULKIYA_PATTERNS, suggest_pattern as mulkiya_suggest_pattern
 from src.mulkiya.pricing import QuoteError, quote_price as mulkiya_quote
 from src.mulkiya.settings import (
@@ -42,18 +51,25 @@ from src.mulkiya.store import letters_dir
 from src.mulkiya.books import activity as mulkiya_activity
 from src.mulkiya.books import lookup as mulkiya_lookup
 from src.mulkiya.books import mover_facets as mulkiya_mover_facets
+from src.mulkiya.books import move_line as mulkiya_move_line
 from src.mulkiya.books import movers as mulkiya_movers
 from src.mulkiya.workflow import (
     MulkiyaError,
     attach_letter,
     create_request as mulkiya_create,
     decide as mulkiya_decide,
+    evaluate_request as mulkiya_evaluate,
+    mark_itc as mulkiya_mark_itc,
+    tamm_step as mulkiya_tamm,
+    ownership_counts as mulkiya_ownership_counts,
     get_request as mulkiya_get,
     letter_path as mulkiya_letter_path,
     list_feed as mulkiya_feed,
+    delete_request as mulkiya_delete,
     list_requests as mulkiya_list,
     recalculate as mulkiya_recalculate,
     refresh_quote as mulkiya_refresh_quote,
+    open_example as mulkiya_open_example,
     submit_request as mulkiya_submit,
     update_draft as mulkiya_update,
     vote as mulkiya_vote,
@@ -175,9 +191,14 @@ def _market_channel(channel: str | None) -> str | None:
 def _market_pattern(pattern: str | None) -> str | None:
     if not pattern:
         return None
-    if pattern not in ("repdigit", "palindrome", "round", "paired"):
+    if pattern not in ("repdigit", "palindrome", "round", "paired", "year", "sequence", "run"):
         raise HTTPException(400, "Unknown pattern")
     return pattern
+
+
+@app.get("/api/market/pattern-prices")
+def market_pattern_prices():
+    return {"rows": auction_pattern_prices()}
 
 
 @app.get("/api/market/overview")
@@ -187,6 +208,10 @@ def market_overview_route(
     year: str | None = None,
     channel: str | None = None,
     pattern: str | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -194,7 +219,17 @@ def market_overview_route(
         if not str(year).isdigit():
             raise HTTPException(400, "Year must be a number or 'all'")
         year = int(year)
-    return market_overview(plate_type, digits, year, _market_channel(channel), _market_pattern(pattern))
+    return market_overview(
+        plate_type,
+        digits,
+        year,
+        _market_channel(channel),
+        _market_pattern(pattern),
+        price_min=price_min,
+        price_max=price_max,
+        date_from=date_from or None,
+        date_to=date_to or None,
+    )
 
 
 @app.get("/api/market/timeline")
@@ -335,6 +370,7 @@ def sold(
     auction: str = "",
     year: str = "",
     sort: str = "date",
+    mix: bool = True,
     offset: int = 0,
     limit: int = Query(default=40, le=100),
 ):
@@ -351,6 +387,7 @@ def sold(
             auction=auction,
             year=year,
             sort=sort,
+            mix=mix,
         )
     except QueryError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -508,27 +545,35 @@ def available(
     plate_type: str = "all",
     digits: int | None = None,
     category_id: int | None = None,
+    pattern: str = "",
     q: str = "",
     offset: int = 0,
     limit: int = Query(default=40, le=100),
 ):
-    _, _, inv = load_artifacts()
+    art, sold, inv = load_artifacts()
     try:
         view = available_query(
             inv,
             plate_type=plate_type,
             digits=digits,
             category_id=category_id,
+            pattern=pattern,
             q=q,
         )
     except QueryError as exc:
         raise HTTPException(400, str(exc)) from exc
     total = int(len(view))
     page = view.iloc[offset : offset + limit]
-    typical = typical_sold_map()
     rows = []
     for r in page.itertuples():
-        key = (str(r.plate_type), int(r.n_digits), int(r.category_id))
+        priced = estimate_price(
+            int(r.plate_number),
+            str(r.plate_type),
+            int(r.category_id),
+            art=art,
+            sold=sold,
+            inv=inv,
+        )
         rows.append(
             {
                 "plate_number": str(int(r.plate_number)),
@@ -538,7 +583,7 @@ def available(
                 "n_digits": int(r.n_digits),
                 "distinction_grade": str(r.distinction_grade),
                 "transferable": bool(int(r.transferable)),
-                "typical_sold": typical.get(key),
+                "estimated_price": priced["mid"],
             }
         )
     return {"total": total, "rows": rows}
@@ -551,7 +596,7 @@ def _mulkiya_http(exc: Exception) -> HTTPException:
 def _mulkiya_role(request: Request) -> str:
     role = (request.headers.get("x-mulkiya-role") or request.query_params.get("role") or "company").strip()
     cfg = mulkiya_load_settings()
-    allowed = {"company", "dg", "admin", *reviewer_ids(cfg)}
+    allowed = {"company", "evaluator", "dg", "admin", *reviewer_ids(cfg)}
     if role not in allowed:
         raise HTTPException(400, "unknown role")
     return role
@@ -562,6 +607,7 @@ class MulkiyaQuoteIn(BaseModel):
     category_id: int
     pattern: str | None = None
     years: int | None = None
+    multiplier_pct: int | None = None
     as_of: str | None = None
 
 
@@ -573,6 +619,7 @@ class MulkiyaRequestIn(BaseModel):
     years: int | None = None
     entity_type: str = "private"
     entity_name: str = Field(min_length=1, max_length=120)
+    applicant: str = "company"
 
 
 class MulkiyaDraftIn(BaseModel):
@@ -583,6 +630,7 @@ class MulkiyaDraftIn(BaseModel):
     years: int | None = None
     entity_type: str | None = None
     entity_name: str | None = None
+    applicant: str | None = None
 
 
 class MulkiyaVoteIn(BaseModel):
@@ -593,9 +641,14 @@ class MulkiyaVoteIn(BaseModel):
 class MulkiyaSettingsIn(BaseModel):
     multiplier_pct: int | None = None
     default_years: int | None = None
+    year_options: list[int] | None = None
+    percent_options: list[int] | None = None
     include_category_10: bool | None = None
     reviewer_count: int | None = None
     reviewer_names: list[str] | None = None
+    support_contact: str | None = None
+    extra_docs: list[dict] | None = None
+    users: list[dict] | None = None
 
 
 @app.get("/api/mulkiya/lookup")
@@ -643,6 +696,17 @@ def mulkiya_movers_route(
             offset=offset,
             limit=limit,
         )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/mulkiya/moves/line")
+def mulkiya_move_line_route(request: Request, year: int | None = None, month: int | None = None):
+    _mulkiya_role(request)
+    if year is not None and not (2000 <= int(year) <= 2100):
+        raise HTTPException(400, "Unknown year")
+    try:
+        return mulkiya_move_line(year=year, month=month)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -696,9 +760,18 @@ def mulkiya_quote_route(body: MulkiyaQuoteIn):
             category_id=body.category_id,
             pattern=body.pattern,
             years=body.years,
+            multiplier_pct=body.multiplier_pct,
             as_of=body.as_of,
         )
     except QuoteError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/example")
+def mulkiya_example(category_id: int | None = None, years: int | None = None):
+    try:
+        return mulkiya_open_example(category_id=category_id, years=years)
+    except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
 
@@ -721,6 +794,15 @@ def mulkiya_requests_create(body: MulkiyaRequestIn, request: Request):
     role = _mulkiya_role(request)
     try:
         return mulkiya_create(body.model_dump(), role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.delete("/api/mulkiya/requests/{request_id}")
+def mulkiya_requests_delete(request_id: str, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_delete(request_id, role=role)
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -753,7 +835,13 @@ def mulkiya_requests_quote(request_id: str, request: Request):
 
 
 @app.post("/api/mulkiya/requests/{request_id}/letter")
-async def mulkiya_requests_letter(request_id: str, request: Request, file: UploadFile = File(...)):
+async def mulkiya_requests_letter(
+    request_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    kind: str = "letter",
+    label: str = "",
+):
     role = _mulkiya_role(request)
     name = (file.filename or "letter.pdf").lower()
     if not name.endswith(".pdf"):
@@ -763,11 +851,12 @@ async def mulkiya_requests_letter(request_id: str, request: Request, file: Uploa
         raise HTTPException(400, "empty file")
     if len(data) > 8 * 1024 * 1024:
         raise HTTPException(400, "file is too large")
-    stored = f"{request_id}.pdf"
+    safe_kind = kind if kind in ("letter", "licence", "rep_card", "extra") else "letter"
+    stored = f"{request_id}-{safe_kind}.pdf"
     dest = letters_dir() / stored
     dest.write_bytes(data)
     try:
-        return attach_letter(request_id, stored, role=role)
+        return attach_letter(request_id, stored, role=role, kind=safe_kind, label=label)
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -780,6 +869,79 @@ def mulkiya_requests_letter_get(request_id: str, request: Request):
     except MulkiyaError as exc:
         raise HTTPException(404, str(exc)) from exc
     return FileResponse(path, media_type="application/pdf", filename="official-letter.pdf")
+
+
+class MulkiyaEvalIn(BaseModel):
+    years: int
+    multiplier_pct: int
+    category_id: int | None = None
+    pattern: str | None = None
+
+
+class MulkiyaItcIn(BaseModel):
+    signed: bool = False
+    paid: bool = False
+
+
+@app.post("/api/mulkiya/requests/{request_id}/evaluate")
+def mulkiya_requests_evaluate(request_id: str, body: MulkiyaEvalIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_evaluate(request_id, body.model_dump(exclude_none=True), role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/tamm")
+def mulkiya_requests_tamm(request_id: str, request: Request, step: str = "open"):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_tamm(request_id, step, role=role)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/itc")
+def mulkiya_requests_itc(request_id: str, body: MulkiyaItcIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_mark_itc(request_id, role=role, signed=body.signed, paid=body.paid)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+class ManualSaleIn(BaseModel):
+    plate: str
+    category_id: int
+    plate_type: str = "private"
+    sale_date: str
+    channel: str = "live"
+    sale_value: int
+
+
+@app.post("/api/admin/sales")
+def admin_add_sale(body: ManualSaleIn, request: Request):
+    if _mulkiya_role(request) != "admin":
+        raise HTTPException(403, "only admin can add a sale")
+    from src.predict import remember_manual_sale
+
+    remember_manual_sale(
+        {
+            "plate_number": int(str(body.plate).strip()),
+            "category_id": int(body.category_id),
+            "plate_type": body.plate_type if body.plate_type in ("private", "classic", "motorcycle") else "private",
+            "sale_date": body.sale_date,
+            "sale_value": int(body.sale_value),
+            "auction_type": "Electronic" if body.channel == "electronic" else "Live",
+            "manual": True,
+        }
+    )
+    return {"ok": True}
+
+
+@app.get("/api/mulkiya/counts")
+def mulkiya_counts():
+    return mulkiya_ownership_counts()
 
 
 @app.post("/api/mulkiya/requests/{request_id}/submit")

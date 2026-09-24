@@ -1,7 +1,22 @@
-﻿__pycache__/
-~$*
+﻿# Python
+__pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Secrets and local env
+.env
+.env.*
+*.pem
+
+# Office lock files
+~$*
+
+# Runtime ownership files (sample settings and sales stay in the repo)
 data/uncovered_turns.jsonl
 data/mulkiya/letters/
 data/mulkiya/requests.json
@@ -9,6 +24,25 @@ data/mulkiya/adtr.json
 data/mulkiya/sms.json
 data/mulkiya/events.json
 data/mulkiya/*.tmp
+data/manual_sales.json
+
+# Local servers, screenshots, and one-off checks
+server.out.log
+server.err.log
+*.log
 tmp_node/
 tmp_shots/
+np_recent.py
 
+# Editor and agent scratch. Not part of the desk.
+.vscode/
+.specstory/
+.cursor/
+_restore*
+_wizard.css.txt
+_zip_ui/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

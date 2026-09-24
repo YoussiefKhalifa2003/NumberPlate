@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import joblib
@@ -70,6 +71,7 @@ def load_artifacts():
         _SOLD["sale_date"] = pd.to_datetime(_SOLD["sale_date"])
         _SOLD = _attach_auction_proof(_SOLD)
         _SOLD = _annotate_sold_patterns(_SOLD)
+        _SOLD = _merge_manual_sales(_SOLD)
         if not INV_PATH.exists():
             build_inventory(_SOLD)
         _INV = pd.read_parquet(INV_PATH)
@@ -78,6 +80,39 @@ def load_artifacts():
     elif _SOLD is not None and "_trend_pattern" not in _SOLD.columns:
         _SOLD = _annotate_sold_patterns(_SOLD)
     return _ART, _SOLD, _INV
+
+
+def remember_manual_sale(record: dict) -> None:
+    """Keep a hand-entered auction sale until ITC provides an API."""
+    global _SOLD
+    path = DATA_DIR / "manual_sales.json"
+    rows = []
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                rows = loaded
+        except json.JSONDecodeError:
+            rows = []
+    rows.append(record)
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    _SOLD = None
+
+
+def _merge_manual_sales(sold: pd.DataFrame) -> pd.DataFrame:
+    path = DATA_DIR / "manual_sales.json"
+    if not path.exists():
+        return sold
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return sold
+    if not isinstance(rows, list) or not rows:
+        return sold
+    extra = pd.DataFrame(rows)
+    extra["sale_date"] = pd.to_datetime(extra["sale_date"])
+    extra["manual"] = True
+    return pd.concat([sold, extra], ignore_index=True)
 
 
 def _pattern_id(signature: str, art: dict) -> int:

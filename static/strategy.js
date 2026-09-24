@@ -32,6 +32,7 @@ function createPlanner(cfg) {
 
   let bound = false;
   let lastPayload = null;
+  const droppedPlates = new Set();
   let hintTimer = 0;
   let inflight = false;
   let facesReady = false;
@@ -747,6 +748,9 @@ function createPlanner(cfg) {
   }
 
   function render(data) {
+    if (data && Array.isArray(data.rows)) {
+      data.rows = data.rows.filter((r) => !droppedPlates.has(String(r.plate_number)));
+    }
     lastPayload = data;
     built = true;
     maxStep = 4;
@@ -786,6 +790,7 @@ function createPlanner(cfg) {
         <td class="sk-fig">${money(r.mid)}</td>
         <td class="sk-trend">${trendCell(r)}</td>
         <td class="strategy-why" title="${String(r.why || "").replace(/"/g, "&quot;")}">${r.why || ""}</td>
+        <td><button type="button" class="paper-btn" data-sk-drop="${r.plate_number}">${t("strategy_remove")}</button></td>
       </tr>`
         )
         .join("");
@@ -793,6 +798,16 @@ function createPlanner(cfg) {
         tr.addEventListener("click", () => {
           document.querySelector('[data-tab="value"]').click();
           valuePlate(tr.dataset.n, tr.dataset.t, tr.dataset.c);
+        });
+      });
+      tb.querySelectorAll("[data-sk-drop]").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          droppedPlates.add(String(btn.getAttribute("data-sk-drop")));
+          if (lastPayload) {
+            lastPayload.rows = (lastPayload.rows || []).filter((r) => !droppedPlates.has(String(r.plate_number)));
+            render(lastPayload);
+          }
         });
       });
     }

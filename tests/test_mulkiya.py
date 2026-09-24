@@ -13,13 +13,17 @@ from src.mulkiya.patterns import suggest_pattern
 from src.mulkiya.pricing import QuoteError, quote_price
 from src.mulkiya import settings as mk_settings
 from src.mulkiya.store import letters_dir, reset_dir, write_json
+from src.mulkiya.books import lookup
 from src.mulkiya.workflow import (
     MulkiyaError,
     attach_letter,
     create_request,
     decide,
+    delete_request,
+    evaluate_request,
     letter_path,
     list_feed,
+    open_example,
     recalculate,
     submit_request,
     vote,
@@ -74,6 +78,49 @@ def test_formula_average_times_25(mkdir):
     assert q["price"] == 33000
     assert q["source"] == "sample"
     assert suggest_pattern("1221") == "palindrome"
+    assert suggest_pattern("1881") == "palindrome"
+    assert suggest_pattern("2024") == "year"
+
+
+def test_open_example_skips_a_titled_plate(mkdir):
+    import pandas as pd
+
+    from src.mulkiya.books import use_frames
+
+    first = open_example(category_id=4, years=5)
+    assert first["category_id"] == 4
+    assert first["pattern"] == "palindrome"
+    assert suggest_pattern(first["plate"]) == "palindrome"
+    assert lookup(first["plate"], 4)["already_titled"] is False
+    priced = quote_price(
+        plate=first["plate"],
+        category_id=4,
+        pattern="palindrome",
+        years=5,
+        as_of="2026-09-16",
+    )
+    assert priced["empty"] is False
+
+    use_frames(
+        pd.DataFrame(
+            [
+                {
+                    "Plate number": int(first["plate"]),
+                    "Category": "Category 4",
+                    "Plate type": "Private",
+                    "Digit class": "4-digit",
+                }
+            ]
+        ),
+        pd.DataFrame(),
+        pd.DataFrame(),
+    )
+    second = open_example(category_id=4, years=5)
+    assert second["plate"] != first["plate"]
+    assert lookup(second["plate"], 4)["already_titled"] is False
+
+    other = open_example(category_id=6, years=5)
+    assert other["category_id"] == 4
 
 
 def test_year_window_changes_average(mkdir):
@@ -100,17 +147,16 @@ def test_empty_window_cannot_submit(mkdir):
         }
     )
     _pdf(letters_dir() / "x.pdf")
-    attach_letter(row["id"], "x.pdf")
+    attach_letter(row["id"], "x.pdf", kind="letter")
+    attach_letter(row["id"], "x.pdf", kind="licence")
+    attach_letter(row["id"], "x.pdf", kind="rep_card")
+    submitted = submit_request(row["id"])
+    assert submitted["status"] == "submitted"
     with pytest.raises(MulkiyaError, match="no sample sales"):
-        submit_request(row["id"])
+        evaluate_request(row["id"], {"years": 5, "multiplier_pct": 25}, role="evaluator")
 
 
-def test_category_10_blocked_until_flag(mkdir):
-    with pytest.raises(QuoteError, match="not in the ownership"):
-        quote_price(plate="1010", category_id=10, pattern="palindrome", years=5)
-    with pytest.raises(QuoteError, match="not in the ownership"):
-        quote_price(plate="500", category_id=17, pattern="other", years=5)
-    mk_settings.save_settings({**mk_settings.load_settings(), "include_category_10": True})
+def test_category_10_is_in_the_service(mkdir):
     write_json(
         "sample_sales.json",
         SALES
@@ -130,6 +176,63 @@ def test_category_10_blocked_until_flag(mkdir):
     assert q["price"] == 50000
 
 
+def test_category_17_stays_out(mkdir):
+    with pytest.raises(QuoteError, match="not in the ownership"):
+        quote_price(plate="500", category_id=17, pattern="other", years=5)
+
+
+def test_rejection_returns_to_the_evaluator(mkdir):
+    row = create_request(
+        {"plate": "1221", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "letter.pdf")
+    for kind in ("letter", "licence", "rep_card"):
+        attach_letter(row["id"], "letter.pdf", kind=kind)
+    submit_request(row["id"])
+    evaluate_request(row["id"], {"years": 5, "multiplier_pct": 25}, role="evaluator")
+    for i, note in ((1, "ok one"), (2, "ok two"), (3, "ok three")):
+        vote(row["id"], role=f"reviewer-{i}", decision="accept", remark=note)
+    back = decide(row["id"], role="dg", decision="reject", remark="price is high")
+    assert back["status"] == "needs_reeval"
+    assert back["rejection"]["flag"] is True
+    assert back["rejection"]["remark"] == "price is high"
+    with pytest.raises(MulkiyaError, match="not in the admin list"):
+        evaluate_request(row["id"], {"years": 5, "multiplier_pct": 40}, role="evaluator")
+    again = evaluate_request(row["id"], {"years": 5, "multiplier_pct": 25}, role="evaluator")
+    assert again["status"] == "in_review"
+    assert again["votes"] == {}
+    assert again["previous_snapshot"]["price"] == back["previous_snapshot"]["price"]
+
+
+def test_company_can_delete_a_draft_and_its_letter(mkdir):
+    row = create_request(
+        {"plate": "1881", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
+    )
+    stored = letters_dir() / f"{row['id']}.pdf"
+    _pdf(stored)
+    attach_letter(row["id"], stored.name)
+    gone = delete_request(row["id"], role="company")
+    assert gone["ok"] is True
+    assert not stored.exists()
+    with pytest.raises(MulkiyaError, match="not found"):
+        letter_path(row["id"])
+
+
+def test_only_draft_or_approved_can_be_deleted(mkdir):
+    row = create_request(
+        {"plate": "1881", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "letter.pdf")
+    attach_letter(row["id"], "letter.pdf", kind="letter")
+    attach_letter(row["id"], "letter.pdf", kind="licence")
+    attach_letter(row["id"], "letter.pdf", kind="rep_card")
+    submit_request(row["id"])
+    with pytest.raises(MulkiyaError, match="only a draft or an approved"):
+        delete_request(row["id"], role="company")
+    with pytest.raises(MulkiyaError, match="only a company"):
+        delete_request(row["id"], role="reviewer-1")
+
+
 def test_reviewer_and_dg_gates(mkdir):
     row = create_request(
         {
@@ -141,8 +244,12 @@ def test_reviewer_and_dg_gates(mkdir):
         }
     )
     _pdf(letters_dir() / "letter.pdf")
-    attach_letter(row["id"], "letter.pdf")
+    attach_letter(row["id"], "letter.pdf", kind="letter")
+    attach_letter(row["id"], "letter.pdf", kind="licence")
+    attach_letter(row["id"], "letter.pdf", kind="rep_card")
     submitted = submit_request(row["id"])
+    assert submitted["status"] == "submitted"
+    submitted = evaluate_request(row["id"], {"years": 5, "multiplier_pct": 25}, role="evaluator")
     assert submitted["status"] == "in_review"
     assert submitted["snapshot"]["price"] == submitted["quote"]["price"]
     locked = submitted["snapshot"]["price"]
@@ -157,21 +264,77 @@ def test_reviewer_and_dg_gates(mkdir):
     mid = vote(row["id"], role="reviewer-3", decision="accept", remark="ok three")
     assert mid["status"] == "awaiting_dg"
 
-    mk_settings.save_settings({**mk_settings.load_settings(), "multiplier_pct": 50})
     done = decide(row["id"], role="dg", decision="accept", remark="final yes")
     assert done["status"] == "approved"
     assert done["snapshot"]["price"] == locked
     feed = list_feed()
     assert feed["adtr"] and feed["adtr"][0]["price"] == locked
-    assert feed["sms"] and "POC SMS stub" in feed["sms"][0]["message"]
+    assert feed["sms"] and "can complete ownership" in feed["sms"][0]["message"]
     assert letter_path(row["id"]).exists()
 
     child = recalculate(row["id"], role="admin")
     assert child["id"] != row["id"]
     assert child["parent_id"] == row["id"]
     assert child["status"] == "in_review"
-    assert child["snapshot"]["multiplier_pct"] == 50
-    assert child["snapshot"]["price"] != locked
+    assert child["snapshot"]["multiplier_pct"] == 25
+    assert child["snapshot"]["price"] == locked
+
+
+def _walk_to_dg(row_id: str):
+    evaluate_request(row_id, {"years": 5, "multiplier_pct": 25}, role="evaluator")
+    for i in (1, 2, 3):
+        vote(row_id, role=f"reviewer-{i}", decision="accept", remark="ok")
+    return decide(row_id, role="dg", decision="accept", remark="yes")
+
+
+def test_individual_finishes_on_tamm_and_company_at_the_service_centre(mkdir):
+    from src.mulkiya.workflow import mark_itc, tamm_step
+
+    person = create_request(
+        {
+            "plate": "1221",
+            "category_id": 4,
+            "pattern": "palindrome",
+            "years": 5,
+            "entity_name": "Amina",
+            "applicant": "individual",
+        }
+    )
+    submitted = submit_request(person["id"])
+    assert submitted["status"] == "submitted"
+    assert submitted["has_letter"] is False
+    approved = _walk_to_dg(person["id"])
+    assert approved["status"] == "approved"
+    feed = list_feed()
+    assert feed["adtr"][-1]["kind"] == "price"
+    assert "not yet sent" in feed["sms"][-1]["message"]
+    with pytest.raises(MulkiyaError, match="individual finishes on TAMM"):
+        mark_itc(person["id"], role="admin", signed=True, paid=True)
+    with pytest.raises(MulkiyaError, match="previous TAMM"):
+        tamm_step(person["id"], "pay", role="company")
+    tamm_step(person["id"], "open", role="company")
+    tamm_step(person["id"], "choose", role="company")
+    done = tamm_step(person["id"], "pay", role="company")
+    assert done["status"] == "completed"
+    assert done["tamm"]["open"] and done["tamm"]["pay"]
+    kinds = [item["kind"] for item in list_feed()["adtr"] if item["request_id"] == person["id"]]
+    assert kinds == ["price", "ownership"]
+
+    company = create_request(
+        {"plate": "1881", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "letter.pdf")
+    for kind in ("letter", "licence", "rep_card"):
+        attach_letter(company["id"], "letter.pdf", kind=kind)
+    submit_request(company["id"])
+    _walk_to_dg(company["id"])
+    with pytest.raises(MulkiyaError, match="only an individual"):
+        tamm_step(company["id"], "open", role="company")
+    saved = mark_itc(company["id"], role="admin", signed=True, paid=True)
+    assert saved["status"] == "completed"
+    assert saved["itc"]["signed"] is True and saved["itc"]["paid"] is True
+    company_kinds = [item["kind"] for item in list_feed()["adtr"] if item["request_id"] == company["id"]]
+    assert company_kinds == ["price", "ownership"]
 
 
 def test_assistant_cannot_vote_or_touch_sold_book(mkdir):
@@ -227,9 +390,19 @@ def test_api_quote_and_submit(mkdir):
         files={"file": ("letter.pdf", b"%PDF-1.1\n%%EOF\n", "application/pdf")},
     )
     assert up.status_code == 200
+    client.post(
+        f"/api/mulkiya/requests/{rid}/letter?kind=licence",
+        headers=headers,
+        files={"file": ("licence.pdf", b"%PDF-1.1\n%%EOF\n", "application/pdf")},
+    )
+    client.post(
+        f"/api/mulkiya/requests/{rid}/letter?kind=rep_card",
+        headers=headers,
+        files={"file": ("card.pdf", b"%PDF-1.1\n%%EOF\n", "application/pdf")},
+    )
     sub = client.post(f"/api/mulkiya/requests/{rid}/submit", headers=headers)
     assert sub.status_code == 200
-    assert sub.json()["status"] == "in_review"
+    assert sub.json()["status"] == "submitted"
 
 
 def test_entry_pages():

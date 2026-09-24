@@ -19,7 +19,9 @@ const Session = (() => {
       const role = String(obj.role || "").trim();
       const method = String(obj.method || "demo").trim();
       if (!name || !role) return null;
-      return { name, role, method };
+      const seen = Number(obj.seen) || 0;
+      if (seen && Date.now() - seen > 8 * 60 * 60 * 1000) return null;
+      return { name, role, method, seen: seen || Date.now() };
     } catch (e) {
       return null;
     }
@@ -27,7 +29,15 @@ const Session = (() => {
 
   function get() {
     try {
-      return parse(localStorage.getItem(KEY));
+      const raw = localStorage.getItem(KEY);
+      const sess = parse(raw);
+      if (!sess) {
+        if (raw) localStorage.removeItem(KEY);
+        return null;
+      }
+      sess.seen = Date.now();
+      localStorage.setItem(KEY, JSON.stringify(sess));
+      return sess;
     } catch (e) {
       return null;
     }
@@ -38,10 +48,12 @@ const Session = (() => {
       name: String((next && next.name) || "").trim(),
       role: String((next && next.role) || "company").trim(),
       method: String((next && next.method) || "demo").trim(),
+      seen: Date.now(),
     };
     if (!sess.name) sess.name = demoName(sess.role);
     try {
       localStorage.setItem(KEY, JSON.stringify(sess));
+      document.body.classList.toggle("is-company", false);
       localStorage.setItem(ROLE_KEY, sess.role);
     } catch (e) {
       /* ignore */
@@ -78,6 +90,7 @@ const Session = (() => {
 
   function demoName(role) {
     const id = String(role || "company");
+    if (id === "evaluator") return "Evaluator";
     if (id === "dg") return "Director General";
     if (id === "admin") return "ITC Admin";
     if (id.startsWith("reviewer-")) return "Reviewer " + id.slice("reviewer-".length);
@@ -89,6 +102,7 @@ const Session = (() => {
     const t = typeof I18n !== "undefined" ? I18n.t : (k) => k;
     const id = String(role || "");
     if (id === "company") return t("own_role_company");
+    if (id === "evaluator") return t("own_role_evaluator");
     if (id === "dg") return t("own_role_dg");
     if (id === "admin") return t("own_role_admin");
     if (id.startsWith("reviewer-")) return t("own_role_reviewer", { n: id.slice("reviewer-".length) });
@@ -107,6 +121,7 @@ const Session = (() => {
     const av = document.getElementById("user-av");
     const methodEl = document.getElementById("user-method");
     if (!s) return;
+    document.body.classList.toggle("is-company", false);
     if (nameEl) nameEl.textContent = s.name;
     if (roleEl) roleEl.textContent = roleLabel(s.role);
     if (av) av.textContent = initials(s.name);
@@ -128,20 +143,26 @@ const Session = (() => {
     if (!list || typeof I18n === "undefined") return;
     let ids = ["reviewer-1", "reviewer-2", "reviewer-3"];
     let names = [];
+    let users = [];
     try {
       const res = await fetch("/api/mulkiya/meta");
       const data = await res.json();
       if (Array.isArray(data.reviewer_ids) && data.reviewer_ids.length) ids = data.reviewer_ids;
       names = (data.settings && data.settings.reviewer_names) || [];
+      users = (data.settings && data.settings.users) || [];
     } catch (e) {
       /* keep defaults */
     }
-    const opts = [
-      ["company", I18n.t("own_role_company")],
-      ...ids.map((id, i) => [id, names[i] || I18n.t("own_role_reviewer", { n: i + 1 })]),
-      ["dg", I18n.t("own_role_dg")],
-      ["admin", I18n.t("own_role_admin")],
-    ];
+    users = users.filter((u) => u && u.role && u.name);
+    const opts = users.length
+      ? users.map((u) => [u.role, u.name])
+      : [
+          ["company", I18n.t("own_role_company")],
+          ["evaluator", I18n.t("own_role_evaluator")],
+          ...ids.map((id, i) => [id, names[i] || I18n.t("own_role_reviewer", { n: i + 1 })]),
+          ["dg", I18n.t("own_role_dg")],
+          ["admin", I18n.t("own_role_admin")],
+        ];
     const s = get();
     list.innerHTML = opts
       .map(

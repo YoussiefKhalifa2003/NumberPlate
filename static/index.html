@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app41" />
+  <link rel="stylesheet" href="/static/styles.css?v=app59" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -192,6 +192,43 @@
             <option value="5">5</option>
           </select>
         </label>
+        <label>
+          <span data-i18n="pattern">Pattern</span>
+          <select id="market-pattern">
+            <option value="" data-i18n="any">Any</option>
+            <option value="repdigit" data-i18n="pat_repdigit">All same digits</option>
+            <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
+            <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
+            <option value="sequence" data-i18n="pat_sequence">Sequence</option>
+            <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
+            <option value="year" data-i18n="pat_year">Looks like a year</option>
+            <option value="run" data-i18n="pat_run">Run of identical digits</option>
+          </select>
+        </label>
+        <label>
+          <span data-i18n="sold_via">Sold via</span>
+          <select id="market-channel">
+            <option value="" data-i18n="any">Any</option>
+            <option value="live" data-i18n="channel_live">Live</option>
+            <option value="electronic" data-i18n="channel_electronic">Electronic</option>
+          </select>
+        </label>
+        <label>
+          <span data-i18n="price_min">Price from</span>
+          <input id="market-price-min" type="number" min="0" inputmode="numeric" />
+        </label>
+        <label>
+          <span data-i18n="price_max">Price to</span>
+          <input id="market-price-max" type="number" min="0" inputmode="numeric" />
+        </label>
+        <label>
+          <span data-i18n="date_from">Sold from</span>
+          <input id="market-date-from" type="date" />
+        </label>
+        <label>
+          <span data-i18n="date_to">Sold to</span>
+          <input id="market-date-to" type="date" />
+        </label>
         <button type="button" class="open-book market-clear" id="market-clear" hidden data-i18n="clear_filters">Clear filters</button>
       </form>
 
@@ -233,6 +270,7 @@
                 <option value="n" data-i18n="show_n">Sales</option>
               </select>
             </label>
+            <button type="button" class="open-book usage-reset" id="usage-reset" hidden data-i18n="reset_view">Reset view</button>
           </div>
         </div>
         <div id="chart-usage" class="usage-plot"></div>
@@ -402,6 +440,26 @@
               <option value="5" data-i18n="digit_5">5 digits</option>
             </select>
           </label>
+          <label id="av-cat-wrap">
+            <span data-i18n="category">Category</span>
+            <select id="av-category">
+              <option value="" data-i18n="any">Any</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="pattern">Pattern</span>
+            <select id="av-pattern">
+              <option value="" data-i18n="any">Any</option>
+              <option value="repdigit" data-i18n="pat_repdigit">All same digits</option>
+              <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
+              <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
+              <option value="sequence" data-i18n="pat_sequence">Sequence</option>
+              <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
+              <option value="year" data-i18n="pat_year">Year</option>
+              <option value="run" data-i18n="pat_run">Run</option>
+              <option value="other" data-i18n="pat_other">No special pattern</option>
+            </select>
+          </label>
           <label>
             <span data-i18n="plate">Plate</span>
             <input id="av-q" type="search" placeholder="12345" maxlength="5" />
@@ -417,7 +475,7 @@
             <col class="av-c-cat" />
             <col class="av-c-digits" />
             <col class="av-c-pattern" />
-            <col class="av-c-typical" />
+            <col class="av-c-estimate" />
           </colgroup>
           <thead>
             <tr>
@@ -427,10 +485,10 @@
               <th data-i18n="col_digits">Digits</th>
               <th data-i18n="col_pattern">Pattern</th>
               <th class="th-tip">
-                <span data-i18n="col_typical">Typical sold</span>
-                <button type="button" class="qmark" data-i18n-aria="typical_tip">
+                <span data-i18n="col_estimate">Estimated price</span>
+                <button type="button" class="qmark" data-i18n-aria="estimate_col_tip">
                   <span aria-hidden="true">?</span>
-                  <span class="qmark-pop" role="tooltip" data-i18n="typical_tip">The middle auction price for the same kind, number of digits, and category. Half of those sales were higher and half were lower.</span>
+                  <span class="qmark-pop" role="tooltip" data-i18n="estimate_col_tip">The estimated auction price for this plate, from the same model as Estimate.</span>
                 </button>
               </th>
             </tr>
@@ -441,7 +499,7 @@
 
       <div class="fit-foot">
         <div class="foot-notes">
-          <p class="table-hint" data-i18n="unsold_hint">Still in the inventory files, never sold at auction. Typical sold is the middle price of premium sales of that length and category. Click a row for a full estimate.</p>
+          <p class="table-hint" data-i18n="unsold_hint">Still in the inventory files, never sold at auction. Estimated price is this plate's auction estimate. Click a row for the full estimate.</p>
         </div>
         <div class="pager">
           <button type="button" id="av-prev" data-i18n="prev">Previous</button>
@@ -866,6 +924,9 @@
             <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
             <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
             <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
+            <option value="sequence" data-i18n="pat_sequence">Sequence</option>
+            <option value="year" data-i18n="pat_year">Looks like a year</option>
+            <option value="run" data-i18n="pat_run">Run of identical digits</option>
           </select>
         </label>
         <div class="compare-presets">
@@ -960,6 +1021,19 @@
 
       <div class="kpi-strip" id="books-kpis"></div>
 
+      <div class="usage-card books-line-card" id="books-line-card">
+        <div class="usage-head">
+          <div class="usage-headings">
+            <h2 id="books-line-title" data-i18n="books_line">When they moved</h2>
+            <p class="chart-lead" id="books-line-lead"></p>
+            <div class="books-line-stats" id="books-line-stats"></div>
+          </div>
+          <button type="button" class="open-book usage-reset" id="books-line-reset" hidden data-i18n="reset_view">Reset view</button>
+        </div>
+        <div id="books-line" class="books-line-plot"></div>
+        <p class="books-line-hint" data-i18n="books_line_hint">Point out any point for the exact count. Click to open it.</p>
+      </div>
+
       <div class="dash-bottom books-insight">
         <div class="chart-block" id="books-overlap">
           <h2 data-i18n="books_overlap">Where the same plate shows up</h2>
@@ -967,7 +1041,6 @@
             Out of the plate and category pairs in the transfers file. These are separate facts about one plate, not a total.
           </p>
           <div id="books-overlap-list" class="chart-mount"></div>
-          <p class="file-cite" id="books-cite"></p>
         </div>
         <div class="chart-block" id="books-moves">
           <h2 data-i18n="books_moves">How many times they moved</h2>
@@ -977,6 +1050,7 @@
           <div id="books-moves-list" class="chart-mount"></div>
         </div>
       </div>
+      <p class="file-cite books-price-note" id="books-cite"></p>
 
       <div class="books-table-card">
         <div class="books-head">
@@ -1156,15 +1230,15 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/session.js?v=app9"></script>
+  <script src="/static/session.js?v=app13"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai103"></script>
+  <script src="/static/i18n.js?v=ai116"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/charts.js?v=ai91"></script>
+  <script src="/static/charts.js?v=ai98"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai101"></script>
-  <script src="/static/strategy.js?v=ai70"></script>
-  <script src="/static/mulkiya.js?v=ai90"></script>
-  <script src="/static/assistant.js?v=ai75"></script>
+  <script src="/static/app.js?v=ai117"></script>
+  <script src="/static/strategy.js?v=ai71"></script>
+  <script src="/static/mulkiya.js?v=ai106"></script>
+  <script src="/static/assistant.js?v=ai78"></script>
 </body>
 </html>

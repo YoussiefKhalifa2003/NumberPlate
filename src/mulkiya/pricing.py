@@ -27,6 +27,7 @@ def quote_price(
     category_id: int,
     pattern: str | None = None,
     years: int | None = None,
+    multiplier_pct: int | None = None,
     as_of: str | date | None = None,
     settings: dict | None = None,
 ) -> dict:
@@ -52,9 +53,18 @@ def quote_price(
     hi = int(cfg.get("years_max") or MAX_YEARS)
     if lookback < lo or lookback > hi:
         raise QuoteError(f"years must be between {lo} and {hi}")
+    year_options = [int(n) for n in (cfg.get("year_options") or [])]
+    if year_options and lookback not in year_options:
+        raise QuoteError("years are not in the admin list")
+    try:
+        pct = int(multiplier_pct if multiplier_pct is not None else cfg["multiplier_pct"])
+    except (TypeError, ValueError) as exc:
+        raise QuoteError("percentage must be a number") from exc
+    percent_options = [int(n) for n in (cfg.get("percent_options") or [])]
+    if percent_options and pct not in percent_options:
+        raise QuoteError("percentage is not in the admin list")
     day = _as_of(as_of)
     rows = matching_sales(category_id=cid, pattern=pat, years=lookback, as_of=day)
-    pct = int(cfg["multiplier_pct"])
     n_sales = len(rows)
     if n_sales == 0:
         return {

@@ -1,9 +1,53 @@
 {
   "multiplier_pct": 25,
-  "default_years": 5,
+  "default_years": 3,
   "years_min": 1,
   "years_max": 10,
-  "include_category_10": false,
+  "year_options": [
+    3,
+    5
+  ],
+  "percent_options": [
+    25,
+    30
+  ],
+  "include_category_10": true,
   "reviewer_count": 3,
-  "reviewer_names": ["Reviewer 1", "Reviewer 2", "Reviewer 3"]
+  "reviewer_names": [
+    "Reviewer 1",
+    "Reviewer 2",
+    "Reviewer 3"
+  ],
+  "support_contact": "",
+  "extra_docs": [],
+  "users": [
+    {
+      "name": "Company",
+      "role": "company"
+    },
+    {
+      "name": "Evaluator",
+      "role": "evaluator"
+    },
+    {
+      "name": "Reviewer 1",
+      "role": "reviewer-1"
+    },
+    {
+      "name": "Reviewer 2",
+      "role": "reviewer-2"
+    },
+    {
+      "name": "Reviewer 3",
+      "role": "reviewer-3"
+    },
+    {
+      "name": "Director General",
+      "role": "dg"
+    },
+    {
+      "name": "ITC admin",
+      "role": "admin"
+    }
+  ]
 }

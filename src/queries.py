@@ -80,6 +80,7 @@ def sold_query(
     auction: str = "",
     year: str = "",
     sort: str = "date",
+    mix: bool = True,
 ) -> pd.DataFrame:
     """Filter the sold book. Exact plate match on q. Does not paginate."""
     if channel and channel not in SOLD_CHANNELS:
@@ -118,12 +119,24 @@ def sold_query(
             ascending=[False, False, True, False],
         )
     ranked = ranked.drop(columns=["_kind_i", "_auc"])
-    if plate_type == "all":
+    if plate_type == "all" and mix:
         ranked = _deal_kinds(
             ranked,
             _mix_seed(digits, category_id, channel, pattern, q, auction, year, sort),
         )
     return ranked
+
+
+UNSOLD_PATTERNS = (
+    "repdigit",
+    "palindrome",
+    "round",
+    "sequence",
+    "paired",
+    "year",
+    "run",
+    "other",
+)
 
 
 def available_query(
@@ -132,6 +145,7 @@ def available_query(
     plate_type: str = "all",
     digits: int | None = None,
     category_id: int | None = None,
+    pattern: str = "",
     q: str = "",
 ) -> pd.DataFrame:
     """Filter unsold stock. Exact plate match on q. Does not paginate."""
@@ -142,6 +156,13 @@ def available_query(
         view = view[view["n_digits"] == int(digits)]
     if category_id is not None and plate_type in ("private", "all"):
         view = view[view["category_id"] == int(category_id)]
+    pat = str(pattern or "").strip()
+    if pat:
+        if pat not in UNSOLD_PATTERNS:
+            raise QueryError("Unknown pattern")
+        from src.mulkiya.patterns import suggest_pattern
+
+        view = view[view["plate_number"].map(lambda n: suggest_pattern(n) == pat)]
     q_s = str(q or "").strip()
     if q_s.isdigit():
         view = view[view["plate_number"] == int(q_s)]

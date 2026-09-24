@@ -6,7 +6,7 @@ from copy import deepcopy
 
 from .store import SETTINGS_NAME, locked, read_json, write_json
 
-BASE_CATEGORIES = (4, 5, 6, 7, 8, 9)
+BASE_CATEGORIES = (4, 5, 6, 7, 8, 9, 10)
 KINDS = ("private", "classic", "motorcycle", "government")
 ENTITY_TYPES = ("private", "government", "semi_government", "other")
 DEFAULT_REVIEWER_COUNT = 3
@@ -23,9 +23,22 @@ def default_settings() -> dict:
         "default_years": 5,
         "years_min": MIN_YEARS,
         "years_max": MAX_YEARS,
-        "include_category_10": False,
+        "year_options": [3, 5, 10],
+        "percent_options": [25],
+        "include_category_10": True,
         "reviewer_count": n,
         "reviewer_names": [f"Reviewer {i}" for i in range(1, n + 1)],
+        "support_contact": "",
+        "extra_docs": [],
+        "users": [
+            {"name": "Company", "role": "company"},
+            {"name": "Evaluator", "role": "evaluator"},
+            {"name": "Reviewer 1", "role": "reviewer-1"},
+            {"name": "Reviewer 2", "role": "reviewer-2"},
+            {"name": "Reviewer 3", "role": "reviewer-3"},
+            {"name": "Director General", "role": "dg"},
+            {"name": "ITC admin", "role": "admin"},
+        ],
     }
 
 
@@ -44,6 +57,33 @@ def _clamp_settings(raw: dict) -> dict:
     except (TypeError, ValueError):
         years = out["default_years"]
     years = max(MIN_YEARS, min(MAX_YEARS, years))
+    year_options = _int_list(raw.get("year_options"), out["year_options"], MIN_YEARS, MAX_YEARS)
+    if years not in year_options:
+        year_options.append(years)
+        year_options.sort()
+    percent_options = _int_list(raw.get("percent_options"), out["percent_options"], 1, 200)
+    if pct not in percent_options:
+        percent_options.append(pct)
+        percent_options.sort()
+    extra_docs = []
+    for item in raw.get("extra_docs") or []:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("label") or "").strip()
+        entity = str(item.get("entity_type") or "all").strip() or "all"
+        if label:
+            extra_docs.append({"entity_type": entity, "label": label})
+    users = []
+    for item in raw.get("users") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        role = str(item.get("role") or "").strip()
+        if name and role:
+            users.append({"name": name, "role": role})
+    if not users:
+        users = list(out["users"])
+    support = str(raw.get("support_contact") or "").strip()
     try:
         n = int(raw.get("reviewer_count", out["reviewer_count"]))
     except (TypeError, ValueError):
@@ -59,12 +99,31 @@ def _clamp_settings(raw: dict) -> dict:
         {
             "multiplier_pct": pct,
             "default_years": years,
-            "include_category_10": bool(raw.get("include_category_10")),
+            "year_options": year_options,
+            "percent_options": percent_options,
+            "include_category_10": True,
             "reviewer_count": n,
             "reviewer_names": clean[:n],
+            "support_contact": support,
+            "extra_docs": extra_docs,
+            "users": users,
         }
     )
     return out
+
+
+def _int_list(raw, fallback: list[int], lo: int, hi: int) -> list[int]:
+    if not isinstance(raw, list) or not raw:
+        return list(fallback)
+    out = []
+    for item in raw:
+        try:
+            n = int(item)
+        except (TypeError, ValueError):
+            continue
+        if lo <= n <= hi and n not in out:
+            out.append(n)
+    return sorted(out) or list(fallback)
 
 
 def load_settings() -> dict:
@@ -80,11 +139,7 @@ def save_settings(raw: dict) -> dict:
 
 
 def allowed_categories(settings: dict | None = None) -> list[int]:
-    cfg = settings if settings is not None else load_settings()
-    cats = list(BASE_CATEGORIES)
-    if cfg.get("include_category_10"):
-        cats.append(10)
-    return cats
+    return list(BASE_CATEGORIES)
 
 
 def reviewer_ids(settings: dict | None = None) -> list[str]:

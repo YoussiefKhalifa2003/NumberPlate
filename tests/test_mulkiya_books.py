@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.mulkiya.books import activity, lookup, mover_facets, movers, reset_books, use_frames
+from src.mulkiya.books import activity, lookup, move_line, mover_facets, movers, reset_books, use_frames
 from src.mulkiya.pricing import quote_price
 from src.mulkiya import settings as mk_settings
 from src.mulkiya.store import letters_dir, reset_dir, write_json
@@ -131,7 +131,9 @@ def test_stock_blocks_submit_transfer_only_does_not(frames):
         {"plate": "3000", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
     )
     _pdf(letters_dir() / "a.pdf")
-    attach_letter(row["id"], "a.pdf")
+    attach_letter(row["id"], "a.pdf", kind="letter")
+    attach_letter(row["id"], "a.pdf", kind="licence")
+    attach_letter(row["id"], "a.pdf", kind="rep_card")
     with pytest.raises(MulkiyaError, match="already in the ownership extract"):
         submit_request(row["id"])
 
@@ -142,9 +144,11 @@ def test_stock_blocks_submit_transfer_only_does_not(frames):
         {"plate": "2000", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
     )
     _pdf(letters_dir() / "b.pdf")
-    attach_letter(other["id"], "b.pdf")
+    attach_letter(other["id"], "b.pdf", kind="letter")
+    attach_letter(other["id"], "b.pdf", kind="licence")
+    attach_letter(other["id"], "b.pdf", kind="rep_card")
     submitted = submit_request(other["id"])
-    assert submitted["status"] == "in_review"
+    assert submitted["status"] == "submitted"
 
 
 def test_five_transfers_keep_first_last_and_latest_pattern(frames):
@@ -243,6 +247,21 @@ def test_mover_row_keeps_the_three_facts_apart(frames):
     assert "price" not in row and "sale_price" not in row
 
 
+def test_move_line_marks_the_busiest_year_and_opens_its_days(frames):
+    _load()
+    years = move_line()
+    assert years["grain"] == "year"
+    assert years["peak"] == {"year": 2025, "n": 3, "partial": False}
+    assert [p for p in years["points"] if p["peak"]][0]["year"] == 2025
+    assert years["points"][-1]["partial"] is True
+    months = {p["month"]: p["n"] for p in move_line(year=2025)["points"]}
+    assert months[1] == 1 and months[4] == 1 and months[6] == 1 and months[2] == 0
+    days = move_line(year=2024, month=1)
+    assert days["grain"] == "day"
+    assert len(days["points"]) == 31
+    assert days["points"][0] == {"day": 1, "n": 1}
+
+
 def test_mover_facets_count_keys_not_events(frames):
     _load()
     facets = mover_facets()
@@ -260,6 +279,8 @@ def test_overlap_counts_transfer_keys_only(frames):
     assert ov["on_stock"] == 1
     assert ov["granted"] == 0
     assert ov["auction"] == 0
+    # 141/8 is on stock; 2000/4 is in none of the other two extracts.
+    assert ov["none_of_three"] == 1
 
 
 def test_auction_line_is_latest_sale_only(frames):

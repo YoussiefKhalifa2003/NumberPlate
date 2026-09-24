@@ -307,12 +307,42 @@ def _year_bars(view: pd.DataFrame) -> list[dict]:
     return rows
 
 
+def auction_pattern_prices(limit: int = 6) -> list[dict]:
+    """Auction average and middle price for pattern and category. Not a transfer price."""
+    _, sold, _ = load_artifacts()
+    if sold is None or sold.empty or "_trend_pattern" not in sold.columns:
+        return []
+    rows = []
+    for (pat, cid), group in sold.groupby(["_trend_pattern", "category_id"], dropna=False):
+        try:
+            category = int(cid)
+        except (TypeError, ValueError):
+            continue
+        if str(pat) in ("", "none", "786", "run") or category < 4 or len(group) < 25:
+            continue
+        rows.append(
+            {
+                "pattern": str(pat),
+                "category_id": category,
+                "n": int(len(group)),
+                "average": _money(group["sale_value"].mean()),
+                "median": _money(group["sale_value"].median()),
+            }
+        )
+    rows.sort(key=lambda row: (-row["n"], row["pattern"], row["category_id"]))
+    return rows[:limit]
+
+
 def overview(
     plate_type: str = "private",
     digits: int | None = None,
     year: int | str | None = None,
     channel: str | None = None,
     pattern: str | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
 ) -> dict:
     _, sold, inv = load_artifacts()
     base = _filter(sold, plate_type, digits)
@@ -326,6 +356,14 @@ def overview(
     scoped = view
     view = filter_sales(view, channel, pattern)
     yoy_src = filter_sales(yoy_src, channel, pattern)
+    if price_min is not None:
+        view = view[view["sale_value"] >= int(price_min)]
+    if price_max is not None:
+        view = view[view["sale_value"] <= int(price_max)]
+    if date_from:
+        view = view[view["sale_date"] >= pd.Timestamp(date_from)]
+    if date_to:
+        view = view[view["sale_date"] <= pd.Timestamp(date_to) + pd.Timedelta(days=1)]
     # Channel / pattern / digit / kind charts keep all rows so a click can toggle.
     channel_src = filter_sales(scoped, None, pattern)
     pattern_src = filter_sales(scoped, channel, None)
@@ -754,6 +792,12 @@ def filter_sales(
         out = out[elec] if channel == "electronic" else out[~elec]
     if pattern in ("repdigit", "palindrome", "round", "paired"):
         out = out[_pattern_mask(out, pattern)]
+    elif pattern == "year" and "_trend_pattern" in out.columns:
+        out = out[out["_trend_pattern"] == "year"]
+    elif pattern == "run" and "_trend_pattern" in out.columns:
+        out = out[out["_trend_pattern"] == "run"]
+    elif pattern == "sequence" and "_trend_pattern" in out.columns:
+        out = out[out["_trend_pattern"].isin(["ascending", "descending"])]
     return out
 
 

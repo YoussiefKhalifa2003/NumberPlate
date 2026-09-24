@@ -288,6 +288,13 @@ function fillCategories(cats) {
     || cats[0];
   if (preferred) sel.value = preferred.category_id;
   if ($("plate-type").value === "private") $("plate-cat-chip").textContent = $("category").value;
+  const avCat = $("av-category");
+  if (avCat) {
+    const keepAv = avCat.value;
+    const any = `<option value="">${t("any")}</option>`;
+    avCat.innerHTML = any + html;
+    avCat.value = [...avCat.options].some((o) => o.value === keepAv) ? keepAv : "";
+  }
 }
 
 function syncFit(tab) {
@@ -681,7 +688,7 @@ function renderResult(data) {
   $("slip-conf").textContent = t(`conf_${data.confidence}`) || t("conf_low");
   const caveats = (data.caveats || []).map((c) => I18n.tx(c)).filter(Boolean);
   $("slip-caveat").textContent = caveats.join(" ");
-  $("slip-note").textContent = I18n.tx(data.blend_note);
+  $("slip-note").textContent = t("estimate_plain") + " " + (I18n.tx(data.blend_note) || "");
   $("why-list").innerHTML = (data.reasons || []).map((r) => `<li>${I18n.tx(r)}</li>`).join("");
 
   const exact = $("proof-exact");
@@ -814,6 +821,8 @@ async function loadAvailable() {
     limit: String(avState.limit),
   });
   if ($("av-digits").value) params.set("digits", $("av-digits").value);
+  if ($("av-category") && $("av-category").value) params.set("category_id", $("av-category").value);
+  if ($("av-pattern") && $("av-pattern").value) params.set("pattern", $("av-pattern").value);
   if ($("av-q").value.trim()) params.set("q", $("av-q").value.trim());
   const data = await jget("/api/available?" + params.toString());
   // A newer load started while this one was in flight; its filters win.
@@ -822,6 +831,8 @@ async function loadAvailable() {
   const kind = $("av-type").value;
   const showCat = kind === "private" || kind === "all";
   $("available-table").classList.toggle("hide-cat", !showCat);
+  const catWrap = $("av-cat-wrap");
+  if (catWrap) catWrap.hidden = !showCat;
   $("available-table").classList.toggle("hide-kind", kind !== "all");
   const tb = document.querySelector("#available-table tbody");
   if (!data.rows.length) {
@@ -836,7 +847,7 @@ async function loadAvailable() {
         <td class="col-cat">${I18n.categoryTitle(r.category_id, r.category_title)}</td>
         <td>${r.n_digits}</td>
         <td>${r.distinction_grade || ""}</td>
-        <td class="paid">${r.typical_sold ? aed(r.typical_sold) : t("dash")}</td>
+        <td class="paid">${r.estimated_price ? aed(r.estimated_price) : t("dash")}</td>
       </tr>`;
       })
       .join("");
@@ -913,6 +924,10 @@ function marketSliceQuery(extra) {
   if (marketDigits()) q.set("digits", marketDigits());
   if (marketUi.channelPick) q.set("channel", marketUi.channelPick);
   if (marketUi.patternPick) q.set("pattern", marketUi.patternPick);
+  if (marketUi.priceMin) q.set("price_min", String(marketUi.priceMin));
+  if (marketUi.priceMax) q.set("price_max", String(marketUi.priceMax));
+  if (marketUi.dateFrom) q.set("date_from", marketUi.dateFrom);
+  if (marketUi.dateTo) q.set("date_to", marketUi.dateTo);
   if (!omitYear) {
     if (extraIn.year != null && extraIn.year !== false) q.set("year", String(extraIn.year));
     else if (marketUi.year && marketUi.year !== ALL_YEARS) q.set("year", String(marketUi.year));
@@ -1001,12 +1016,22 @@ function marketSliceLabel() {
 }
 
 function marketSliced() {
-  return marketKind() !== "all" || Boolean(marketDigits()) || Boolean(marketUi.channelPick) || Boolean(marketUi.patternPick);
+  return marketKind() !== "all" || Boolean(marketDigits()) || Boolean(marketUi.channelPick) || Boolean(marketUi.patternPick) || Boolean(marketUi.priceMin) || Boolean(marketUi.priceMax) || Boolean(marketUi.dateFrom) || Boolean(marketUi.dateTo);
 }
 
 function clearMarketSlice() {
   $("market-type").value = "all";
   $("market-digits").value = "";
+  if ($("market-pattern")) $("market-pattern").value = "";
+  if ($("market-channel")) $("market-channel").value = "";
+  if ($("market-price-min")) $("market-price-min").value = "";
+  if ($("market-price-max")) $("market-price-max").value = "";
+  if ($("market-date-from")) $("market-date-from").value = "";
+  if ($("market-date-to")) $("market-date-to").value = "";
+  marketUi.priceMin = null;
+  marketUi.priceMax = null;
+  marketUi.dateFrom = "";
+  marketUi.dateTo = "";
   clearMarketPicks();
   marketUi.year = ALL_YEARS;
   marketUi.month = null;
@@ -1059,7 +1084,6 @@ function renderKpis(ov) {
       rec ? `data-kpi="record" data-n="${rec.plate_number}" data-t="${rec.plate_type}" data-c="${rec.category_id}"` : "",
       { tone: "record", foot: rec ? prettyDate(rec.sale_date) : t("dash") }
     ),
-    kpiCell(t("kpi_nights"), (ov.n_auctions || 0).toLocaleString("en-AE"), "", "market", "", { tone: "nights", foot: t("kpi_in_view") }),
     kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub"), "unsold", 'data-kpi="unsold"', { tone: "unsold", foot: t("kpi_unsold_foot") }),
   ].join("");
   renderTopSales(ov);
@@ -1299,10 +1323,28 @@ function renderUsageChart() {
   });
 }
 
+function chartDrilled() {
+  return marketUi.year !== ALL_YEARS || Boolean(marketUi.month) || marketUi.hidden.size > 0;
+}
+
+function resetChartView() {
+  marketUi.year = ALL_YEARS;
+  marketUi.month = null;
+  marketUi.eventKey = null;
+  marketUi.events = {};
+  marketUi.hidden = new Set();
+  marketUi.focus = null;
+  const nights = $("auction-nights");
+  if (nights) nights.hidden = true;
+  loadMarket({ force: true, timeline: false });
+}
+
 function renderUsage() {
   const s = marketUi.series;
   const y = marketUi.year;
   const m = marketUi.month;
+  const reset = $("usage-reset");
+  if (reset) reset.hidden = !chartDrilled();
   const group = t("group_" + $("usage-group").value);
   const countMode = $("usage-metric").value === "n";
   fillChartFilters();
@@ -1508,6 +1550,11 @@ async function loadMarket(opts = {}) {
     }
     const [ov, tl] = await Promise.all(jobs);
     if (seq !== marketUi.loadSeq) return;
+    try {
+      ov.ownership = await jget("/api/mulkiya/counts");
+    } catch (e) {
+      ov.ownership = null;
+    }
     marketUi.ov = ov;
     if (tl) {
       marketUi.tl = tl;
@@ -1552,7 +1599,7 @@ async function loadRecentSales() {
     return;
   }
   try {
-    const data = await jget("/api/sold?sort=date&limit=4");
+    const data = await jget("/api/sold?sort=date&limit=4&mix=false");
     const rows = data.rows || [];
     if (!rows.length) {
       box.hidden = true;
@@ -1560,8 +1607,8 @@ async function loadRecentSales() {
     }
     wrap.innerHTML = rows
       .map(
-        (r) => `<button type="button" class="recent-card" data-recent-n="${r.plate_number}" data-recent-cat="${r.category_id}">
-          ${plateFace({ plate_number: r.plate_number, category_id: r.category_id, plate_type: "private" }, "nano")}
+        (r) => `<button type="button" class="recent-card" data-recent-n="${r.plate_number}" data-recent-kind="${r.plate_type}" data-recent-cat="${r.category_id}">
+          ${plateFace({ plate_number: r.plate_number, category_id: r.category_id, plate_type: r.plate_type }, "nano")}
           <span class="recent-price">${aed(r.sale_value)}</span>
           <span class="recent-date">${shortSaleDate(r.sale_date)}</span>
         </button>`
@@ -1671,7 +1718,7 @@ function refreshLang() {
 }
 
 /* Ownership books: the three ADTR extracts, read only. No amounts in those files. */
-const booksUi = { seeded: false, offset: 0, limit: 25, total: 0, open: null, activity: null, facets: null, rows: null, seq: 0 };
+const booksUi = { seeded: false, offset: 0, limit: 25, total: 0, open: null, activity: null, facets: null, rows: null, lineYear: null, lineMonth: null, lineSeq: 0, seq: 0 };
 
 function booksRole() {
   try {
@@ -1700,6 +1747,24 @@ async function loadBooks() {
     renderBooksHead(activity, facets);
     fillBooksFilters(facets);
     loadMovers();
+    loadMoveLine();
+    try {
+      const prices = await jget("/api/market/pattern-prices");
+      const cite = $("books-cite");
+      if (cite && cite.parentElement) {
+        let note = document.getElementById("books-prices");
+        if (!note) {
+          note = document.createElement("p");
+          note.id = "books-prices";
+          note.className = "file-cite books-price-note";
+          cite.insertAdjacentElement("afterend", note);
+        }
+        const bits = ((prices && prices.rows) || []).slice(0, 3).map((r) => `${I18n.pattern(r.pattern)} · ${t("category_n", { n: r.category_id })}: ${aed(r.median)}`);
+        note.textContent = bits.length ? t("books_auction_prices") + " " + bits.join("  ·  ") : "";
+      }
+    } catch (e) {
+      /* Auction comparables are extra. The extracts still load. */
+    }
   } catch (e) {
     booksUi.seeded = false;
     const box = $("books-kpis");
@@ -1734,6 +1799,7 @@ function renderBooksHead(a, facets) {
       { label: t("books_in_stock"), value: ov.on_stock, note: `${pct(ov.on_stock)}%`, color: Charts.PALETTE[0] },
       { label: t("books_in_grants"), value: ov.granted, note: `${pct(ov.granted)}%`, color: Charts.PALETTE[1] },
       { label: t("books_in_auction"), value: ov.auction, note: `${pct(ov.auction)}%`, color: Charts.PALETTE[2] },
+      { label: t("books_in_none"), value: ov.none_of_three, note: `${pct(ov.none_of_three)}%`, color: Charts.PALETTE[3] },
     ],
     { format: "count", labelWidth: "150px" }
   );
@@ -1742,6 +1808,96 @@ function renderBooksHead(a, facets) {
     plates: Number(ov.transfer_plates || 0).toLocaleString("en-AE"),
   });
   renderMoveSpread(facets);
+}
+
+function movePointLabel(point, grain) {
+  if (grain === "month") return I18n.monthName(point.month);
+  if (grain === "day") return String(point.day);
+  return String(point.year);
+}
+
+async function loadMoveLine() {
+  const mount = $("books-line");
+  if (!mount) return;
+  const seq = ++booksUi.lineSeq;
+  const params = new URLSearchParams();
+  if (booksUi.lineYear) params.set("year", String(booksUi.lineYear));
+  if (booksUi.lineMonth) params.set("month", String(booksUi.lineMonth));
+  let data;
+  try {
+    data = await booksGet("/api/mulkiya/moves/line" + (params.toString() ? "?" + params.toString() : ""));
+  } catch (e) {
+    return;
+  }
+  if (seq !== booksUi.lineSeq) return;
+  const points = (data.points || []).map((p) => ({
+    ...p,
+    label: movePointLabel(p, data.grain),
+    partialLabel: p.partial ? t("books_line_partial", { year: p.year }) : "",
+  }));
+  const peak = data.peak;
+  const title = $("books-line-title");
+  const lead = $("books-line-lead");
+  const reset = $("books-line-reset");
+  const stats = $("books-line-stats");
+  const total = points.reduce((s, p) => s + (Number(p.n) || 0), 0);
+  const chips = [];
+  if (data.grain === "day") {
+    if (title) title.textContent = t("books_line_days", { month: I18n.monthName(booksUi.lineMonth), year: booksUi.lineYear });
+    if (lead) lead.textContent = "";
+  } else if (data.grain === "month") {
+    if (title) title.textContent = String(booksUi.lineYear);
+    if (lead) lead.textContent = t("books_line_months", { year: booksUi.lineYear });
+    chips.push({ label: t("books_line_total"), value: total.toLocaleString("en-AE") });
+    const withSales = points.filter((p) => p.n > 0).length || 1;
+    chips.push({ label: t("books_line_avg_month"), value: Math.round(total / withSales).toLocaleString("en-AE") });
+  } else {
+    if (title) title.textContent = t("books_line");
+    if (lead && peak) {
+      const note = t("books_line_years", { year: peak.year, n: Number(peak.n).toLocaleString("en-AE") });
+      const partialRow = (data.points || []).find((p) => p.partial);
+      lead.textContent = note + (partialRow ? " " + t("books_line_partial", { year: partialRow.year }) : "");
+    }
+    chips.push({ label: t("books_line_total"), value: total.toLocaleString("en-AE") });
+    if (peak) chips.push({ label: t("books_line_peak"), value: `${peak.year} · ${Number(peak.n).toLocaleString("en-AE")}`, tone: true });
+    const fullYears = points.filter((p) => !p.partial && p.n);
+    if (fullYears.length >= 2) {
+      const prev = fullYears[fullYears.length - 2];
+      const last = fullYears[fullYears.length - 1];
+      const pct = prev.n ? Math.round(((last.n - prev.n) / prev.n) * 100) : 0;
+      chips.push({ label: t("books_yoy"), value: `${prev.year}→${last.year} ${pct > 0 ? "+" : ""}${pct}%` });
+    }
+    if (fullYears.length) {
+      const proj = Math.round(fullYears.reduce((s, p) => s + Number(p.n), 0) / fullYears.length);
+      chips.push({ label: t("books_proj"), value: proj.toLocaleString("en-AE") });
+    }
+    chips.push({ label: t("books_line_avg"), value: Math.round(total / Math.max(points.length, 1)).toLocaleString("en-AE") });
+    if (data.busiest_month) {
+      chips.push({
+        label: t("books_busy_month"),
+        value: `${I18n.monthName(data.busiest_month.month)} ${data.busiest_month.year} · ${Number(data.busiest_month.n).toLocaleString("en-AE")}`,
+      });
+    }
+  }
+  if (stats) {
+    stats.innerHTML = chips
+      .map((c) => `<span class="line-chip${c.tone ? " is-peak" : ""}"><em>${c.label}</em><b>${c.value}</b></span>`)
+      .join("");
+  }
+  if (reset) reset.hidden = !booksUi.lineYear;
+  Charts.moveLine(mount, points, {
+    peakLabel: t("books_most"),
+    showValues: data.grain !== "day",
+    onClick: data.grain === "day" ? null : (row) => {
+      if (data.grain === "year") {
+        booksUi.lineYear = row.year;
+        booksUi.lineMonth = null;
+      } else {
+        booksUi.lineMonth = row.month;
+      }
+      loadMoveLine();
+    },
+  });
 }
 
 function movesChoice() {
@@ -1974,6 +2130,13 @@ function renderMovers(rows) {
 
 function bindBooks() {
   if (!$("books-table")) return;
+  if ($("books-line-reset")) {
+    $("books-line-reset").addEventListener("click", () => {
+      booksUi.lineYear = null;
+      booksUi.lineMonth = null;
+      loadMoveLine();
+    });
+  }
   $("books-filters").addEventListener("submit", (e) => {
     e.preventDefault();
     booksUi.offset = 0;
@@ -2520,15 +2683,19 @@ function mergeRows(aRows, bRows, keyOf, labelOf, valueOf) {
   const map = new Map();
   (aRows || []).forEach((r) => {
     const k = keyOf(r);
-    map.set(k, { id: k, label: labelOf(r), a: valueOf(r), b: 0 });
+    map.set(k, { id: k, label: labelOf(r), a: valueOf(r), b: 0, n: Number(r.n) || 0 });
   });
   (bRows || []).forEach((r) => {
     const k = keyOf(r);
-    const cur = map.get(k) || { id: k, label: labelOf(r), a: 0, b: 0 };
+    const cur = map.get(k) || { id: k, label: labelOf(r), a: 0, b: 0, n: 0 };
     cur.b = valueOf(r);
+    cur.n = Math.max(cur.n || 0, Number(r.n) || 0);
     map.set(k, cur);
   });
-  return [...map.values()].filter((r) => r.a || r.b);
+  return [...map.values()].filter((r) => r.a || r.b).map((r) => {
+    if ((r.n || 0) < 25) return { ...r, a: 0, b: 0, thin: true };
+    return r;
+  });
 }
 
 function renderCompareCharts(data) {
@@ -2577,6 +2744,11 @@ function renderCompareCharts(data) {
     (r) => r.median
   );
   Charts.groupedBars($("compare-chart-category"), catRows, gopts);
+  const thin = [digitRows, kindRows, patRows, catRows].some((rows) => rows.some((r) => r.thin));
+  const note = $("compare-note");
+  if (thin && note && !String(note.textContent || "").includes(t("compare_thin"))) {
+    note.textContent = note.textContent + " " + t("compare_thin");
+  }
 }
 
 function renderCompare(data) {
@@ -3026,16 +3198,17 @@ async function boot() {
       const card = e.target.closest("[data-recent-n]");
       if (!card) return;
       const n = card.getAttribute("data-recent-n");
+      const kind = card.getAttribute("data-recent-kind") || "private";
       const cat = card.getAttribute("data-recent-cat");
-      if ($("plate-type")) $("plate-type").value = "private";
-      setSkin("private");
-      if ($("category") && cat) {
+      if ($("plate-type")) $("plate-type").value = kind;
+      setSkin(kind);
+      if (kind === "private" && $("category") && cat) {
         $("category").value = cat;
         $("plate-cat-chip").textContent = cat;
       }
       if ($("plate-number")) $("plate-number").value = n;
       syncDigitClass();
-      valuePlate(n, "private", cat);
+      valuePlate(n, kind, cat);
     });
   }
   const meta = await jget("/api/meta");
@@ -3102,6 +3275,24 @@ async function boot() {
     marketUi.events = {};
     loadMarket({ force: true, timeline: true });
   });
+  ["market-pattern", "market-channel"].forEach((id) => {
+    if (!$(id)) return;
+    $(id).addEventListener("change", () => {
+      marketUi.patternPick = $("market-pattern") ? $("market-pattern").value : "";
+      marketUi.channelPick = $("market-channel") ? $("market-channel").value : "";
+      loadMarket({ force: true, timeline: true });
+    });
+  });
+  ["market-price-min", "market-price-max", "market-date-from", "market-date-to"].forEach((id) => {
+    if (!$(id)) return;
+    $(id).addEventListener("change", () => {
+      marketUi.priceMin = $("market-price-min") && $("market-price-min").value ? Number($("market-price-min").value) : null;
+      marketUi.priceMax = $("market-price-max") && $("market-price-max").value ? Number($("market-price-max").value) : null;
+      marketUi.dateFrom = $("market-date-from") ? $("market-date-from").value : "";
+      marketUi.dateTo = $("market-date-to") ? $("market-date-to").value : "";
+      loadMarket({ force: true, timeline: true });
+    });
+  });
   $("market-filters").addEventListener("submit", (e) => e.preventDefault());
   if ($("market-clear")) $("market-clear").addEventListener("click", clearMarketSlice);
   $("usage-group").addEventListener("change", () => {
@@ -3110,6 +3301,7 @@ async function boot() {
   });
   $("usage-metric").addEventListener("change", () => renderUsage());
   $("usage-year").addEventListener("change", () => selectYear($("usage-year").value));
+  if ($("usage-reset")) $("usage-reset").addEventListener("click", resetChartView);
   $("usage-month").addEventListener("change", () => {
     const v = $("usage-month").value;
     marketUi.month = v ? Number(v) : null;
@@ -3129,7 +3321,9 @@ async function boot() {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
     resetPage();
   });
-  ["av-type", "av-digits"].forEach((id) => $(id).addEventListener("change", resetAv));
+  ["av-type", "av-digits", "av-category", "av-pattern"].forEach((id) => {
+    if ($(id)) $(id).addEventListener("change", resetAv);
+  });
   $("av-q").addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
     resetAv();

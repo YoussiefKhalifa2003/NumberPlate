@@ -77,6 +77,14 @@ def test_sold_digits_and_auction_and_zero(sold):
         assert (auctioned["auction_number"] == 12).all()
 
 
+def test_recent_order_is_the_newest_sales_when_mix_is_off(sold):
+    plain = sold_query(sold, plate_type="all", sort="date", mix=False)
+    dates = pd.to_datetime(plain["sale_date"]).to_numpy()
+    assert (dates[1:] <= dates[:-1]).all()
+    newest = sold.sort_values("sale_date", ascending=False).head(4)
+    assert list(plain.head(4)["plate_number"]) == list(newest["plate_number"])
+
+
 def test_all_kinds_keeps_every_type(sold, inv):
     sold_all = sold_query(sold, plate_type="all")
     assert len(sold_all) == len(sold)

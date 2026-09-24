@@ -1541,6 +1541,120 @@ const Charts = (() => {
       });
     });
   }
+  function moveLine(mount, points, opts = {}) {
+    const items = points || [];
+    if (!items.length) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const vals = items.map((p) => Number(p.n) || 0);
+    const max = Math.max(1, ...vals);
+    const dense = items.length > 12;
+    const w = 760;
+    const h = 168;
+    const padL = 44;
+    const padR = 14;
+    const padT = 30;
+    const padB = 26;
+    const span = Math.max(items.length - 1, 1);
+    const xOf = (i) => padL + (i / span) * (w - padL - padR);
+    const yOf = (v) => padT + (1 - (Number(v) || 0) / max) * (h - padT - padB);
+    const xy = items.map((p, i) => ({ x: xOf(i), y: yOf(p.n), p }));
+    const stroke = isDash() ? "#5ee0c4" : "#1f4e46";
+    const peak = isDash() ? "#ffb020" : "#e3941a";
+    const grid = isDash() ? "rgba(255,255,255,0.09)" : "rgba(31,78,70,0.1)";
+    const ink = isDash() ? "#9fb0c8" : "#7a8783";
+    const gid = "moveFill" + Math.random().toString(36).slice(2, 8);
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, class: "move-line", preserveAspectRatio: "xMidYMid meet" });
+    const defs = svgEl("defs", {});
+    const grad = svgEl("linearGradient", { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 });
+    grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": stroke, "stop-opacity": isDash() ? 0.32 : 0.22 }));
+    grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": stroke, "stop-opacity": 0 }));
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+    [0, 1].forEach((step) => {
+      const y = yOf(max * step);
+      svg.appendChild(svgEl("line", { x1: padL, x2: w - padR, y1: y, y2: y, stroke: grid, "stroke-width": 1 }));
+      const lab = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", class: "move-axis" });
+      lab.textContent = count(Math.round(max * step));
+      svg.appendChild(lab);
+    });
+    const area = `${xy[0].x},${yOf(0)} ${xy.map((p) => `${p.x},${p.y}`).join(" ")} ${xy[xy.length - 1].x},${yOf(0)}`;
+    svg.appendChild(svgEl("polygon", { points: area, fill: `url(#${gid})` }));
+    svg.appendChild(
+      svgEl("polyline", {
+        points: xy.map((p) => `${p.x},${p.y}`).join(" "),
+        fill: "none",
+        stroke,
+        "stroke-width": 2.25,
+        "stroke-linejoin": "round",
+        "stroke-linecap": "round",
+      })
+    );
+    const hits = [];
+    xy.forEach((p) => {
+      const hot = Boolean(p.p.peak);
+      if (hot) {
+        const halo = svgEl("circle", { cx: p.x, cy: p.y, r: 7, fill: "none", stroke: peak, "stroke-width": 2, class: "move-pulse" });
+        halo.appendChild(svgEl("animate", { attributeName: "r", values: "7;16;7", dur: "1.3s", repeatCount: "indefinite" }));
+        halo.appendChild(svgEl("animate", { attributeName: "opacity", values: "0.85;0;0.85", dur: "1.3s", repeatCount: "indefinite" }));
+        svg.appendChild(halo);
+      }
+      const dot = svgEl("circle", {
+        cx: p.x,
+        cy: p.y,
+        r: hot ? 5.5 : 3.2,
+        fill: hot ? peak : stroke,
+        stroke: isDash() ? "#0e1726" : "#fff",
+        "stroke-width": hot ? 2 : 1.4,
+      });
+      svg.appendChild(dot);
+      if (hot && opts.peakLabel) {
+        const badgeText = `${opts.peakLabel} · ${count(p.p.n)}`;
+        const bw = Math.max(46, badgeText.length * 6.1 + 14);
+        const bx = Math.min(Math.max(p.x - bw / 2, padL), w - padR - bw);
+        const by = Math.max(p.y - 30, 2);
+        svg.appendChild(svgEl("rect", { x: bx, y: by, width: bw, height: 17, rx: 8.5, fill: peak }));
+        const tag = svgEl("text", { x: bx + bw / 2, y: by + 12, "text-anchor": "middle", class: "move-peak" });
+        tag.textContent = badgeText;
+        svg.appendChild(tag);
+      } else if (opts.showValues && !dense) {
+        const lab = svgEl("text", { x: p.x, y: p.y - 9, "text-anchor": "middle", class: "move-value" });
+        lab.textContent = count(p.p.n);
+        svg.appendChild(lab);
+      }
+      const lastDay = items[items.length - 1].day;
+      const showLabel = !dense || p.p.day == null || p.p.day === 1 || p.p.day % 5 === 0 || p.p.day === lastDay;
+      if (showLabel) {
+        const lab = svgEl("text", { x: p.x, y: h - 8, "text-anchor": "middle", class: "move-axis" });
+        lab.textContent = String(p.p.label || "");
+        svg.appendChild(lab);
+      }
+      const hit = svgEl("circle", { cx: p.x, cy: p.y, r: 13, fill: "transparent" });
+      hit.style.cursor = opts.onClick ? "pointer" : "default";
+      svg.appendChild(hit);
+      hits.push({ hit, row: p.p });
+    });
+    svg.querySelectorAll(".move-axis").forEach((el) => el.setAttribute("fill", ink));
+    svg.querySelectorAll(".move-value").forEach((el) => el.setAttribute("fill", isDash() ? "#dbe6f5" : "#33413c"));
+    svg.querySelectorAll(".move-peak").forEach((el) => el.setAttribute("fill", isDash() ? "#0e1726" : "#fff"));
+    const wrap = node("div", "move-line-wrap");
+    wrap.appendChild(svg);
+    clear(mount).appendChild(wrap);
+    const group = hits.map((h) => h.hit);
+    hits.forEach(({ hit, row }) => {
+      liveItem(hit, mount, {
+        html: () => ({
+          head: String(row.label || ""),
+          total: count(row.n),
+          sub: row.partialLabel || "",
+        }),
+        group,
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    });
+  }
+
   return {
     empty,
     moneyShort,
@@ -1566,6 +1680,7 @@ const Charts = (() => {
     scatter,
     bump,
     areaLine,
+    moveLine,
     waterfall,
     bulletList,
     rings,

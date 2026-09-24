@@ -272,9 +272,12 @@ html[dir="rtl"] .tab-new {
 }
 #panel-market .usage-card { margin: 12px 0 0; }
 #market-kpis {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin: 12px 0 8px;
+}
+.books-price-note {
+  margin: 8px 2px 14px;
 }
 #market-kpis .kpi { padding: 12px 14px; min-width: 0; }
 /* Figure first, then what it is, then a colour band that carries the change. */
@@ -701,6 +704,8 @@ html[dir="rtl"] .tab-new {
   border-color: color-mix(in srgb, var(--red) 35%, var(--rule));
 }
 .recent-card .plate.nano { width: 168px; height: 76px; }
+.recent-card .plate.nano.skin-motorcycle { width: 112px; height: 86px; }
+.recent-card .plate.nano.skin-classic { width: 188px; height: 84px; }
 .recent-price {
   font-size: 16px;
   font-weight: 650;
@@ -1134,6 +1139,9 @@ select, .ledger-bar input, .ledger-bar select {
 .slip::after { display: none; }
 
 .money {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 8px 0 2px;
   font-family: "IBM Plex Mono", monospace;
   font-size: 34px;
@@ -1627,6 +1635,10 @@ html.market-night .prefs-grid input { background: #152338; color: inherit; }
 }
 
 .range {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   font-size: 22px;
 }
@@ -2107,8 +2119,8 @@ html[dir="rtl"] .qmark-pop {
   visibility: visible;
 }
 .slip .qmark {
-  vertical-align: 0.15em;
-  margin-inline-start: 8px;
+  margin-inline-start: 0;
+  align-self: center;
 }
 .slip .qmark:hover,
 .slip .qmark:focus,
@@ -2154,7 +2166,7 @@ table.plain td, table.ledger td {
 #available-table col.av-c-cat { width: 20%; }
 #available-table col.av-c-digits { width: 12%; }
 #available-table col.av-c-pattern { width: 16%; }
-#available-table col.av-c-typical { width: 24%; }
+#available-table col.av-c-estimate { width: 24%; }
 
 #available-table td.paid {
   font-weight: 600;
@@ -2285,10 +2297,13 @@ body.modal-open { overflow: hidden; }
 }
 
 .market-filters {
-  grid-template-columns: minmax(200px, 280px) minmax(140px, 200px) auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
   max-width: none;
-  width: fit-content;
-  min-width: 0;
+}
+#panel-market .market-filters .market-clear {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .market-clear {
@@ -2778,6 +2793,11 @@ body.modal-open { overflow: hidden; }
   color: var(--muted);
 }
 
+.usage-reset {
+  align-self: flex-end;
+  height: 34px;
+}
+.usage-reset[hidden] { display: none; }
 .usage-controls select {
   min-width: 118px;
   font-family: "IBM Plex Mono", monospace;
@@ -5994,8 +6014,10 @@ html.market-night .ai-panel {
   border-radius: 8px;
   background: var(--field);
 }
-.own-file em { color: var(--muted); font-size: 12px; }
-.own-table {
+.own-identity { grid-template-columns: 220px minmax(0, 1fr); }
+.own-docs { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; }
+.own-file em { display: block; margin-top: 4px; line-height: 1.35; }
+table.ledger.own-table {
   margin: 0;
   table-layout: auto;
 }
@@ -6004,7 +6026,41 @@ table.ledger.own-table td.own-plate-cell {
   width: 148px;
   min-width: 148px;
 }
-.own-table tbody tr { cursor: pointer; }
+table.ledger.own-table tbody tr { cursor: pointer; }
+table.ledger.own-table td { vertical-align: middle; }
+table.ledger.own-table th:nth-child(2),
+table.ledger.own-table td:nth-child(2) {
+  width: 18%;
+  white-space: nowrap;
+}
+table.ledger.own-table th.own-act-cell,
+table.ledger.own-table td.own-act-cell {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+  vertical-align: middle;
+  padding-inline-end: 14px;
+}
+.own-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.own-row-actions .paper-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.own-row-actions [data-own-delete],
+.own-actions [data-own-delete] { color: #b42318; }
+.own-row-actions [data-own-delete]:hover,
+.own-actions [data-own-delete]:hover {
+  border-color: color-mix(in srgb, #b42318 40%, var(--rule));
+  background: color-mix(in srgb, #b42318 8%, var(--paper));
+}
+html.market-night .own-row-actions [data-own-delete],
+html.market-night .own-actions [data-own-delete] { color: #ff8a80; }
 .own-plate-cell {
   padding-block: 8px;
   vertical-align: middle;
@@ -6073,6 +6129,29 @@ table.ledger.own-table td.own-plate-cell {
   color: var(--ink);
   font-variant-numeric: lining-nums tabular-nums;
 }
+.own-plate-help {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.own-plate-help p {
+  margin: 0;
+  color: var(--muted);
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 13px;
+}
+.own-plate-help .paper-btn { flex: 0 0 auto; }
+.own-ready {
+  margin: 12px 0 0;
+  color: #0f7b4c;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 650;
+}
+html.market-night .own-ready { color: #3dd68c; }
 .own-plate-fact { margin-top: 12px; }
 .own-pay {
   margin-top: 12px;
@@ -6435,7 +6514,94 @@ body.ai-open .compare-charts { grid-template-columns: 1fr; }
   direction: ltr;
   unicode-bidi: isolate;
 }
+.books-line-card { margin-top: 12px; }
+.books-line-card .usage-head { align-items: flex-start; }
+.books-line-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.line-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--field);
+  font-family: "IBM Plex Sans", sans-serif;
+}
+.line-chip em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.line-chip b {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.line-chip.is-peak {
+  border-color: color-mix(in srgb, #e3941a 45%, var(--rule));
+  background: color-mix(in srgb, #e3941a 10%, var(--field));
+}
+.line-chip.is-peak b { color: #e3941a; }
+html.market-night .line-chip.is-peak b { color: #ffb020; }
+.books-line-plot {
+  position: relative;
+  min-height: 176px;
+  margin-top: 4px;
+}
+.books-line-plot .move-line-wrap { width: 100%; }
+.books-line-plot .move-line { width: 100%; height: auto; display: block; }
+.books-line-plot .move-axis {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.books-line-plot .move-value {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.books-line-plot .move-peak {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+}
+.books-line-plot .move-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.books-line-hint {
+  margin: 4px 0 0;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 12px;
+  color: var(--muted);
+}
 .books-insight { margin-top: 12px; }
+#books-overlap-list .bars { gap: 16px; }
+#books-overlap-list .bar-row { padding: 6px 4px; }
+#books-overlap-list .bar-label {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+#books-overlap-list .bar-track { height: 16px; }
+#books-overlap-list .bar-value strong {
+  font-size: 17px;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-weight: 700;
+}
+#books-overlap-list .bar-value em {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
 #books-overlap { border-top: 3px solid #3b6fd8; }
 #books-moves { border-top: 3px solid #e3941a; }
 .books-table-card {

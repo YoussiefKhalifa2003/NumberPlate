@@ -1817,6 +1817,7 @@ function renderStory(data) {
     Charts.slopeMonths(slope, data.growth || [], {
       years: data.complete_years || [],
       hot: head.month,
+      monthName: (month) => I18n.monthName(month),
       onHover: (month) => {
         const row = (data.growth || []).find((item) => item.month === month);
         if (!row || !lead) return;

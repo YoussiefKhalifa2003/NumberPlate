@@ -1657,26 +1657,24 @@ const Charts = (() => {
 
   function slopeMonths(mount, rows, opts) {
     const years = opts.years || [];
-    const w = Math.max(mount.clientWidth || 640, 320);
-    const h = 280;
-    const pad = { l: 36, r: 16, t: 16, b: 28 };
+    const colors = ["#1f6f5b", "#1e3a5f", "#c45c26", "#6b4c9a"];
     const vals = rows.flatMap((row) => years.map((y) => Number((row.years || {})[String(y)] || (row.years || {})[y]) || 0));
     const max = Math.max(1, ...vals);
-    const x = (i) => pad.l + (years.length < 2 ? (w - pad.l - pad.r) / 2 : (i * (w - pad.l - pad.r)) / (years.length - 1));
-    const y = (n) => pad.t + (1 - n / max) * (h - pad.t - pad.b);
-    const palette = ["#1f6f5b", "#1e3a5f", "#c45c26", "#6b4c9a", "#0e7490", "#9a3412", "#3f6212", "#1d4ed8", "#a16207", "#be123c", "#334155", "#0f766e"];
-    const lines = rows.map((row, idx) => {
-      const pts = years.map((year, i) => {
+    const legend = years.map((year, i) => `<span class="year-key"><i style="background:${colors[i % colors.length]}"></i>${year}</span>`).join("");
+    const body = rows.map((row) => {
+      const bars = years.map((year, i) => {
         const n = Number((row.years || {})[String(year)] || (row.years || {})[year]) || 0;
-        return `${x(i)},${y(n)}`;
-      }).join(" ");
-      const hot = row.month === opts.hot;
-      return `<polyline data-month="${row.month}" points="${pts}" fill="none" stroke="${palette[idx % palette.length]}" stroke-width="${hot ? 3 : 1.4}" opacity="${hot ? 1 : 0.55}" />`;
+        const h = Math.max(3, Math.round((n / max) * 88));
+        return `<i title="${year}: ${n.toLocaleString("en-AE")}" style="height:${h}px;background:${colors[i % colors.length]}"></i>`;
+      }).join("");
+      const hot = row.month === opts.hot ? " is-hot" : "";
+      const name = opts.monthName ? opts.monthName(row.month) : String(row.month);
+      return `<button type="button" class="month-bars${hot}" data-month="${row.month}"><span class="month-bars-plot">${bars}</span><em>${name}</em></button>`;
     }).join("");
-    const labels = years.map((year, i) => `<text x="${x(i)}" y="${h - 8}" text-anchor="middle" fill="currentColor" font-size="12">${year}</text>`).join("");
-    mount.innerHTML = `<svg class="slope-svg" viewBox="0 0 ${w} ${h}" role="img">${lines}${labels}</svg>`;
-    mount.querySelectorAll("polyline").forEach((line) => {
-      line.addEventListener("mouseenter", () => opts.onHover && opts.onHover(Number(line.dataset.month)));
+    mount.innerHTML = `<div class="month-legend">${legend}</div><div class="month-bars-row">${body}</div>`;
+    mount.querySelectorAll(".month-bars").forEach((btn) => {
+      btn.addEventListener("mouseenter", () => opts.onHover && opts.onHover(Number(btn.dataset.month)));
+      btn.addEventListener("click", () => opts.onHover && opts.onHover(Number(btn.dataset.month)));
     });
   }
 

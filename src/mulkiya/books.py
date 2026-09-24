@@ -686,7 +686,7 @@ def move_story(
 ) -> dict:
     """Transfer counts for the Transfer page. One row is one move."""
     from src.mulkiya.patterns import suggest_pattern
-    from src.mulkiya.words import plate_word
+    from src.mulkiya.words import all_combos
 
     books = _books()
     rows = list(books.get("transfer_rows") or [])
@@ -842,26 +842,21 @@ def move_story(
             move_counts[n] = move_counts.get(n, 0) + 1
 
     sales = books.get("plate_sales") or {}
+    transferred = {str(row["plate"]) for row in picked}
+    combo_lengths = {int(n) for n in digits} if digits else None
     words = []
-    seen_plates = set()
-    for row in picked:
-        plate = str(row["plate"])
-        if plate in seen_plates:
+    for combo in all_combos():
+        if combo_lengths is not None and len(combo["plate"]) not in combo_lengths:
             continue
-        word = plate_word(plate)
-        if not word:
-            continue
-        seen_plates.add(plate)
-        sale = sales.get(plate)
         words.append(
             {
-                "plate": plate,
-                "word": word,
-                "category_id": int(row["category_id"]),
-                "sale": sale,
+                "plate": combo["plate"],
+                "word": combo["word"],
+                "group": combo["group"],
+                "in_transfers": combo["plate"] in transferred,
+                "sale": sales.get(combo["plate"]),
             }
         )
-    words.sort(key=lambda item: (item["word"], len(item["plate"]), item["plate"]))
 
     return {
         "complete_years": complete,

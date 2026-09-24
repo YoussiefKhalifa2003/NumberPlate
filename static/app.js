@@ -1886,11 +1886,22 @@ function renderStory(data) {
   if (shelf) {
     const words = data.words || [];
     if (wordsLead) wordsLead.textContent = words.length ? t("books_words_lead") : t("books_words_empty");
-    shelf.innerHTML = words.map((item) => {
+    const groups = [];
+    words.forEach((item) => {
+      let group = groups.find((entry) => entry.name === item.group);
+      if (!group) {
+        group = { name: item.group || "", items: [] };
+        groups.push(group);
+      }
+      group.items.push(item);
+    });
+    shelf.innerHTML = groups.map((group) => `<section class="word-group"><h3>${group.name}</h3><div class="word-grid">${group.items.map((item) => {
       const sale = item.sale;
       const note = sale ? `${aed(sale.sale_value)} · ${prettyDate(sale.date)}` : t("books_words_missing");
-      return `<article class="word-card">${typeof plateFace === "function" ? plateFace({ plate_number: item.plate, category_id: item.category_id, plate_type: "private" }, "nano") : item.plate}<b>${item.word}</b><em>${note}</em></article>`;
-    }).join("");
+      const moved = item.in_transfers ? "" : `<em>${t("books_words_unmoved")}</em>`;
+      const face = typeof plateFace === "function" ? plateFace({ plate_number: item.plate, category_id: item.category_id || 1, plate_type: "private" }, "nano") : item.plate;
+      return `<article class="word-card">${face}<b>${item.word}</b><em>${note}</em>${moved}</article>`;
+    }).join("")}</div></section>`).join("");
   }
 }
 

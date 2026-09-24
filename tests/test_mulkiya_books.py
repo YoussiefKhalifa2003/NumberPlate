@@ -314,9 +314,10 @@ def _move(plate, category, day, n=1):
 
 def test_transfer_story_growth_forecast_and_words(frames):
     assert plate_word("8055") == "BOSS"
-    assert plate_word("8008") == "BOOB"
-    assert plate_word("533") == "SEE"
-    assert plate_word("2003") is None
+    assert plate_word("143") == "I love you"
+    assert plate_word("1971") == "UAE founding year"
+    assert plate_word("110") == "علي"
+    assert plate_word("533") is None
     rows = []
     rows += _move(1881, 4, "2023-04-08", 10)
     rows += _move(1881, 4, "2024-04-08", 10)
@@ -351,7 +352,9 @@ def test_transfer_story_growth_forecast_and_words(frames):
     words = {item["plate"]: item for item in story["words"]}
     assert words["8055"]["word"] == "BOSS"
     assert words["8055"]["sale"]["sale_value"] == 250000
-    assert words["533"]["sale"] is None
+    assert words["8055"]["in_transfers"] is True
+    assert words["143"]["word"] == "I love you"
+    assert words["143"]["in_transfers"] is False
     assert story["digits"]["top"] in (3, 4, 5)
 
 

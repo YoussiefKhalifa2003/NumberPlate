@@ -52,6 +52,7 @@ from src.mulkiya.books import activity as mulkiya_activity
 from src.mulkiya.books import lookup as mulkiya_lookup
 from src.mulkiya.books import mover_facets as mulkiya_mover_facets
 from src.mulkiya.books import move_line as mulkiya_move_line
+from src.mulkiya.books import move_story as mulkiya_move_story
 from src.mulkiya.books import movers as mulkiya_movers
 from src.mulkiya.workflow import (
     MulkiyaError,
@@ -674,6 +675,9 @@ def mulkiya_movers_route(
     plate_type: str = "all",
     digit_class: str = "",
     category_id: int | None = None,
+    categories: str = "",
+    digits: str = "",
+    patterns: str = "",
     q: str = "",
     sort: str = "moves",
     offset: int = 0,
@@ -691,10 +695,51 @@ def mulkiya_movers_route(
             plate_type=plate_type,
             digit_class=digit_class,
             category_id=category_id,
+            categories=_csv_ints(categories),
+            digits=_csv_ints(digits),
+            patterns=_csv_text(patterns),
             q=q,
             sort=sort,
             offset=offset,
             limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _csv_ints(raw: str) -> list[int] | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    return [int(part) for part in text.split(",") if part.strip()]
+
+
+def _csv_text(raw: str) -> list[str] | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+@app.get("/api/mulkiya/moves/story")
+def mulkiya_move_story_route(
+    request: Request,
+    months: str = "",
+    year_a: int | None = None,
+    year_b: int | None = None,
+    digits: str = "",
+    categories: str = "",
+    patterns: str = "",
+):
+    _mulkiya_role(request)
+    try:
+        return mulkiya_move_story(
+            months=_csv_ints(months),
+            year_a=year_a,
+            year_b=year_b,
+            digits=_csv_ints(digits),
+            categories=_csv_ints(categories),
+            patterns=_csv_text(patterns),
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

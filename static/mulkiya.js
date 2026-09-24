@@ -385,8 +385,7 @@
     const nextOff = plateBlocked || (step === 3 && (!quote || quote.empty)) ? " disabled" : "";
     const titled = plateFact && plateFact.already_titled;
     const docsReady =
-      draft.applicant === "individual" ||
-      ((draft.file || draft.existingLetter) && (draft.licenceFile || draft.existingLicence) && (draft.repFile || draft.existingRep));
+      (draft.file || draft.existingLetter) && (draft.licenceFile || draft.existingLicence) && (draft.repFile || draft.existingRep);
     const nextOff4 = step === 3 && (!docsReady || titled) ? " disabled" : "";
     return `<footer class="sk-wiz-bar">${back}
       <button type="button" class="stamp" data-own-next${step === 3 ? nextOff4 : nextOff}>${esc(nextLab)}</button>
@@ -416,13 +415,12 @@
         <p class="sk-lead">${esc(t("own_entity_lead"))}</p>
       </div></header>
       <div class="own-grid own-identity">
-        ${fieldSelect("applicant", t("own_applicant"), draft.applicant || "company", [["company", t("own_applicant_company")], ["individual", t("own_applicant_individual")]])}
-        ${draft.applicant === "individual" ? "" : fieldSelect("entity_type", t("own_entity_type"), draft.entity_type, types)}
-        <label class="own-field"><span>${esc(draft.applicant === "individual" ? t("own_person_name") : t("own_entity_name"))}</span>
+        ${fieldSelect("entity_type", t("own_entity_type"), draft.entity_type, types)}
+        <label class="own-field"><span>${esc(t("own_entity_name"))}</span>
           <input data-own-field="entity_name" type="text" maxlength="120" value="${esc(draft.entity_name)}" autocomplete="organization" />
         </label>
       </div>
-      ${draft.applicant === "individual" ? `<p class="table-hint">${esc(t("own_tamm_later"))}</p>` : `<div class="own-grid own-docs">
+      <div class="own-grid own-docs">
         <label class="own-field own-file"><span>${esc(t("own_letter"))}</span>
           <input data-own-file="letter" type="file" accept="application/pdf,.pdf" />
           <em>${draft.file ? esc(draft.file.name) : draft.existingLetter ? esc(t("own_letter_kept")) : esc(t("own_letter_need"))}</em>
@@ -436,7 +434,7 @@
           <em>${draft.repFile ? esc(draft.repFile.name) : draft.existingRep ? esc(t("own_letter_kept")) : esc(t("own_rep_need"))}</em>
         </label>
         ${extraDocFields()}
-      </div>`}
+      </div>
       <p class="table-hint">${esc(t("own_entity_pending"))}</p>
     </section>`;
   }
@@ -510,13 +508,13 @@
         <p class="sk-lead">${esc(t("own_confirm_lead"))}</p>
       </div></header>
       <ul class="own-facts">
-        <li>${esc(draft.entity_name)} · ${esc(draft.applicant === "individual" ? t("own_applicant_individual") : entityLabel(draft.entity_type))}</li>
+        <li>${esc(draft.entity_name)} · ${esc(entityLabel(draft.entity_type))}</li>
         <li>${esc(draft.plate)} · ${esc(kindLabel(draft.plate_type))} · ${esc(t("category_n", { n: draft.category_id }))} · ${esc(patLabel(draft.pattern))}</li>
-        ${draft.applicant === "individual" ? "" : `<li>${esc(draft.file ? draft.file.name : t("own_letter_need"))}</li>
+        <li>${esc(draft.file ? draft.file.name : t("own_letter_need"))}</li>
         <li>${esc(draft.licenceFile ? draft.licenceFile.name : t("own_licence_need"))}</li>
-        <li>${esc(draft.repFile ? draft.repFile.name : t("own_rep_need"))}</li>`}
+        <li>${esc(draft.repFile ? draft.repFile.name : t("own_rep_need"))}</li>
       </ul>
-      <p class="table-hint">${esc(draft.applicant === "individual" ? t("own_tamm_later") : t("own_evaluator_next"))}</p>
+      <p class="table-hint">${esc(t("own_evaluator_next"))}</p>
       ${plateVerdict()}
       ${plateCard()}
       <p class="own-pay" aria-disabled="true">${esc(t("own_itc_later"))}</p>
@@ -630,17 +628,6 @@
           <button type="button" class="stamp" data-own-decide="accept">${esc(t("own_accept"))}</button>
           <button type="button" class="paper-btn" data-own-decide="reject">${esc(t("own_reject"))}</button>
         </div>
-      </div>`;
-    }
-    if (mode === "company" && r.applicant === "individual" && r.status === "approved") {
-      const done = r.tamm || {};
-      const stepBtn = (step, label, ready) =>
-        `<button type="button" class="stamp" data-own-tamm="${esc(step)}" ${ready ? "" : "disabled"}>${esc(label)}</button>`;
-      actions += `<div class="own-actions">
-        <p class="table-hint">${esc(t("own_tamm_lead"))}</p>
-        ${stepBtn("open", t("own_tamm_open"), !done.open)}
-        ${stepBtn("choose", t("own_tamm_choose"), done.open && !done.choose)}
-        ${stepBtn("pay", t("own_tamm_pay"), done.choose && !done.pay)}
       </div>`;
     }
     if (r.status === "completed") {
@@ -1030,7 +1017,6 @@
         paint();
         return;
       }
-      if (draft.applicant !== "individual") {
       if (!draft.file && !draft.existingLetter) {
         err = t("own_letter_need");
         paint();
@@ -1055,7 +1041,6 @@
           paint();
           return;
         }
-      }
       }
       step = 2;
       paint();
@@ -1093,7 +1078,7 @@
         pattern: draft.pattern,
         years: Number(draft.years),
         entity_type: draft.entity_type,
-        applicant: draft.applicant || "company",
+        applicant: "company",
         entity_name: draft.entity_name.trim(),
       };
       const created = editingId
@@ -1273,20 +1258,6 @@
           });
           view = "home";
           caseRow = null;
-          await loadRows();
-        } catch (ex) {
-          err = ex.message;
-        }
-        paint();
-        return;
-      }
-      const tammBtn = e.target.closest("[data-own-tamm]");
-      if (tammBtn && caseRow) {
-        try {
-          caseRow = await api(
-            "/api/mulkiya/requests/" + encodeURIComponent(caseRow.id) + "/tamm?step=" + encodeURIComponent(tammBtn.getAttribute("data-own-tamm")),
-            { method: "POST" }
-          );
           await loadRows();
         } catch (ex) {
           err = ex.message;

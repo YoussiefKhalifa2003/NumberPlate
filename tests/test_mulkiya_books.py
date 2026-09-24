@@ -8,7 +8,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.mulkiya.books import activity, lookup, move_line, mover_facets, movers, reset_books, use_frames
+from src.mulkiya.books import activity, lookup, move_line, move_story, mover_facets, movers, reset_books, use_frames
+from src.mulkiya.words import plate_word
 from src.mulkiya.pricing import quote_price
 from src.mulkiya import settings as mk_settings
 from src.mulkiya.store import letters_dir, reset_dir, write_json
@@ -295,3 +296,60 @@ def test_auction_line_is_latest_sale_only(frames):
     hit = lookup(2000, 4)
     assert hit["auction"] == {"date": "2025-06-01", "sale_value": 9000}
     assert lookup(141, 8)["auction"] is None
+
+
+def _move(plate, category, day, n=1):
+    return [
+        {
+            "Plate number": plate,
+            "Category": f"Category {category}",
+            "Plate type": "Private",
+            "Digit class": f"{len(str(plate))}-digit",
+            "Transaction date": day,
+            "Pattern": "XX",
+        }
+        for _ in range(n)
+    ]
+
+
+def test_transfer_story_growth_forecast_and_words(frames):
+    assert plate_word("8055") == "BOSS"
+    assert plate_word("8008") == "BOOB"
+    assert plate_word("533") == "SEE"
+    assert plate_word("2003") is None
+    rows = []
+    rows += _move(1881, 4, "2023-04-08", 10)
+    rows += _move(1881, 4, "2024-04-08", 10)
+    rows += _move(1881, 4, "2025-04-08", 40)
+    rows += _move(533, 4, "2023-01-08", 10)
+    rows += _move(533, 4, "2024-01-08", 9)
+    rows += _move(533, 4, "2025-01-08", 10)
+    rows += _move(8055, 6, "2024-03-01", 2)
+    rows += _move(8055, 6, "2025-03-01", 2)
+    rows += _move(1881, 4, "2026-06-01", 40)
+    auction = pd.DataFrame(
+        [{"plate_number": 8055, "category_id": 6, "sale_date": "2024-05-01", "sale_value": 250000}]
+    )
+    use_frames(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(rows), auction)
+    story = move_story()
+    assert story["complete_years"] == [2023, 2024, 2025]
+    assert story["year_a"] == 2024 and story["year_b"] == 2025
+    assert story["headline"]["month"] == 4
+    assert story["headline"]["pct"] > 0
+    assert story["busiest_month"]["year"] != 2026
+    assert story["forecast"]["next_year"] == sum(story["forecast"]["months"])
+    fallen = move_story(year_a=2023, year_b=2024)
+    january = next(row for row in fallen["growth"] if row["month"] == 1)
+    assert january["pct"] < 0
+    assert fallen["headline"]["month"] == 1
+    quarter = move_story(months=[1, 2, 3], year_a=2024, year_b=2025)
+    assert quarter["period"]["a"] == sum(row["a"] for row in quarter["growth"])
+    assert quarter["period"]["b"] == sum(row["b"] for row in quarter["growth"])
+    only6 = move_story(categories=[6])
+    assert only6["digits"]["counts"]["4"] > 0
+    assert only6["digits"]["counts"]["3"] == 0
+    words = {item["plate"]: item for item in story["words"]}
+    assert words["8055"]["word"] == "BOSS"
+    assert words["8055"]["sale"]["sale_value"] == 250000
+    assert words["533"]["sale"] is None
+    assert story["digits"]["top"] in (3, 4, 5)

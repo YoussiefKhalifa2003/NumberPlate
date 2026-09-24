@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app59" />
+  <link rel="stylesheet" href="/static/styles.css?v=app60" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -36,9 +36,11 @@
             <button class="tab tab-child is-on" data-tab="market" type="button">
               <span data-i18n="tab_market">Analysis</span>
             </button>
+            <button class="tab tab-child" data-tab="own" type="button">
+              <span data-i18n="tab_own">Ownership</span>
+            </button>
             <button class="tab tab-child" data-tab="books" type="button">
-              <span data-i18n="tab_books">Ownership books</span>
-              <span class="tab-new" data-i18n="nav_new">New</span>
+              <span data-i18n="tab_books">Transfer</span>
             </button>
           </div>
         </div>
@@ -61,11 +63,6 @@
         <button class="tab" data-tab="value" type="button">
           <span class="tab-ico" data-mark="estimate"></span>
           <span data-i18n="tab_estimate">Estimate</span>
-        </button>
-        <button class="tab" data-tab="own" type="button">
-          <span class="tab-ico" data-mark="own"></span>
-          <span data-i18n="tab_own">Ownership</span>
-          <span class="tab-new" data-i18n="nav_new">New</span>
         </button>
       </nav>
       <div class="app-side-foot">
@@ -274,6 +271,7 @@
           </div>
         </div>
         <div id="chart-usage" class="usage-plot"></div>
+        <p class="chart-lead" id="usage-other" hidden></p>
         <div id="usage-legend" class="usage-legend"></div>
       </div>
 
@@ -1020,6 +1018,27 @@
       </div>
 
       <div class="kpi-strip" id="books-kpis"></div>
+      <div class="kpi-strip" id="books-insights"></div>
+      <section class="usage-card" id="books-story">
+        <div class="usage-head">
+          <div class="usage-headings">
+            <h2 data-i18n="books_story_title">Same month across years</h2>
+            <p class="chart-lead" id="books-story-lead"></p>
+            <p class="chart-lead" id="books-busy-lead"></p>
+          </div>
+          <div class="story-controls">
+            <label><span data-i18n="month">Month</span><select id="books-story-month"></select></label>
+            <label><span data-i18n="books_year_from">From</span><select id="books-year-a"></select></label>
+            <label><span data-i18n="books_year_to">To</span><select id="books-year-b"></select></label>
+          </div>
+        </div>
+        <div id="books-slope" class="books-line-plot"></div>
+      </section>
+      <section class="usage-card" id="books-forecast-card">
+        <h2 data-i18n="books_forecast_title">What comes next</h2>
+        <p class="chart-lead" id="books-forecast-lead"></p>
+        <div id="books-forecast-split" class="forecast-split"></div>
+      </section>
 
       <div class="usage-card books-line-card" id="books-line-card">
         <div class="usage-head">
@@ -1051,6 +1070,11 @@
         </div>
       </div>
       <p class="file-cite books-price-note" id="books-cite"></p>
+      <section class="usage-card" id="books-words-card">
+        <h2 data-i18n="books_words_title">Numbers that read as words</h2>
+        <p class="chart-lead" id="books-words-lead"></p>
+        <div id="books-words" class="plate-row"></div>
+      </section>
 
       <div class="books-table-card">
         <div class="books-head">
@@ -1071,18 +1095,15 @@
               <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
             </select>
           </label>
-          <label>
-            <span data-i18n="digits">Digits</span>
-            <select id="books-digits">
-              <option value="" data-i18n="any">Any</option>
-            </select>
-          </label>
-          <label>
-            <span data-i18n="category">Category</span>
-            <select id="books-category">
-              <option value="" data-i18n="any">Any</option>
-            </select>
-          </label>
+          <fieldset class="check-menu" id="books-digits">
+            <legend data-i18n="digits">Digits</legend>
+          </fieldset>
+          <fieldset class="check-menu" id="books-category">
+            <legend data-i18n="category">Category</legend>
+          </fieldset>
+          <fieldset class="check-menu" id="books-pattern">
+            <legend data-i18n="pattern">Pattern</legend>
+          </fieldset>
           <label>
             <span data-i18n="books_min_moves">Moves</span>
             <select id="books-min">
@@ -1232,13 +1253,13 @@
   </div>
   <script src="/static/session.js?v=app13"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai116"></script>
+  <script src="/static/i18n.js?v=ai117"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/charts.js?v=ai98"></script>
+  <script src="/static/charts.js?v=ai99"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai117"></script>
+  <script src="/static/app.js?v=ai121"></script>
   <script src="/static/strategy.js?v=ai71"></script>
-  <script src="/static/mulkiya.js?v=ai106"></script>
+  <script src="/static/mulkiya.js?v=ai107"></script>
   <script src="/static/assistant.js?v=ai78"></script>
 </body>
 </html>

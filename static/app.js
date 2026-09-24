@@ -1136,11 +1136,12 @@ function renderDigitCliff(ov) {
       off: Boolean(picked) && picked !== id,
     };
   });
-  Charts.barList($("chart-digits"), rows, {
-    log: true,
-    labelWidth: "78px",
-    onClick: (row) => {
-      const next = String(row.digits);
+  Charts.digitPlates($("chart-digits"), rows, {
+    on: picked,
+    money: aed,
+    face: (row) => plateFace({ plate_number: "1".repeat(Math.max(1, row.digits)), category_id: 1, plate_type: "private" }, "nano"),
+    onClick: (digits) => {
+      const next = String(digits);
       $("market-digits").value = marketDigits() === next ? "" : next;
       $("market-digits").dispatchEvent(new Event("change"));
     },
@@ -1162,18 +1163,13 @@ function renderChannel(ov) {
     Charts.empty($("chart-channel"));
     return;
   }
-  Charts.barList(
-    $("chart-channel"),
-    [
-      { label: t("channel_live"), value: live.median, n: live.n, id: "live", color: Charts.PALETTE[0], on: picked === "live", off: Boolean(picked) && picked !== "live" },
-      { label: t("channel_electronic"), value: elec.median, n: elec.n, id: "electronic", color: Charts.PALETTE[1], on: picked === "electronic", off: Boolean(picked) && picked !== "electronic" },
-    ],
-    {
-      log: true,
-      labelWidth: "78px",
-      onClick: (row) => onChannelClick(row.id),
-    }
-  );
+  Charts.channelFields($("chart-channel"), live, elec, {
+    on: picked,
+    live: t("channel_live"),
+    electronic: t("channel_electronic"),
+    money: aed,
+    onClick: onChannelClick,
+  });
 }
 
 function onChannelClick(id) {
@@ -1197,9 +1193,16 @@ function renderPatterns(ov) {
   if (picked && !rows.some((r) => r.id === picked)) {
     rows.push({ id: picked, label: I18n.pattern(picked), sub: "", value: 0, n: 0, on: true, off: false });
   }
-  Charts.deltaList($("chart-patterns"), rows, {
-    labelWidth: "148px",
-    onClick: (row) => onPatternClick(row.id),
+  Charts.patternPlates($("chart-patterns"), (ov.patterns || []).map((p) => ({
+    id: p.id,
+    label: I18n.pattern(p.id) || I18n.locLabel(p.label),
+    lift: p.lift,
+    example: (p.examples || [])[0] || "1001",
+  })), {
+    on: picked,
+    money: aed,
+    face: (row) => plateFace({ plate_number: row.example, category_id: 1, plate_type: "private" }, "nano"),
+    onClick: onPatternClick,
   });
 }
 
@@ -1373,6 +1376,13 @@ function renderUsage() {
   }
   renderUsageChart();
   renderLegend(s || { keys: [] });
+  const other = $("usage-other");
+  if (other) {
+    const grouped = $("usage-group") && $("usage-group").value === "category";
+    const folded = grouped && s && (s.keys || []).some((k) => k.id === "other");
+    other.hidden = !folded;
+    other.textContent = folded ? t("usage_other") : "";
+  }
 }
 
 async function loadSeries() {
@@ -1718,7 +1728,7 @@ function refreshLang() {
 }
 
 /* Ownership books: the three ADTR extracts, read only. No amounts in those files. */
-const booksUi = { seeded: false, offset: 0, limit: 25, total: 0, open: null, activity: null, facets: null, rows: null, lineYear: null, lineMonth: null, lineSeq: 0, seq: 0 };
+const booksUi = { seeded: false, offset: 0, limit: 25, total: 0, open: null, activity: null, facets: null, rows: null, lineYear: null, lineMonth: null, lineSeq: 0, storySeq: 0, seq: 0, story: null, checks: { digits: [], categories: [], patterns: [] }, storyMonth: "", yearA: "", yearB: "" };
 
 function booksRole() {
   try {
@@ -1732,6 +1742,166 @@ async function booksGet(path) {
   const r = await fetch(path, { headers: { "x-mulkiya-role": booksRole() } });
   if (!r.ok) throw new Error(await r.text());
   return r.json();
+}
+
+function storyParams() {
+  const params = new URLSearchParams();
+  if (booksUi.storyMonth) params.set("months", booksUi.storyMonth);
+  if (booksUi.yearA) params.set("year_a", booksUi.yearA);
+  if (booksUi.yearB) params.set("year_b", booksUi.yearB);
+  if (booksUi.checks.digits.length) params.set("digits", booksUi.checks.digits.join(","));
+  if (booksUi.checks.categories.length) params.set("categories", booksUi.checks.categories.join(","));
+  if (booksUi.checks.patterns.length) params.set("patterns", booksUi.checks.patterns.join(","));
+  return params;
+}
+
+function renderStory(data) {
+  booksUi.story = data;
+  const head = data.headline || {};
+  const busy = data.busiest_month || {};
+  const year = data.busiest_year || {};
+  const sign = (n) => (n > 0 ? `+${n}` : String(n ?? ""));
+  const lead = $("books-story-lead");
+  if (lead && head.month) {
+    lead.textContent = t("books_growth_sentence", {
+      month: I18n.monthName(head.month),
+      a: Number(head.a || 0).toLocaleString("en-AE"),
+      b: Number(head.b || 0).toLocaleString("en-AE"),
+      ya: data.year_a,
+      yb: data.year_b,
+      pct: sign(head.pct),
+      high: head.high_year,
+      low: head.low_year,
+    });
+  }
+  const busyLead = $("books-busy-lead");
+  if (busyLead && busy.month) {
+    busyLead.textContent = t("books_busy_sentence", {
+      month: I18n.monthName(busy.month),
+      year: busy.year,
+      n: Number(busy.n || 0).toLocaleString("en-AE"),
+    });
+  }
+  const insights = $("books-insights");
+  if (insights) {
+    const digits = data.digits || { counts: {}, top: "" };
+    const pats = data.patterns || { counts: {}, top: "" };
+    insights.innerHTML = [
+      kpiCell(t("books_most_year"), year.year ? String(year.year) : t("dash"), year.n != null ? Number(year.n).toLocaleString("en-AE") : "", "market", "", { tone: "sales" }),
+      kpiCell(t("books_most_month"), busy.month ? `${I18n.monthName(busy.month)} ${busy.year}` : t("dash"), busy.n != null ? Number(busy.n).toLocaleString("en-AE") : "", "compare", "", { tone: "typical" }),
+      kpiCell(t("books_most_digits"), digits.top ? I18n.digitsLabel(digits.top) : t("dash"), [3, 4, 5].map((n) => `${n}: ${Number(digits.counts[n] || digits.counts[String(n)] || 0).toLocaleString("en-AE")}`).join(" · "), "own", "", { tone: "money" }),
+      kpiCell(t("books_most_pattern"), pats.top ? I18n.pattern(pats.top) : t("dash"), pats.top ? Number(pats.counts[pats.top] || 0).toLocaleString("en-AE") : "", "approved", "", { tone: "unsold" }),
+    ].join("");
+  }
+  const monthSel = $("books-story-month");
+  const yearA = $("books-year-a");
+  const yearB = $("books-year-b");
+  if (monthSel && !monthSel.dataset.ready) {
+    monthSel.innerHTML = `<option value="">${t("all_months")}</option>` + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${I18n.monthName(i + 1)}</option>`).join("");
+    monthSel.dataset.ready = "1";
+  }
+  if (yearA && yearB) {
+    const years = data.complete_years || [];
+    const opts = years.map((y) => `<option value="${y}">${y}</option>`).join("");
+    if (yearA.dataset.years !== years.join(",")) {
+      yearA.innerHTML = opts;
+      yearB.innerHTML = opts;
+      yearA.dataset.years = years.join(",");
+    }
+    if (data.year_a) yearA.value = String(data.year_a);
+    if (data.year_b) yearB.value = String(data.year_b);
+  }
+  const slope = $("books-slope");
+  if (slope && Charts.slopeMonths) {
+    Charts.slopeMonths(slope, data.growth || [], {
+      years: data.complete_years || [],
+      hot: head.month,
+      onHover: (month) => {
+        const row = (data.growth || []).find((item) => item.month === month);
+        if (!row || !lead) return;
+        lead.textContent = t("books_growth_sentence", {
+          month: I18n.monthName(row.month),
+          a: Number(row.a || 0).toLocaleString("en-AE"),
+          b: Number(row.b || 0).toLocaleString("en-AE"),
+          ya: data.year_a,
+          yb: data.year_b,
+          pct: sign(row.pct),
+          high: row.high_year,
+          low: row.low_year,
+        });
+      },
+    });
+  }
+  const forecast = data.forecast || {};
+  const fLead = $("books-forecast-lead");
+  if (fLead) {
+    const monthPick = booksUi.storyMonth ? Number(booksUi.storyMonth) : 0;
+    const monthN = monthPick ? (forecast.months || [])[monthPick - 1] : forecast.next_year;
+    fLead.textContent = t("books_forecast_sentence", {
+      year: Number(forecast.next_year || 0).toLocaleString("en-AE"),
+      month: monthPick ? I18n.monthName(monthPick) : t("all_months"),
+      n: Number(monthN || 0).toLocaleString("en-AE"),
+    });
+  }
+  const split = $("books-forecast-split");
+  if (split) {
+    const bits = [];
+    Object.entries(forecast.by_digits || {}).forEach(([n, row]) => bits.push(`${I18n.digitsLabel(n)} ${Number(row.next_year || 0).toLocaleString("en-AE")}`));
+    Object.entries(forecast.by_pattern || {}).forEach(([name, row]) => bits.push(`${I18n.pattern(name)} ${Number(row.next_year || 0).toLocaleString("en-AE")}`));
+    split.textContent = bits.join("  ·  ");
+  }
+  if (data.overlap && Charts.overlapDiscs) {
+    Charts.overlapDiscs($("books-overlap-list"), data.overlap, {
+      stock: t("books_in_stock"),
+      grant: t("books_in_grants"),
+      auction: t("books_in_auction"),
+      only: t("books_in_none"),
+      onClick: () => {},
+    });
+  }
+  if (data.by_moves && Charts.moveTail) {
+    Charts.moveTail($("books-moves-list"), data.by_moves, {
+      on: movesChoice().moves,
+      onClick: (moves) => {
+        const sel = $("books-min");
+        const value = "eq:" + moves;
+        if (![...sel.options].some((opt) => opt.value === value)) {
+          const opt = document.createElement("option");
+          opt.value = value;
+          opt.textContent = t("books_moves_exact", { n: moves });
+          sel.appendChild(opt);
+        }
+        sel.value = value;
+        booksUi.offset = 0;
+        loadMovers();
+      },
+    });
+  }
+  const shelf = $("books-words");
+  const wordsLead = $("books-words-lead");
+  if (shelf) {
+    const words = data.words || [];
+    if (wordsLead) wordsLead.textContent = words.length ? t("books_words_lead") : t("books_words_empty");
+    shelf.innerHTML = words.map((item) => {
+      const sale = item.sale;
+      const note = sale ? `${aed(sale.sale_value)} · ${prettyDate(sale.date)}` : t("books_words_missing");
+      return `<article class="plate-stat word-plate">${typeof plateFace === "function" ? plateFace({ plate_number: item.plate, category_id: item.category_id, plate_type: "private" }, "mini") : item.plate}<b>${item.word}</b><em>${note}</em></article>`;
+    }).join("");
+  }
+}
+
+async function loadStory() {
+  const seq = ++booksUi.storySeq;
+  let data;
+  try {
+    data = await booksGet("/api/mulkiya/moves/story" + (storyParams().toString() ? "?" + storyParams().toString() : ""));
+  } catch (e) {
+    const lead = $("books-story-lead");
+    if (lead) lead.textContent = e.message || "story failed";
+    return;
+  }
+  if (seq !== booksUi.storySeq) return;
+  renderStory(data);
 }
 
 async function loadBooks() {
@@ -1748,6 +1918,7 @@ async function loadBooks() {
     fillBooksFilters(facets);
     loadMovers();
     loadMoveLine();
+    loadStory();
     try {
       const prices = await jget("/api/market/pattern-prices");
       const cite = $("books-cite");
@@ -1936,15 +2107,16 @@ function renderMoveSpread(facets, byMoves) {
   });
 }
 
+function checkedValues(id) {
+  return [...document.querySelectorAll(`#${id} input:checked`)].map((el) => el.value);
+}
+
 function refreshBooksLang() {
   if (!booksUi.activity || !booksUi.facets) return;
-  const digits = $("books-digits").value;
-  const cats = $("books-category").value;
   renderBooksHead(booksUi.activity, booksUi.facets);
   fillBooksFilters(booksUi.facets);
   if (booksUi.spread) renderMoveSpread(booksUi.facets, booksUi.spread);
-  $("books-digits").value = digits;
-  $("books-category").value = cats;
+  if (booksUi.story) renderStory(booksUi.story);
   if (booksUi.rows) {
     booksUi.open = null;
     renderMovers(booksUi.rows);
@@ -1966,34 +2138,30 @@ function fillMoves(byMoves) {
   sel.value = [...sel.options].some((opt) => opt.value === keep) ? keep : "min:2";
 }
 
+function checkBox(name, value, label) {
+  const on = (booksUi.checks[name] || []).includes(String(value));
+  return `<label class="check-opt"><input type="checkbox" value="${value}" ${on ? "checked" : ""} /> ${label}</label>`;
+}
+
 function fillBooksFilters(facets) {
+  fillMoves(facets.by_moves);
   const digits = $("books-digits");
   const cats = $("books-category");
-  const keep = (sel) => sel.querySelector("option").outerHTML;
-  fillMoves(facets.by_moves);
-  digits.innerHTML =
-    keep(digits) +
-    (facets.digit_classes || [])
-      .map((d) => {
-        const n = Number(String(d.digit_class).match(/(\d+)/)?.[1]);
-        const label = Number.isFinite(n) ? I18n.digitsLabel(n) : I18n.locLabel(d.digit_class);
-        return `<option value="${d.digit_class}">${label}</option>`;
-      })
-      .join("");
-  cats.innerHTML =
-    keep(cats) +
-    (facets.categories || [])
-      .slice()
-      .sort((a, b) => a.category_id - b.category_id)
-      .map((c) => `<option value="${c.category_id}">${I18n.categoryTitle(c.category_id, "")}</option>`)
-      .join("");
+  const pats = $("books-pattern");
+  if (!digits || !cats || !pats) return;
+  const legend = (id) => digits.id === id ? digits.querySelector("legend").outerHTML : id === "books-category" ? cats.querySelector("legend").outerHTML : pats.querySelector("legend").outerHTML;
+  digits.innerHTML = legend("books-digits") + [3, 4, 5].map((n) => checkBox("digits", n, I18n.digitsLabel(n))).join("");
+  cats.innerHTML = legend("books-category") + (facets.categories || []).slice().sort((a, b) => a.category_id - b.category_id).map((c) => checkBox("categories", c.category_id, I18n.categoryTitle(c.category_id, ""))).join("");
+  const names = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "other"];
+  pats.innerHTML = legend("books-pattern") + names.map((name) => checkBox("patterns", name, I18n.pattern(name))).join("");
 }
 
 function booksFiltered() {
   return (
     $("books-kind").value !== "all" ||
-    Boolean($("books-digits").value) ||
-    Boolean($("books-category").value) ||
+    booksUi.checks.digits.length ||
+    booksUi.checks.categories.length ||
+    booksUi.checks.patterns.length ||
     movesChoice().moves != null ||
     movesChoice().min !== 2 ||
     Boolean($("books-q").value.trim()) ||
@@ -2012,8 +2180,9 @@ async function loadMovers() {
     limit: String(booksUi.limit),
   });
   if (choice.moves) params.set("moves", String(choice.moves));
-  if ($("books-digits").value) params.set("digit_class", $("books-digits").value);
-  if ($("books-category").value) params.set("category_id", $("books-category").value);
+  if (booksUi.checks.digits.length) params.set("digits", booksUi.checks.digits.join(","));
+  if (booksUi.checks.categories.length) params.set("categories", booksUi.checks.categories.join(","));
+  if (booksUi.checks.patterns.length) params.set("patterns", booksUi.checks.patterns.join(","));
   const raw = $("books-q").value.trim();
   const q = raw.replace(/\D/g, "");
   if (raw && !q) {
@@ -2137,12 +2306,32 @@ function bindBooks() {
       loadMoveLine();
     });
   }
+  ["books-story-month", "books-year-a", "books-year-b"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      booksUi.storyMonth = $("books-story-month").value;
+      booksUi.yearA = $("books-year-a").value;
+      booksUi.yearB = $("books-year-b").value;
+      loadStory();
+    });
+  });
+  $("books-filters").addEventListener("change", (e) => {
+    if (!e.target.matches || !e.target.matches("input[type=checkbox]")) return;
+    const box = e.target.closest("fieldset");
+    if (!box) return;
+    const key = box.id === "books-digits" ? "digits" : box.id === "books-category" ? "categories" : "patterns";
+    booksUi.checks[key] = checkedValues(box.id);
+    booksUi.offset = 0;
+    loadStory();
+    loadMovers();
+  });
   $("books-filters").addEventListener("submit", (e) => {
     e.preventDefault();
     booksUi.offset = 0;
     loadMovers();
   });
-  ["books-kind", "books-digits", "books-category", "books-min", "books-sort"].forEach((id) => {
+  ["books-kind", "books-min", "books-sort"].forEach((id) => {
     $(id).addEventListener("change", () => {
       booksUi.offset = 0;
       loadMovers();
@@ -2167,8 +2356,13 @@ function bindBooks() {
   });
   $("books-clear").addEventListener("click", () => {
     $("books-kind").value = "all";
-    $("books-digits").value = "";
-    $("books-category").value = "";
+    booksUi.checks = { digits: [], categories: [], patterns: [] };
+    booksUi.storyMonth = "";
+    booksUi.yearA = "";
+    booksUi.yearB = "";
+    if ($("books-story-month")) $("books-story-month").value = "";
+    fillBooksFilters(booksUi.facets || {});
+    loadStory();
     $("books-min").value = "min:2";
     $("books-q").value = "";
     $("books-sort").value = "moves";

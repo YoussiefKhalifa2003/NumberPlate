@@ -334,9 +334,9 @@ def test_transfer_story_growth_forecast_and_words(frames):
     use_frames(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(rows), auction)
     story = move_story()
     assert story["complete_years"] == [2023, 2024, 2025]
-    assert story["year_a"] == 2024 and story["year_b"] == 2025
-    assert story["headline"]["month"] == 4
-    assert story["headline"]["pct"] > 0
+    assert story["plot_years"] == [2023, 2024, 2025, 2026]
+    assert story["year_a"] == 2023 and story["year_b"] == 2026
+    assert next(row for row in story["growth"] if row["month"] == 6)["years"]["2026"] == 40
     assert story["busiest_month"]["year"] != 2026
     assert story["forecast"]["next_year"] == sum(story["forecast"]["months"])
     fallen = move_story(year_a=2023, year_b=2024)
@@ -346,6 +346,14 @@ def test_transfer_story_growth_forecast_and_words(frames):
     quarter = move_story(months=[1, 2, 3], year_a=2024, year_b=2025)
     assert quarter["period"]["a"] == sum(row["a"] for row in quarter["growth"])
     assert quarter["period"]["b"] == sum(row["b"] for row in quarter["growth"])
+    window = move_story(year_a=2024, year_b=2025)
+    assert window["plot_years"] == [2024, 2025]
+    jan_window = next(row for row in window["growth"] if row["month"] == 1)
+    assert set(jan_window["years"]) == {"2024", "2025"}
+    assert jan_window["low_year"] != 2023
+    january_only = move_story(months=[1], year_a=2024, year_b=2025)
+    assert [row["month"] for row in january_only["growth"]] == [1]
+    assert january_only["plot_years"] == [2024, 2025]
     only6 = move_story(categories=[6])
     assert only6["digits"]["counts"]["4"] > 0
     assert only6["digits"]["counts"]["3"] == 0
@@ -366,3 +374,42 @@ def test_ownership_desk_counts_stock_and_grants(frames):
     assert desk["digits"]
     assert desk["categories"]
     assert isinstance(desk["on_both"], int)
+    assert desk["tree"]["stock"]["total"] == desk["stock_n"]
+    assert desk["tree"]["grants"]["total"] == desk["grant_n"]
+    assert desk["tree"]["stock"]["digits"]
+
+
+def test_ownership_mix_matches_desk_totals(frames):
+    _load()
+    desk = ownership_desk()
+    mix = desk["mix"]
+    stock = mix["stock"]
+    grants = mix["grants"]
+    assert sum(row["n"] for row in stock["digits"]) == desk["stock_n"]
+    assert sum(row["n"] for row in stock["categories"]) == desk["stock_n"]
+    assert sum(row["n"] for row in grants["digits"]) == desk["grant_n"]
+    assert sum(row["n"] for row in grants["categories"]) == desk["grant_n"]
+    assert 2024 in mix["years"]
+    assert sum(row["by_year"].get("2024", 0) for row in grants["digits"]) == 2
+    assert sum(row["by_year"].get("2023", 0) for row in grants["categories"]) == 1
+    types = {row["id"]: row["n"] for row in stock["types"]}
+    assert types.get("private") == 1
+    assert types.get("classic") == 1
+
+
+def test_transfer_mix_is_independent_of_ownership(frames):
+    _load()
+    desk = ownership_desk()
+    story = move_story()
+    mix = story["mix"]
+    assert mix["years"]
+    grant_n = sum(row["n"] for row in desk["mix"]["grants"]["digits"])
+    move_n = sum(row["n"] for row in mix["digits"])
+    assert move_n != grant_n
+    types = {row["id"]: row["n"] for row in mix["types"]}
+    assert types.get("motorcycle") == 1
+    grant_types = {row["id"]: row["n"] for row in desk["mix"]["grants"]["types"]}
+    assert grant_types.get("motorcycle", 0) == 0
+    assert sum(row["by_year"].get("2024", 0) for row in mix["digits"]) == 2
+    only_bike = move_story(plate_type="motorcycle")
+    assert sum(row["n"] for row in only_bike["mix"]["digits"]) == 1

@@ -168,12 +168,32 @@ def movers(
     ``moves`` is an exact count. Without it, ``min_moves`` keeps every plate
     that moved at least that many times.
     """
-    rows = _books()["movers"]
+    books = _books()
+    exact = int(moves) if moves is not None else None
+    rows = books["movers"]
+    if exact == 1:
+        rows = []
+        for (plate, cid), events in books["transfers"].items():
+            if len(events) != 1:
+                continue
+            event = events[0]
+            day = _iso(event.get("date"))
+            rows.append({
+                "plate": str(plate),
+                "category_id": cid,
+                "plate_type": event.get("plate_type") or "",
+                "digit_class": event.get("digit_class") or "",
+                "moves": 1,
+                "first": day,
+                "last": day,
+                "on_stock": (plate, cid) in books["stock"],
+                "grant_count": len(books["grants"].get((plate, cid)) or []),
+                "auction": books["auction"].get((plate, cid)),
+            })
     text = str(q or "").strip()
     if text and not text.isdigit():
         raise ValueError("plate must be digits")
-    least = max(2, int(min_moves or 2))
-    exact = int(moves) if moves is not None else None
+    least = 1 if exact == 1 else max(2, int(min_moves or 2))
     from src.mulkiya.patterns import suggest_pattern
 
     wanted_cats = {int(c) for c in categories} if categories else None
@@ -572,6 +592,57 @@ def _kind(value) -> str:
     return _KIND.get(text, text)
 
 
+def _count_mix(rows: list[dict], *, dated: bool) -> dict:
+    """Category / type / pattern / digit counts. Dated rows also split by year."""
+    from src.mulkiya.patterns import suggest_pattern
+
+    years = sorted({row["date"].year for row in rows if dated and row.get("date")}) if dated else []
+
+    def bucket() -> dict:
+        return {"n": 0, "by_year": {str(year): 0 for year in years}}
+
+    cats: dict[int, dict] = {}
+    types: dict[str, dict] = {}
+    pats: dict[str, dict] = {}
+    digits: dict[int, dict] = {}
+
+    def bump(store: dict, key, year: int | None) -> None:
+        slot = store.setdefault(key, bucket())
+        slot["n"] += 1
+        if year is not None:
+            label = str(year)
+            slot["by_year"][label] = slot["by_year"].get(label, 0) + 1
+
+    for row in rows:
+        plate = row["plate"]
+        cid = int(row["category_id"])
+        kind = str(row.get("plate_type") or "").strip() or "other"
+        if kind not in ("private", "classic", "motorcycle"):
+            kind = "other"
+        year = row["date"].year if dated and row.get("date") else None
+        bump(cats, cid, year)
+        bump(types, kind, year)
+        bump(pats, suggest_pattern(plate), year)
+        bump(digits, len(str(plate)), year)
+
+    def pack(store: dict, order: list | None = None) -> list[dict]:
+        items = [{"id": key, "n": val["n"], "by_year": val["by_year"]} for key, val in store.items()]
+        if order:
+            rank = {key: i for i, key in enumerate(order)}
+            items.sort(key=lambda row: (rank.get(row["id"], 99), str(row["id"])))
+        else:
+            items.sort(key=lambda row: (-row["n"], str(row["id"])))
+        return items
+
+    return {
+        "years": years,
+        "categories": pack(cats),
+        "types": pack(types, ["private", "classic", "motorcycle", "other"]),
+        "patterns": pack(pats),
+        "digits": pack(digits, list(range(1, 7))),
+    }
+
+
 def ownership_desk() -> dict:
     """Counts from titled stock and grants. No prices."""
     books = _books()
@@ -598,8 +669,43 @@ def ownership_desk() -> dict:
             if day:
                 days.append(day)
                 months[(day.year, day.month)] = months.get((day.year, day.month), 0) + 1
+    stock_cross: dict[int, dict[int, int]] = {}
+    grant_cross: dict[int, dict[int, int]] = {}
+    for plate, cid in stock:
+        length = len(str(plate))
+        cid_n = int(cid)
+        stock_cross.setdefault(length, {})
+        stock_cross[length][cid_n] = stock_cross[length].get(cid_n, 0) + 1
+    for (plate, cid), rows in grants.items():
+        length = len(str(plate))
+        cid_n = int(cid)
+        grant_cross.setdefault(length, {})
+        grant_cross[length][cid_n] = grant_cross[length].get(cid_n, 0) + len(rows)
+
+    def _tree(cross: dict[int, dict[int, int]], total: int) -> dict:
+        return {
+            "total": total,
+            "digits": [
+                {
+                    "n": n,
+                    "count": sum(cats.values()),
+                    "categories": [{"category_id": cid, "n": cats[cid]} for cid in sorted(cats)],
+                }
+                for n, cats in sorted(cross.items())
+            ],
+        }
+
     lengths = sorted(set(stock_digits) | set(grant_digits))
     cats = sorted(set(stock_cats) | set(grant_cats))
+    stock_mix = _count_mix(
+        [
+            {"plate": plate, "category_id": cid, "plate_type": row.get("plate_type"), "date": None}
+            for (plate, cid), row in stock.items()
+        ],
+        dated=False,
+    )
+    grant_event_rows = [row for rows in grants.values() for row in rows]
+    grant_mix = _count_mix(grant_event_rows, dated=True)
     return {
         "stock_n": len(stock),
         "grant_n": grant_n,
@@ -614,10 +720,16 @@ def ownership_desk() -> dict:
             {"category_id": cid, "stock": stock_cats.get(cid, 0), "grants": grant_cats.get(cid, 0)}
             for cid in cats
         ],
+        "tree": {"stock": _tree(stock_cross, len(stock)), "grants": _tree(grant_cross, grant_n)},
         "months": [
             {"year": year, "month": month, "n": months[(year, month)]}
             for year, month in sorted(months)
         ],
+        "mix": {
+            "years": grant_mix["years"],
+            "stock": {key: stock_mix[key] for key in ("categories", "types", "patterns", "digits")},
+            "grants": {key: grant_mix[key] for key in ("categories", "types", "patterns", "digits")},
+        },
     }
 
 
@@ -675,6 +787,10 @@ def _complete_years(days: list[date]) -> list[int]:
     return [year for year in years if latest >= date(year, 12, 31)]
 
 
+def _years_on_file(days: list[date]) -> list[int]:
+    return sorted({day.year for day in days})
+
+
 def move_story(
     *,
     months: list[int] | None = None,
@@ -683,6 +799,7 @@ def move_story(
     digits: list[int] | None = None,
     categories: list[int] | None = None,
     patterns: list[str] | None = None,
+    plate_type: str | None = None,
 ) -> dict:
     """Transfer counts for the Transfer page. One row is one move."""
     from src.mulkiya.patterns import suggest_pattern
@@ -692,17 +809,21 @@ def move_story(
     rows = list(books.get("transfer_rows") or [])
     all_days = [row["date"] for row in rows if row.get("date")]
     complete = _complete_years(all_days)
+    all_years = _years_on_file(all_days)
     chosen_months = sorted({int(m) for m in months}) if months else list(range(1, 13))
     for month in chosen_months:
         if month < 1 or month > 12:
             raise ValueError("month must be 1 to 12")
     if year_a is None or year_b is None:
-        if len(complete) >= 2:
-            year_a, year_b = complete[-2], complete[-1]
-        elif len(complete) == 1:
-            year_a = year_b = complete[0]
-        else:
-            year_a = year_b = None
+        plot_years = list(all_years)
+        year_a = all_years[0] if all_years else None
+        year_b = all_years[-1] if all_years else None
+    else:
+        year_a = int(year_a)
+        year_b = int(year_b)
+        plot_years = [year for year in all_years if min(year_a, year_b) <= year <= max(year_a, year_b)]
+    if not plot_years:
+        plot_years = list(all_years)
     digit_set = {int(n) for n in digits} if digits else {3, 4, 5}
     if not digit_set <= {3, 4, 5}:
         raise ValueError("digits must be 3, 4, or 5")
@@ -717,6 +838,9 @@ def move_story(
         plate = str(row["plate"])
         length = len(plate)
         if length not in digit_set:
+            continue
+        kind = str(plate_type or "").strip()
+        if kind and kind != "all" and str(row.get("plate_type") or "") != kind:
             continue
         if cat_set is not None and int(row["category_id"]) not in cat_set:
             continue
@@ -747,9 +871,7 @@ def move_story(
     for month in chosen_months:
         before = count(year_a, month)
         after = count(year_b, month)
-        years = {}
-        for year in complete:
-            years[str(year)] = count(year, month)
+        years = {str(year): count(year, month) for year in plot_years}
         high = max(years, key=lambda y: (years[y], -int(y))) if years else None
         low = min(years, key=lambda y: (years[y], int(y))) if years else None
         month_rows.append(
@@ -788,6 +910,10 @@ def move_story(
                 busy = {"year": year, "month": month, "n": n}
     year_counts = {year: count(year) for year in complete}
     busiest_year = max(year_counts, key=lambda y: (year_counts[y], -y)) if year_counts else None
+    q_a = sum(count(year_a, month) for month in (1, 2, 3))
+    q_b = sum(count(year_b, month) for month in (1, 2, 3))
+    prior = complete[-2] if len(complete) >= 2 else None
+    latest = complete[-1] if complete else None
 
     digit_counts = {n: sum(1 for row in picked if row["length"] == n and row["day"].year in complete) for n in (3, 4, 5)}
     # Digit and pattern ranks use the filtered rows in complete years only.
@@ -837,9 +963,21 @@ def move_story(
         "none_of_three": sum(1 for key in keyset if key not in stock and key not in grants and key not in auctions),
     }
     move_counts: dict[int, int] = {}
+    bars = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
     for n in key_moves.values():
         if n >= 2:
             move_counts[n] = move_counts.get(n, 0) + 1
+        bars[5 if n >= 5 else n] += 1
+    plate_total = sum(bars.values()) or 1
+    move_bars = [
+        {
+            "moves": key,
+            "label": "5+" if key == 5 else str(key),
+            "n": bars[key],
+            "pct": int(round(100 * bars[key] / plate_total)),
+        }
+        for key in (1, 2, 3, 4, 5)
+    ]
 
     sales = books.get("plate_sales") or {}
     transferred = {str(row["plate"]) for row in picked}
@@ -860,6 +998,7 @@ def move_story(
 
     return {
         "complete_years": complete,
+        "plot_years": plot_years,
         "year_a": year_a,
         "year_b": year_b,
         "partial_year": max(all_days).year if all_days and max(all_days).year not in complete else None,
@@ -869,8 +1008,30 @@ def move_story(
         "month_span": span,
         "busiest_month": busy,
         "busiest_year": {"year": busiest_year, "n": year_counts[busiest_year]} if busiest_year is not None else None,
+        "year_totals": [{"year": year, "n": year_counts[year]} for year in complete],
+        "vs_prior": {
+            "year": latest,
+            "prior": prior,
+            "n": year_counts.get(latest, 0) if latest else 0,
+            "prior_n": year_counts.get(prior, 0) if prior else 0,
+            "pct": _signed_pct(year_counts.get(prior, 0), year_counts.get(latest, 0)) if prior and latest else None,
+            "finished_total": sum(year_counts.values()),
+        },
+        "quarter": {"a": q_a, "b": q_b, "pct": _signed_pct(q_a, q_b)},
         "digits": {"counts": {str(n): digit_counts[n] for n in (3, 4, 5)}, "top": digit_winner},
         "patterns": {"counts": pat_counts, "top": pat_winner},
+        "mix": _count_mix(
+            [
+                {
+                    "plate": row["plate"],
+                    "category_id": row["category_id"],
+                    "plate_type": row.get("plate_type"),
+                    "date": row["day"],
+                }
+                for row in picked
+            ],
+            dated=True,
+        ),
         "forecast": {
             "next_year": next_year,
             "months": month_forecast,
@@ -881,5 +1042,7 @@ def move_story(
         },
         "overlap": overlap,
         "by_moves": [{"moves": n, "n": move_counts[n]} for n in sorted(move_counts)],
+        "move_bars": move_bars,
         "words": words,
+        "as_of": max(all_days).isoformat() if all_days else None,
     }

@@ -215,7 +215,7 @@ const Charts = (() => {
   function liveItem(el, mount, spec) {
     if (!el || !mount) return;
     el.classList.add("is-live");
-    if (el.tabIndex < 0 && el.tagName !== "BUTTON") el.tabIndex = 0;
+    if (el.namespaceURI !== "http://www.w3.org/2000/svg" && el.tabIndex < 0 && el.tagName !== "BUTTON") el.tabIndex = 0;
     const show = (e) => {
       const tip = tipBox(mount);
       writeTip(tip, spec.html());
@@ -223,13 +223,19 @@ const Charts = (() => {
       const y = e.clientY != null ? e.clientY : mount.getBoundingClientRect().top + 24;
       moveTip(mount, tip, x, y);
       el.classList.add("is-hot");
+      if (spec.hoverRoot) spec.hoverRoot.classList.add("is-hovering");
     };
     el.addEventListener("mousemove", show);
-    el.addEventListener("mouseenter", show);
+    el.addEventListener("mouseenter", (e) => {
+      show(e);
+      if (typeof spec.onEnter === "function") spec.onEnter();
+    });
     el.addEventListener("mouseleave", () => {
       const tip = mount.querySelector(":scope > .chart-tip");
       if (tip) tip.hidden = true;
       el.classList.remove("is-hot");
+      if (spec.hoverRoot) spec.hoverRoot.classList.remove("is-hovering");
+      if (typeof spec.onLeave === "function") spec.onLeave();
     });
     const go = (e) => {
       if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
@@ -242,9 +248,10 @@ const Charts = (() => {
     el.addEventListener("keydown", go);
   }
 
-  function svgEl(tag, attrs) {
+  function svgEl(tag, attrs, text) {
     const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
     Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, String(v)));
+    if (text != null) n.textContent = text;
     return n;
   }
 
@@ -446,7 +453,9 @@ const Charts = (() => {
                 return { swatch: colorOf(k.id), label: k.label, value: fmt(v) };
               })
               .filter(Boolean),
-            hint: drill ? "Click to open this month" : "Click to hold this column",
+            hint: drill
+              ? (typeof I18n !== "undefined" ? I18n.t("chart_open_month") : "Click to open this month")
+              : (typeof I18n !== "undefined" ? I18n.t("chart_hold_col") : "Click to hold this column"),
           };
         },
         group: colEls,
@@ -467,6 +476,32 @@ const Charts = (() => {
     const [ix0, iy0] = polar(cx, cy, r0, a0);
     const large = a1 - a0 > 180 ? 1 : 0;
     return `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} L ${ix1} ${iy1} A ${r0} ${r0} 0 ${large} 0 ${ix0} ${iy0} Z`;
+  }
+
+  function slicePath(cx, cy, r, a0, a1) {
+    if (r <= 0 || a1 - a0 <= 0) return "";
+    const [x0, y0] = polar(cx, cy, r, a0);
+    const [x1, y1] = polar(cx, cy, r, a1);
+    const large = a1 - a0 > 180 ? 1 : 0;
+    return `M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
+  }
+
+  function curvePath(pts) {
+    if (!pts.length) return "";
+    if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+    let d = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const p0 = pts[i - 1] || pts[i];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2] || p2;
+      const c1x = p1.x + (p2.x - p0.x) / 6;
+      const c1y = p1.y + (p2.y - p0.y) / 6;
+      const c2x = p2.x - (p3.x - p1.x) / 6;
+      const c2y = p2.y - (p3.y - p1.y) / 6;
+      d += ` C ${c1x} ${c1y} ${c2x} ${c2y} ${p2.x} ${p2.y}`;
+    }
+    return d;
   }
 
   function pctLabel(n, total) {
@@ -534,6 +569,7 @@ const Charts = (() => {
       const off = Boolean(picked && !on);
       const color = row.color || palette()[i % palette().length];
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.style.transition = "opacity 180ms ease";
       const outer = on ? r + 4 : r;
       if (sweep >= 359.9) {
         path.setAttribute(
@@ -554,7 +590,7 @@ const Charts = (() => {
       }
       path.style.cursor = "pointer";
       svg.appendChild(path);
-      return { row, path, on, off };
+      return { row, path, on, off, a0, a1 };
     });
 
     plot.appendChild(svg);
@@ -566,9 +602,9 @@ const Charts = (() => {
       center.appendChild(node("span", null, amt.unit));
     } else {
       center.appendChild(
-        node("strong", null, count(picked ? picked.n : items.reduce((s, r) => s + Number(r.n), 0)))
+        node("strong", null, count(opts.centerN != null && !picked ? opts.centerN : (picked ? picked.n : items.reduce((s, r) => s + Number(r.n), 0))))
       );
-      center.appendChild(node("span", null, picked ? picked.label : "sales"));
+      center.appendChild(node("span", null, picked ? picked.label : (opts.centerLabel || "sales")));
     }
     if (typeof opts.onCenter === "function") {
       center.addEventListener("click", opts.onCenter);
@@ -578,6 +614,35 @@ const Charts = (() => {
     plot.appendChild(center);
     wrap.appendChild(plot);
 
+    const shareBase = Number(opts.shareBase) || items.reduce((s, r) => s + Number(r.n), 0);
+    slices.forEach(({ row, path, on, off, a0, a1 }) => {
+      const mid = (a0 + a1) / 2;
+      path.addEventListener("mouseenter", () => {
+        if (!on) {
+          const [tx, ty] = polar(0, 0, 5, mid);
+          path.setAttribute("transform", `translate(${tx} ${ty})`);
+        }
+        if (off) path.setAttribute("opacity", "0.55");
+      });
+      path.addEventListener("mouseleave", () => {
+        if (!on) path.removeAttribute("transform");
+        path.setAttribute("opacity", off ? "0.18" : "1");
+      });
+      liveItem(path, mount, {
+        html: () => ({
+          head: row.label,
+          total: opts.slice === "total" ? `${moneyWords(row.total)} ${unitWord()}` : count(row.n),
+          sub: pctLabel(sizeOf(row), totalN),
+        }),
+        hoverRoot: wrap,
+        onClick: typeof opts.onClick === "function" ? () => opts.onClick(row) : null,
+      });
+    });
+
+    if (opts.legend === false) {
+      clear(mount).appendChild(wrap);
+      return;
+    }
     const list = node("ul", "pie-legend");
     slices.forEach(({ row, path, on, off }, i) => {
       const li = node("li", `pie-item${on ? " is-on" : ""}${off ? " is-off" : ""}`);
@@ -593,34 +658,33 @@ const Charts = (() => {
           null,
             opts.slice === "total"
             ? `${pctLabel(sizeOf(row), totalN)} · ${moneyWords(row.total)} ${unitWord()}`
-            : `${pctLabel(row.n, items.reduce((s, r) => s + Number(r.n), 0))} · ${sales(row.n)}${row.total ? ` · ${moneyWords(row.total)} ${unitWord()}` : ""}`
+            : `${pctLabel(row.n, shareBase)} · ${opts.countWord != null ? `${count(row.n)}${opts.countWord ? " " + opts.countWord : ""}` : sales(row.n)}${row.total ? ` · ${moneyWords(row.total)} ${unitWord()}` : ""}`
         )
       );
       li.appendChild(copy);
-      if (typeof opts.onClick === "function") {
-        li.tabIndex = 0;
-        const go = () => opts.onClick(row);
-        li.addEventListener("click", go);
-        li.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            go();
-          }
-        });
-        path.addEventListener("click", go);
-        const hover = () => {
-          if (off) path.setAttribute("opacity", "0.5");
-          li.classList.add("is-hot");
-        };
-        const leave = () => {
-          path.setAttribute("opacity", off ? "0.18" : "1");
-          li.classList.remove("is-hot");
-        };
-        path.addEventListener("mouseenter", hover);
-        path.addEventListener("mouseleave", leave);
-        li.addEventListener("mouseenter", hover);
-        li.addEventListener("mouseleave", leave);
-      }
+      const hover = () => {
+        if (off) path.setAttribute("opacity", "0.5");
+        li.classList.add("is-hot");
+        path.classList.add("is-hot");
+      };
+      const leave = () => {
+        path.setAttribute("opacity", off ? "0.18" : "1");
+        li.classList.remove("is-hot");
+        if (!path.matches(":hover")) path.classList.remove("is-hot");
+      };
+      path.addEventListener("mouseenter", hover);
+      path.addEventListener("mouseleave", leave);
+      li.addEventListener("mouseenter", hover);
+      li.addEventListener("mouseleave", leave);
+      liveItem(li, mount, {
+        html: () => ({
+          head: row.label,
+          total: opts.slice === "total" ? `${moneyWords(row.total)} ${unitWord()}` : count(row.n),
+          sub: pctLabel(sizeOf(row), totalN),
+        }),
+        hoverRoot: wrap,
+        onClick: typeof opts.onClick === "function" ? () => opts.onClick(row) : null,
+      });
       list.appendChild(li);
     });
     wrap.appendChild(list);
@@ -1655,31 +1719,433 @@ const Charts = (() => {
     });
   }
 
+  function chartGrid(n) {
+    return `<div class="dchart-grid" aria-hidden="true">${Array.from({ length: n }, () => "<i></i>").join("")}</div>`;
+  }
+
+  function colChart(mount, rows, opts) {
+    if (!mount) return;
+    const items = rows || [];
+    if (!items.length) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const max = Math.max(1, ...items.map((row) => Number(row.n) || 0));
+    const h = opts.height || 220;
+    const ticks = [max, Math.round(max * 0.75), Math.round(max * 0.5), Math.round(max * 0.25), 0];
+    const plot = items.map((row) => {
+      const n = Number(row.n) || 0;
+      const pct = Math.max(n ? 4 : 0, Math.round((n / max) * 100));
+      const pin = opts.hot && opts.hot(row) ? " is-pin" : "";
+      return `<button type="button" class="dcol${pin}" data-id="${row.id || ""}"><span class="dcol-fill"><span class="dcol-val">${n.toLocaleString("en-AE")}</span><i style="height:${pct}%"></i></span><em>${row.label}</em>${row.sub ? `<small>${row.sub}</small>` : ""}</button>`;
+    }).join("");
+    mount.innerHTML = `<div class="dchart" style="--h:${h}px"><div class="dchart-y">${ticks.map((n) => `<span>${n.toLocaleString("en-AE")}</span>`).join("")}</div><div class="dchart-stage">${chartGrid(5)}<div class="dchart-plot">${plot}</div></div></div>`;
+    const chart = mount.querySelector(".dchart");
+    mount.querySelectorAll(".dcol").forEach((btn) => {
+      const row = items.find((item) => String(item.id) === btn.dataset.id);
+      liveItem(btn, mount, {
+        html: () => ({
+          head: row.head || [row.label, row.sub].filter(Boolean).join(" "),
+          total: count(row.n),
+          sub: opts.unit || "",
+          hint: opts.hint || "",
+        }),
+        hoverRoot: chart,
+        onEnter: opts.onHover ? () => opts.onHover(row) : null,
+        onLeave: opts.onLeave || null,
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    });
+  }
+
+  function niceMax(n) {
+    const v = Math.max(Number(n) || 0, 1);
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    const m = v / p;
+    const nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10;
+    return nice * p;
+  }
+
+  function shortCount(n) {
+    const v = Math.abs(Number(n) || 0);
+    const fmt = (x) => String(parseFloat(x.toFixed(2)));
+    if (v >= 1e6) return `${fmt(v / 1e6)}M`;
+    if (v >= 1000) return `${fmt(v / 1000)}k`;
+    return count(n);
+  }
+
+  function roundBar(x, y, w, h, r) {
+    const height = Math.max(h, 0);
+    const rr = Math.min(r, w / 2, height);
+    if (height <= 0) return "";
+    return `M ${x} ${y + height} L ${x} ${y + rr} Q ${x} ${y} ${x + rr} ${y} L ${x + w - rr} ${y} Q ${x + w} ${y} ${x + w} ${y + rr} L ${x + w} ${y + height} Z`;
+  }
+
+  function axisParts(label) {
+    const raw = String(label || "");
+    const m = raw.match(/^(.*)\s+\(([^)]+)\)$/);
+    return m ? { main: m[1], code: m[2] } : { main: raw, code: "" };
+  }
+
+  function comboCols(mount, rows, opts = {}) {
+    if (!mount) return;
+    const items = rows || [];
+    const has = items.some((row) => Number(row.n) > 0 || Number(row.line) > 0);
+    if (!items.length || !has) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const dual = Boolean(opts.dual) && items.some((row) => row.line != null);
+    const barMax = niceMax(Math.max(1, ...items.map((row) => Number(row.n) || 0)));
+    const lineMax = dual ? niceMax(Math.max(1, ...items.map((row) => Number(row.line) || 0))) : barMax;
+    const total = items.reduce((sum, row) => sum + (Number(row.n) || 0), 0);
+    const night = isDash();
+    const barTop = night ? "#60a5fa" : "#60a5fa";
+    const barColor = night ? "#3b82f6" : "#2563eb";
+    const lineColor = night ? "#4ade80" : "#22c55e";
+    const grid = night ? "rgba(255,255,255,0.08)" : "rgba(15, 23, 42, 0.08)";
+    const ink = night ? "#9fb0c8" : "#94a3b8";
+    const n = items.length;
+    const dense = n >= 12;
+    const W = Math.max(240, Math.round(mount.getBoundingClientRect().width) || 560);
+    const padL = 48;
+    const padR = 42;
+    const plotW = W - padL - padR;
+    const slotGuess = plotW / Math.max(n, 1);
+    const parts = items.map((row) => axisParts(row.label));
+    const coded = parts.some((p) => p.code);
+    const longest = Math.max(1, ...parts.map((p) => p.main.length));
+    const xFont = slotGuess < 20 ? 11 : 13;
+    const rotate = longest >= 4 && longest * xFont * 0.6 > slotGuess;
+    const padT = 14;
+    const padB = rotate ? 56 : coded ? 46 : 30;
+    const H = 228;
+    const plotH = H - padT - padB;
+    const slot = plotW / n;
+    const barW = Math.min(dense ? 24 : 42, Math.max(dense ? 11 : 16, slot * (dense ? 0.58 : 0.5)));
+    const dotR = dense ? 3.6 : 5.5;
+    const glowW = dense ? 5 : 8;
+    const lineW = dense ? 2.2 : 2.8;
+    const glowBlur = dense ? 2.2 : 3.6;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const yBar = (v) => padT + (1 - (Number(v) || 0) / barMax) * plotH;
+    const yLine = (v) => padT + (1 - (Number(v) || 0) / lineMax) * plotH;
+    const xAt = (i) => padL + (i + 0.5) * slot;
+    const gid = "cg" + Math.random().toString(36).slice(2, 8);
+    const wrap = node("div", "combo-cols");
+    wrap.style.setProperty("--combo-ar", `${W} / ${H}`);
+    if (opts.barName || opts.lineName) {
+      const legend = node("div", "combo-legend");
+      if (opts.barName) {
+        const bit = node("span", "combo-key");
+        bit.appendChild(node("i", "is-bar"));
+        bit.appendChild(document.createTextNode(opts.barName));
+        legend.appendChild(bit);
+      }
+      if (opts.lineName) {
+        const bit = node("span", "combo-key");
+        bit.appendChild(node("i", "is-line"));
+        bit.appendChild(document.createTextNode(opts.lineName));
+        legend.appendChild(bit);
+      }
+      wrap.appendChild(legend);
+    }
+    const svg = svgEl("svg", {
+      class: "combo-svg",
+      viewBox: `0 0 ${W} ${H}`,
+      preserveAspectRatio: "xMidYMid meet",
+    });
+    const defs = svgEl("defs", {});
+    const filter = svgEl("filter", { id: gid, x: "-30%", y: "-30%", width: "160%", height: "160%" });
+    filter.appendChild(svgEl("feGaussianBlur", { stdDeviation: String(glowBlur), result: "b" }));
+    const merge = svgEl("feMerge", {});
+    merge.appendChild(svgEl("feMergeNode", { in: "b" }));
+    merge.appendChild(svgEl("feMergeNode", { in: "SourceGraphic" }));
+    filter.appendChild(merge);
+    defs.appendChild(filter);
+    const grad = svgEl("linearGradient", { id: `${gid}g`, x1: "0", y1: "0", x2: "0", y2: "1" });
+    grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": barTop }));
+    grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": barColor }));
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+    [1, 0.75, 0.5, 0.25].forEach((step) => {
+      const y = padT + (1 - step) * plotH;
+      svg.appendChild(svgEl("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: grid, "stroke-width": 1 }));
+      svg.appendChild(
+        svgEl("text", {
+          x: padL - 8,
+          y: y + 4,
+          "text-anchor": "end",
+          class: "combo-axis",
+          fill: ink,
+          "font-size": "11",
+        }, shortCount(Math.round(barMax * step)))
+      );
+      svg.appendChild(
+        svgEl("text", {
+          x: W - padR + 8,
+          y: y + 4,
+          "text-anchor": "start",
+          class: "combo-axis",
+          fill: lineColor,
+          "font-size": "11",
+        }, shortCount(Math.round(lineMax * step)))
+      );
+    });
+    const baseY = padT + plotH;
+    svg.appendChild(
+      svgEl("line", {
+        x1: padL,
+        x2: W - padR,
+        y1: baseY,
+        y2: baseY,
+        stroke: night ? "rgba(255,255,255,0.22)" : "rgba(15, 23, 42, 0.2)",
+        "stroke-width": 1.5,
+        class: "combo-base",
+      })
+    );
+    items.forEach((row, i) => {
+      const h = Math.max(0, baseY - yBar(row.n));
+      const x = xAt(i) - barW / 2;
+      const d = roundBar(x, yBar(row.n), barW, h, dense ? 5 : 8);
+      if (!d) return;
+      const bar = svgEl("path", { d, fill: `url(#${gid}g)`, class: "combo-bar", "data-i": String(i) });
+      if (!reduce) bar.style.animationDelay = `${Math.min(i * 18, 280)}ms`;
+      svg.appendChild(bar);
+    });
+    const pts = items.map((row, i) => ({
+      x: xAt(i),
+      y: yLine(dual ? row.line : row.n),
+    }));
+    const lineD = curvePath(pts);
+    if (lineD) {
+      svg.appendChild(
+        svgEl("path", {
+          d: lineD,
+          fill: "none",
+          stroke: lineColor,
+          "stroke-width": String(glowW),
+          "stroke-linecap": "round",
+          opacity: dense ? 0.24 : 0.32,
+          filter: `url(#${gid})`,
+          class: "combo-glow",
+        })
+      );
+      svg.appendChild(
+        svgEl("path", {
+          d: lineD,
+          fill: "none",
+          stroke: lineColor,
+          "stroke-width": String(lineW),
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+          class: "combo-line",
+        })
+      );
+    }
+    pts.forEach((p, i) => {
+      const dot = svgEl("circle", {
+        cx: p.x,
+        cy: p.y,
+        r: String(dotR),
+        fill: lineColor,
+        stroke: night ? "#0b1220" : "#fff",
+        "stroke-width": dense ? "1.8" : "2.2",
+        class: "combo-dot",
+        "data-i": String(i),
+      });
+      if (!reduce) dot.style.animationDelay = `${0.42 + Math.min(i * 0.025, 0.28)}s`;
+      svg.appendChild(dot);
+    });
+    items.forEach((row, i) => {
+      const x = xAt(i);
+      const bit = parts[i];
+      const y = baseY + (rotate ? 10 : coded ? 14 : 18);
+      const lab = svgEl("text", {
+        x,
+        y,
+        "text-anchor": rotate ? "end" : "middle",
+        class: "combo-axis combo-x",
+        fill: ink,
+        "font-size": String(xFont),
+        "font-weight": "600",
+        "data-i": String(i),
+      });
+      if (rotate || !bit.code) {
+        lab.textContent = row.label;
+      } else {
+        lab.appendChild(svgEl("tspan", { x, dy: "0" }, bit.main));
+        lab.appendChild(svgEl("tspan", { x, dy: "13", class: "combo-x-code", "font-size": "10", "font-weight": "700" }, bit.code));
+      }
+      if (rotate) lab.setAttribute("transform", `rotate(-34 ${x} ${y})`);
+      svg.appendChild(lab);
+      svg.appendChild(
+        svgEl("line", {
+          x1: x,
+          x2: x,
+          y1: padT,
+          y2: baseY,
+          class: "combo-guide",
+          "data-i": String(i),
+        })
+      );
+      svg.appendChild(
+        svgEl("text", {
+          x,
+          y: Math.max(padT + 11, yBar(row.n) - 8),
+          "text-anchor": "middle",
+          class: "combo-val",
+          "data-i": String(i),
+          fill: night ? "#bfdbfe" : "#1e3a8a",
+          "font-size": dense ? "10" : "11",
+          "font-weight": "700",
+        }, shortCount(row.n))
+      );
+      svg.appendChild(
+        svgEl("rect", {
+          x: padL + i * slot,
+          y: padT,
+          width: slot,
+          height: plotH + Math.min(padB, 28),
+          fill: "transparent",
+          class: "combo-hit",
+          "data-i": String(i),
+        })
+      );
+    });
+    if (reduce) svg.classList.add("is-static");
+    wrap.appendChild(svg);
+    clear(mount).appendChild(wrap);
+    if (!reduce) {
+      svg.querySelectorAll(".combo-glow, .combo-line").forEach((p) => {
+        try {
+          const len = p.getTotalLength();
+          p.style.strokeDasharray = String(len);
+          p.style.strokeDashoffset = String(len);
+        } catch (err) {}
+      });
+      requestAnimationFrame(() => {
+        svg.querySelectorAll(".combo-glow, .combo-line").forEach((p) => {
+          p.style.transition = "stroke-dashoffset 0.65s cubic-bezier(.22,.8,.2,1) 0.18s";
+          p.style.strokeDashoffset = "0";
+        });
+      });
+    }
+    svg.querySelectorAll(".combo-hit").forEach((hit) => {
+      const i = Number(hit.getAttribute("data-i"));
+      const row = items[i];
+      const share = total ? Math.round((Number(row.n) / total) * 100) : 0;
+      liveItem(hit, mount, {
+        html: () => {
+          const tip = {
+            head: row.head || row.label,
+            total: count(row.n),
+            sub: opts.barName || opts.unit || "",
+            hint: typeof opts.ofTotal === "function" ? opts.ofTotal(share) : opts.hint || "",
+          };
+          if (dual) {
+            tip.rows = [
+              { swatch: barColor, label: opts.barName || "", value: count(row.n) },
+              { swatch: lineColor, label: opts.lineName || "", value: count(row.line) },
+            ];
+            tip.total = "";
+            tip.sub = "";
+          }
+          return tip;
+        },
+        hoverRoot: wrap,
+        onEnter: () => {
+          wrap.querySelectorAll(`[data-i="${i}"]`).forEach((el) => el.classList.add("is-hot"));
+        },
+        onLeave: () => {
+          wrap.querySelectorAll(`[data-i="${i}"]`).forEach((el) => el.classList.remove("is-hot"));
+        },
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    });
+  }
+
+  function groupCols(mount, rows, opts) {
+    if (!mount) return;
+    const items = rows || [];
+    if (!items.length) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const max = Math.max(1, ...items.flatMap((row) => [Number(row.a) || 0, Number(row.b) || 0]));
+    const h = opts.height || 200;
+    const ticks = [max, Math.round(max * 0.75), Math.round(max * 0.5), Math.round(max * 0.25), 0];
+    const plot = items.map((row) => {
+      const a = Number(row.a) || 0;
+      const b = Number(row.b) || 0;
+      const ha = Math.max(a ? 4 : 0, Math.round((a / max) * 100));
+      const hb = Math.max(b ? 4 : 0, Math.round((b / max) * 100));
+      const on = opts.active != null && String(opts.active) === String(row.id) ? " is-on" : "";
+      return `<button type="button" class="cluster${on}" data-id="${row.id}"><span class="pair"><span class="bar"><b>${a.toLocaleString("en-AE")}</b><i class="pair-stock" style="height:${ha}%"></i></span><span class="bar"><b>${b.toLocaleString("en-AE")}</b><i class="pair-grants" style="height:${hb}%"></i></span></span><em>${row.label}</em></button>`;
+    }).join("");
+    mount.innerHTML = `<div class="dchart" style="--h:${h}px"><div class="dchart-y">${ticks.map((n) => `<span>${n.toLocaleString("en-AE")}</span>`).join("")}</div><div class="dchart-stage">${chartGrid(5)}<div class="dchart-plot">${plot}</div></div></div>`;
+    const chart = mount.querySelector(".dchart");
+    mount.querySelectorAll(".cluster").forEach((btn) => {
+      const row = items.find((item) => String(item.id) === btn.dataset.id);
+      liveItem(btn, mount, {
+        html: () => ({
+          head: row.head || row.label,
+          rows: [
+            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
+            { swatch: "#2563eb", label: opts.bName || "B", value: count(row.b) },
+          ],
+          hint: opts.hint || "",
+        }),
+        hoverRoot: chart,
+        onEnter: opts.onHover ? () => opts.onHover(row) : null,
+        onLeave: opts.onLeave || null,
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    });
+  }
+
   function slopeMonths(mount, rows, opts) {
     const years = opts.years || [];
-    const colors = ["#1f6f5b", "#1e3a5f", "#c45c26", "#6b4c9a"];
+    const colors = ["#93c5fd", "#2563eb", "#7c3aed", "#0f766e", "#f59e0b"];
     const vals = rows.flatMap((row) => years.map((y) => Number((row.years || {})[String(y)] || (row.years || {})[y]) || 0));
     const max = Math.max(1, ...vals);
+    const h = 220;
+    const ticks = [max, Math.round(max * 0.75), Math.round(max * 0.5), Math.round(max * 0.25), 0];
     const legend = years.map((year, i) => `<span class="year-key"><i style="background:${colors[i % colors.length]}"></i>${year}</span>`).join("");
+    const cols = Math.max(rows.length, 1);
     const body = rows.map((row) => {
       const bars = years.map((year, i) => {
         const n = Number((row.years || {})[String(year)] || (row.years || {})[year]) || 0;
-        const h = Math.max(3, Math.round((n / max) * 88));
-        return `<i title="${year}: ${n.toLocaleString("en-AE")}" style="height:${h}px;background:${colors[i % colors.length]}"></i>`;
+        const pct = Math.max(n ? 4 : 0, Math.round((n / max) * 100));
+        return `<i style="height:${pct}%;background:${colors[i % colors.length]}"></i>`;
       }).join("");
-      const hot = row.month === opts.hot ? " is-hot" : "";
+      const pin = !opts.plain && row.month === opts.hot ? " is-pin" : "";
       const name = opts.monthName ? opts.monthName(row.month) : String(row.month);
-      const pct = row.pct == null ? "" : `${row.pct > 0 ? "+" : ""}${row.pct}%`;
-      return `<button type="button" class="month-bars${hot}" data-month="${row.month}"><span class="month-bars-plot">${bars}</span><em>${name}</em><small class="month-pct">${pct}</small></button>`;
+      const pct = !opts.plain && row.pct != null ? `${row.pct > 0 ? "+" : ""}${row.pct}%` : "";
+      const flag = !opts.plain && row.month === opts.hot ? `<b class="hot-flag">${opts.hotLabel || "Highest change"}</b>` : "";
+      return `<button type="button" class="month-bars${pin}" data-month="${row.month}"><span class="month-bars-plot">${bars}</span>${flag}<em>${name}</em>${pct ? `<small class="month-pct">${pct}</small>` : ""}</button>`;
     }).join("");
-    mount.innerHTML = `<div class="month-stage"><div class="month-legend">${legend}</div><div class="month-bars-row">${body}</div></div>`;
-    const focus = (btn) => {
-      mount.querySelectorAll(".month-bars").forEach((el) => el.classList.toggle("is-focus", el === btn));
-      if (opts.onHover) opts.onHover(Number(btn.dataset.month));
-    };
+    mount.innerHTML = `<div class="month-legend">${legend}</div><div class="dchart" style="--h:${h}px"><div class="dchart-y">${ticks.map((n) => `<span>${n.toLocaleString("en-AE")}</span>`).join("")}</div><div class="dchart-stage">${chartGrid(5)}<div class="month-bars-row" style="--cols:${cols}">${body}</div></div></div>`;
+    const chart = mount.querySelector(".dchart");
     mount.querySelectorAll(".month-bars").forEach((btn) => {
-      btn.addEventListener("mouseenter", () => focus(btn));
-      btn.addEventListener("click", () => focus(btn));
+      const row = rows.find((item) => Number(item.month) === Number(btn.dataset.month));
+      liveItem(btn, mount, {
+        html: () => {
+          const yearRows = years.map((year, i) => {
+            const n = Number((row.years || {})[String(year)] || (row.years || {})[year]) || 0;
+            return { swatch: colors[i % colors.length], label: String(year), value: count(n) };
+          });
+          const totalN = years.reduce((s, year) => s + (Number((row.years || {})[String(year)] || (row.years || {})[year]) || 0), 0);
+          return {
+            head: opts.monthName ? opts.monthName(row.month) : String(row.month),
+            total: count(totalN),
+            sub: opts.plain || row.pct == null ? "" : `${row.pct > 0 ? "+" : ""}${row.pct}%`,
+            rows: yearRows,
+          };
+        },
+        hoverRoot: chart,
+        onEnter: opts.onHover ? () => opts.onHover(Number(btn.dataset.month)) : null,
+      });
     });
   }
 
@@ -1690,16 +2156,37 @@ const Charts = (() => {
       { id: "auction", n: overlap.auction || 0, label: opts.auction },
     ];
     mount.innerHTML = `<div class="venn">${items.map((item, i) => `<button type="button" class="venn-item" data-disc="${item.id}"><i class="venn-bubble venn-${i}"></i><b>${Number(item.n).toLocaleString("en-AE")}</b><span>${item.label}</span></button>`).join("")}<p class="disc-only">${opts.only}: <b>${Number(overlap.none_of_three || 0).toLocaleString("en-AE")}</b></p></div>`;
-    mount.querySelectorAll("[data-disc]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.disc)));
+    mount.querySelectorAll("[data-disc]").forEach((btn) => {
+      const item = items.find((row) => row.id === btn.dataset.disc);
+      liveItem(btn, mount, {
+        html: () => ({ head: item.label, total: count(item.n) }),
+        onClick: opts.onClick ? () => opts.onClick(btn.dataset.disc) : null,
+      });
+    });
   }
 
   function moveTail(mount, rows, opts) {
     const max = Math.max(1, ...rows.map((row) => row.n));
-    mount.innerHTML = `<div class="tail">${rows.map((row) => {
-      const h = Math.max(8, Math.round(Math.sqrt(row.n / max) * 140));
-      return `<button type="button" class="tail-col${opts.on === row.moves ? " is-on" : ""}" data-moves="${row.moves}"><i style="height:${h}px"></i><b>${row.n.toLocaleString("en-AE")}</b><span>${row.moves}</span></button>`;
+    mount.innerHTML = `<div class="hbar-list">${rows.map((row) => {
+      const w = Math.max(4, Math.round((row.n / max) * 100));
+      const label = row.label || row.moves;
+      const share = row.pct == null || !opts.ofTotal ? "" : `<small>${opts.ofTotal(row.pct)}</small>`;
+      return `<button type="button" class="hbar${opts.on === row.moves ? " is-on" : ""}" data-moves="${row.moves}"><span>${label}</span><i><b style="width:${w}%"></b></i><em>${Number(row.n || 0).toLocaleString("en-AE")}${share}</em></button>`;
     }).join("")}</div>`;
-    mount.querySelectorAll("[data-moves]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(Number(btn.dataset.moves))));
+    const list = mount.querySelector(".hbar-list");
+    mount.querySelectorAll("[data-moves]").forEach((btn) => {
+      const row = rows.find((item) => String(item.moves) === btn.dataset.moves);
+      liveItem(btn, mount, {
+        html: () => ({
+          head: opts.headOf ? opts.headOf(row) : (row.label || String(row.moves)),
+          total: count(row.n),
+          sub: row.pct != null && opts.ofTotal ? opts.ofTotal(row.pct) : "",
+          hint: opts.hint || "",
+        }),
+        hoverRoot: list,
+        onClick: opts.onClick ? () => opts.onClick(Number(btn.dataset.moves)) : null,
+      });
+    });
   }
 
   function channelFields(mount, live, elec, opts) {
@@ -1709,18 +2196,504 @@ const Charts = (() => {
       return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(row.median)}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><span class="meter"><i style="width:${width}%"></i></span></button>`;
     };
     mount.innerHTML = `<div class="channel-pair">${field("live", live, opts.live)}${field("electronic", elec, opts.electronic)}</div>`;
-    mount.querySelectorAll("[data-field]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.field)));
+    const pair = mount.querySelector(".channel-pair");
+    mount.querySelectorAll("[data-field]").forEach((btn) => {
+      const id = btn.dataset.field;
+      const row = id === "live" ? live : elec;
+      const name = id === "live" ? opts.live : opts.electronic;
+      liveItem(btn, mount, {
+        html: () => ({
+          head: name,
+          total: opts.money(row.median),
+          sub: `${count(row.n)} ${opts.sales || ""}`.trim(),
+          hint: opts.hint || "",
+        }),
+        hoverRoot: pair,
+        onClick: opts.onClick ? () => opts.onClick(id) : null,
+      });
+    });
   }
 
   function digitPlates(mount, rows, opts) {
-    const max = Math.max(1, ...rows.map((row) => row.median || 0));
-    mount.innerHTML = `<div class="plate-row">${rows.map((row) => `<button type="button" class="plate-stat${opts.on === String(row.digits) ? " is-on" : ""}" data-digits="${row.digits}">${opts.face(row)}<b>${opts.money(row.median)}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}</em></button>`).join("")}</div>`;
-    mount.querySelectorAll("[data-digits]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.digits)));
+    mount.innerHTML = `<div class="plate-row">${rows.map((row) => {
+      const kicker = opts.digitsLabel ? `<span class="plate-kicker">${opts.digitsLabel(row.digits)}</span>` : "";
+      const sales = opts.sales ? ` ${opts.sales}` : "";
+      return `<button type="button" class="plate-stat${opts.on === String(row.digits) ? " is-on" : ""}" data-digits="${row.digits}">${kicker}${opts.face(row)}<b>${opts.money(row.median)}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}${sales}</em></button>`;
+    }).join("")}</div>`;
+    const rowWrap = mount.querySelector(".plate-row");
+    mount.querySelectorAll("[data-digits]").forEach((btn) => {
+      const row = rows.find((item) => String(item.digits) === btn.dataset.digits);
+      liveItem(btn, mount, {
+        html: () => ({
+          head: opts.digitsLabel ? opts.digitsLabel(row.digits) : String(row.digits),
+          total: opts.money(row.median),
+          sub: `${count(row.n)}${opts.sales ? " " + opts.sales : ""}`.trim(),
+        }),
+        hoverRoot: rowWrap,
+        onClick: opts.onClick ? () => opts.onClick(btn.dataset.digits) : null,
+      });
+    });
   }
 
   function patternPlates(mount, rows, opts) {
-    mount.innerHTML = `<div class="plate-row pattern-row">${rows.map((row) => `<button type="button" class="plate-stat${opts.on === row.id ? " is-on" : ""}" data-pat="${row.id}">${opts.face(row)}<b class="lift">${(row.lift || 0) > 0 ? "+" : ""}${opts.money(row.lift)}</b><em>${row.label}</em></button>`).join("")}</div>`;
-    mount.querySelectorAll("[data-pat]").forEach((btn) => btn.addEventListener("click", () => opts.onClick && opts.onClick(btn.dataset.pat)));
+    mount.innerHTML = `<div class="plate-row pattern-row">${rows.map((row) => `<button type="button" class="plate-stat${opts.on === row.id ? " is-on" : ""}" data-pat="${row.id}"><span class="plate-kicker">${row.label}</span>${opts.face(row)}<b class="lift">${(row.lift || 0) > 0 ? "+" : ""}${opts.money(row.lift)}</b></button>`).join("")}</div>`;
+    const rowWrap = mount.querySelector(".plate-row");
+    mount.querySelectorAll("[data-pat]").forEach((btn) => {
+      const row = rows.find((item) => item.id === btn.dataset.pat);
+      liveItem(btn, mount, {
+        html: () => ({
+          head: row.label,
+          total: `${(row.lift || 0) > 0 ? "+" : ""}${opts.money(row.lift)}`,
+          sub: row.example ? String(row.example) : "",
+        }),
+        hoverRoot: rowWrap,
+        onClick: opts.onClick ? () => opts.onClick(btn.dataset.pat) : null,
+      });
+    });
+  }
+
+  function sharePct(n, total) {
+    if (!total) return "0%";
+    const p = (Number(n) / Number(total)) * 100;
+    if (p > 0 && p < 1) return "<1%";
+    return `${Math.round(p)}%`;
+  }
+
+  function sliceBars(mount, spec, opts = {}) {
+    if (!mount) return;
+    const rows = ((spec && spec.rows) || []).slice().sort((a, b) => (Number(b.n) || 0) - (Number(a.n) || 0));
+    const total = Number(spec.total) || rows.reduce((sum, row) => sum + (Number(row.n) || 0), 0);
+    const color = opts.color || "#0d9488";
+    const wrap = node("div", `slicebars${color === "#2563eb" ? " is-grant" : ""}`);
+    const banner = node("div", "slice-banner");
+    if (spec.kicker) banner.appendChild(node("p", "slice-kicker", spec.kicker));
+    if (spec.title) banner.appendChild(node("p", "slice-title", spec.title));
+    if (spec.note) banner.appendChild(node("p", "slice-note", spec.note));
+    wrap.appendChild(banner);
+    if (!rows.length || !total) {
+      wrap.appendChild(node("p", "slice-empty", spec.empty || ""));
+      clear(mount).appendChild(wrap);
+      return;
+    }
+    const max = Math.max(1, ...rows.map((row) => Number(row.n) || 0));
+    const list = node("div", "slice-list");
+    rows.forEach((row) => {
+      const n = Number(row.n) || 0;
+      const share = sharePct(n, total);
+      const item = node("div", "slice-row");
+      item.appendChild(node("span", "slice-lab", row.label));
+      item.appendChild(node("span", "slice-n", count(n)));
+      item.appendChild(node("span", "slice-pct", share));
+      const track = node("span", "slice-track");
+      const fill = node("i");
+      fill.style.width = `${Math.max(n ? 4 : 0, Math.round((n / max) * 100))}%`;
+      fill.style.background = color;
+      track.appendChild(fill);
+      item.appendChild(track);
+      liveItem(item, mount, {
+        html: () => ({
+          head: [spec.title, row.label].filter(Boolean).join(" · "),
+          total: count(n),
+          sub: share,
+          hint: spec.hint || opts.hint || "",
+        }),
+      });
+      list.appendChild(item);
+    });
+    wrap.appendChild(list);
+    clear(mount).appendChild(wrap);
+  }
+
+  function grantArea(mount, rows, opts = {}) {
+    if (!mount) return;
+    const items = rows || [];
+    if (items.length < 2) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const vals = items.map((row) => Number(row.n) || 0);
+    const max = Math.max(1, ...vals);
+    const w = 720;
+    const h = 196;
+    const padL = 64;
+    const padR = 16;
+    const padT = 28;
+    const padB = 14;
+    const span = Math.max(items.length - 1, 1);
+    const xOf = (i) => padL + (i / span) * (w - padL - padR);
+    const yOf = (v) => padT + (1 - (Number(v) || 0) / max) * (h - padT - padB);
+    const pts = items.map((row, i) => ({ x: xOf(i), y: yOf(row.n), row }));
+    const teal = isDash() ? "#5ee0c4" : "#0d9488";
+    const grid = isDash() ? "rgba(255,255,255,0.08)" : "rgba(15, 23, 42, 0.08)";
+    const ink = isDash() ? "#9fb0c8" : "#94a3b8";
+    const gid = "gaf" + Math.random().toString(36).slice(2, 8);
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, class: "garea-svg", preserveAspectRatio: "xMidYMid meet" });
+    const defs = svgEl("defs", {});
+    const grad = svgEl("linearGradient", { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 });
+    grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": teal, "stop-opacity": isDash() ? 0.38 : 0.28 }));
+    grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": teal, "stop-opacity": 0 }));
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+    [1, 0.5, 0].forEach((step) => {
+      const y = yOf(max * step);
+      svg.appendChild(svgEl("line", { x1: padL, x2: w - padR, y1: y, y2: y, stroke: grid, "stroke-width": 1 }));
+      const lab = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", class: "garea-axis" });
+      lab.textContent = count(Math.round(max * step));
+      svg.appendChild(lab);
+    });
+    const line = curvePath(pts);
+    const y0 = yOf(0);
+    svg.appendChild(svgEl("path", {
+      d: `${line} L ${pts[pts.length - 1].x} ${y0} L ${pts[0].x} ${y0} Z`,
+      fill: `url(#${gid})`,
+    }));
+    svg.appendChild(svgEl("path", {
+      d: line,
+      fill: "none",
+      stroke: teal,
+      "stroke-width": 2.4,
+      "stroke-linejoin": "round",
+      "stroke-linecap": "round",
+    }));
+    const guide = svgEl("line", {
+      x1: pts[0].x, x2: pts[0].x, y1: padT, y2: y0,
+      stroke: teal, "stroke-width": 1, "stroke-dasharray": "3 4", opacity: 0, class: "garea-guide",
+    });
+    svg.appendChild(guide);
+    const gap = Math.max(18, (w - padL - padR) / items.length);
+    const hits = [];
+    pts.forEach((p) => {
+      const pin = Boolean(opts.hot && opts.hot(p.row));
+      const dot = svgEl("circle", {
+        cx: p.x,
+        cy: p.y,
+        r: pin ? 5.5 : 3.4,
+        fill: teal,
+        stroke: isDash() ? "#0e1726" : "#fff",
+        "stroke-width": pin ? 2.4 : 1.5,
+        class: pin ? "garea-dot is-pin" : "garea-dot",
+      });
+      svg.appendChild(dot);
+      const hit = svgEl("rect", {
+        x: p.x - gap / 2,
+        y: 8,
+        width: gap,
+        height: h - 16,
+        fill: "transparent",
+      });
+      hit.style.cursor = "pointer";
+      svg.appendChild(hit);
+      hits.push({ hit, row: p.row, x: p.x, dot });
+    });
+    svg.querySelectorAll(".garea-axis").forEach((el) => el.setAttribute("fill", ink));
+    const nCols = items.length;
+    const years = [];
+    items.forEach((row) => {
+      const y = String(row.sub || row.year || "");
+      const last = years[years.length - 1];
+      if (!y) return;
+      if (!last || last.y !== y) years.push({ y, n: 1 });
+      else last.n += 1;
+    });
+    const yearRow = node("div", "garea-years");
+    years.forEach((g) => {
+      const lab = node("span", "garea-year", g.y);
+      lab.style.gridColumn = `span ${g.n}`;
+      yearRow.appendChild(lab);
+    });
+    const strip = node("div", "garea-strip");
+    const maxN = max;
+    items.forEach((row) => {
+      const n = Number(row.n) || 0;
+      const heat = n ? 0.14 + 0.86 * (n / maxN) : 0.06;
+      const btn = node("button", `garea-cell${opts.hot && opts.hot(row) ? " is-pin" : ""}`);
+      btn.type = "button";
+      btn.dataset.id = String(row.id || `${row.year}-${row.month}`);
+      btn.style.background = n ? `rgba(13, 148, 136, ${heat})` : "rgba(148, 163, 184, 0.16)";
+      btn.style.color = heat > 0.55 ? "#f0fdfa" : (isDash() ? "#e2e8f0" : "#0f172a");
+      const year = String(row.sub || row.year || "");
+      const yy = year.slice(-2);
+      const full = row.head || [row.label, year].filter(Boolean).join(" ");
+      btn.title = full;
+      btn.setAttribute("aria-label", full);
+      btn.innerHTML = yy ? `${row.label}<small>${yy}</small>` : row.label;
+      strip.appendChild(btn);
+    });
+    const axisX = node("div", "garea-axis-x");
+    axisX.style.setProperty("--garea-n", String(nCols));
+    if (years.length) axisX.appendChild(yearRow);
+    axisX.appendChild(strip);
+    const wrap = node("div", "garea");
+    wrap.appendChild(svg);
+    wrap.appendChild(axisX);
+    clear(mount).appendChild(wrap);
+    const cells = [...strip.children];
+    const markDot = (dot, on, pin) => {
+      dot.setAttribute("r", on || pin ? "5.5" : "3.4");
+      dot.setAttribute("stroke-width", on || pin ? "2.4" : "1.5");
+    };
+    const bind = (el, row, extra) => {
+      liveItem(el, mount, {
+        html: () => ({
+          head: row.head || [row.label, row.sub].filter(Boolean).join(" "),
+          total: count(row.n),
+          sub: opts.unit || "",
+          hint: opts.hint || "",
+        }),
+        hoverRoot: wrap,
+        onEnter: () => {
+          const id = String(row.id || `${row.year}-${row.month}`);
+          cells.forEach((cell) => cell.classList.toggle("is-hot", cell.dataset.id === id));
+          hits.forEach((h) => {
+            const hid = String(h.row.id || `${h.row.year}-${h.row.month}`);
+            markDot(h.dot, hid === id, Boolean(opts.hot && opts.hot(h.row)));
+          });
+          if (extra && extra.x != null) {
+            guide.setAttribute("x1", extra.x);
+            guide.setAttribute("x2", extra.x);
+            guide.setAttribute("opacity", "0.55");
+          }
+          if (typeof opts.onHover === "function") opts.onHover(row);
+        },
+        onLeave: () => {
+          cells.forEach((cell) => cell.classList.remove("is-hot"));
+          hits.forEach((h) => markDot(h.dot, false, Boolean(opts.hot && opts.hot(h.row))));
+          guide.setAttribute("opacity", "0");
+          if (typeof opts.onLeave === "function") opts.onLeave();
+        },
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    };
+    hits.forEach((h) => bind(h.hit, h.row, h));
+    cells.forEach((btn, i) => bind(btn, items[i], hits[i]));
+  }
+
+  function lengthBoard(mount, rows, opts = {}) {
+    if (!mount) return;
+    const items = rows || [];
+    if (!items.length) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const totalA = items.reduce((sum, row) => sum + (Number(row.a) || 0), 0);
+    const widthA = widthFn(items.map((row) => Number(row.a) || 0));
+    const widthB = widthFn(items.map((row) => Number(row.b) || 0));
+    const wrap = node("div", "lenboard");
+    items.forEach((row) => {
+      const a = Number(row.a) || 0;
+      const b = Number(row.b) || 0;
+      const on = opts.active != null && String(opts.active) === String(row.id) ? " is-on" : "";
+      const btn = node("button", `lenboard-row${on}`);
+      btn.type = "button";
+      btn.dataset.id = String(row.id);
+      const top = node("span", "lenboard-top");
+      top.appendChild(node("b", null, row.label));
+      const share = typeof opts.ofA === "function" ? opts.ofA(sharePct(a, totalA)) : sharePct(a, totalA);
+      top.appendChild(node("em", null, share));
+      btn.appendChild(top);
+      const fileA = node("span", "lenboard-file is-a");
+      fileA.appendChild(node("span", "lenboard-file-lab", opts.aName || ""));
+      fileA.appendChild(node("span", "lenboard-file-n", count(a)));
+      const trackA = node("span", "lenboard-track");
+      const fillA = node("i");
+      fillA.style.width = `${widthA(a)}%`;
+      trackA.appendChild(fillA);
+      fileA.appendChild(trackA);
+      btn.appendChild(fileA);
+      const fileB = node("span", `lenboard-file is-b${b ? "" : " is-none"}`);
+      fileB.appendChild(node("span", "lenboard-file-lab", opts.bName || ""));
+      fileB.appendChild(node("span", "lenboard-file-n", b ? count(b) : opts.none || "—"));
+      if (b) {
+        const trackB = node("span", "lenboard-track");
+        const fillB = node("i");
+        fillB.style.width = `${widthB(b)}%`;
+        trackB.appendChild(fillB);
+        fileB.appendChild(trackB);
+      } else {
+        fileB.appendChild(node("span", "lenboard-none", opts.noneNote || ""));
+      }
+      btn.appendChild(fileB);
+      wrap.appendChild(btn);
+    });
+    clear(mount).appendChild(wrap);
+    wrap.querySelectorAll(".lenboard-row").forEach((btn) => {
+      const row = items.find((item) => String(item.id) === btn.dataset.id);
+      liveItem(btn, mount, {
+        html: () => ({
+          head: row.head || row.label,
+          rows: [
+            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
+            { swatch: "#2563eb", label: opts.bName || "B", value: Number(row.b) ? count(row.b) : opts.none || "—" },
+          ],
+          hint: opts.hint || "",
+        }),
+        hoverRoot: wrap,
+        onEnter: opts.onHover ? () => opts.onHover(row) : null,
+        onLeave: opts.onLeave || null,
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    });
+  }
+
+  function dumbbell(mount, rows, opts = {}) {
+    if (!mount) return;
+    const items = rows || [];
+    if (!items.length) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const max = Math.max(1, ...items.flatMap((row) => [Number(row.a) || 0, Number(row.b) || 0]));
+    const at = (n) => (!n ? 0 : Math.max(4, Math.round((100 * n) / max)));
+    const wrap = node("div", "dumb");
+    items.forEach((row) => {
+      const a = Number(row.a) || 0;
+      const b = Number(row.b) || 0;
+      const xa = at(a);
+      const xb = at(b);
+      const left = Math.min(xa, xb);
+      const span = Math.abs(xb - xa);
+      const btn = node("button", "dumb-row");
+      btn.type = "button";
+      btn.dataset.id = String(row.id);
+      btn.innerHTML = `<span class="dumb-lab">${row.label}</span><span class="dumb-track">${span ? `<i class="dumb-join" style="left:${left}%;width:${span}%"></i>` : ""}<i class="dumb-dot is-a" style="left:${xa}%"></i>${b ? `<i class="dumb-dot is-b" style="left:${xb}%"></i>` : ""}</span><span class="dumb-vals"><em class="is-a">${count(a)}</em><em class="is-b">${count(b)}</em></span>`;
+      wrap.appendChild(btn);
+    });
+    clear(mount).appendChild(wrap);
+    wrap.querySelectorAll(".dumb-row").forEach((btn) => {
+      const row = items.find((item) => String(item.id) === btn.dataset.id);
+      liveItem(btn, mount, {
+        html: () => ({
+          head: row.head || row.label,
+          rows: [
+            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
+            { swatch: "#2563eb", label: opts.bName || "B", value: count(row.b) },
+          ],
+          hint: opts.hint || "",
+        }),
+        hoverRoot: wrap,
+        onEnter: opts.onHover ? () => opts.onHover(row) : null,
+        onLeave: opts.onLeave || null,
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    });
+  }
+
+  function coxcomb(mount, rows, opts = {}) {
+    if (!mount) return;
+    const items = (rows || []).filter((row) => (Number(row.a) || 0) + (Number(row.b) || 0) > 0);
+    if (!items.length) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const max = Math.max(1, ...items.flatMap((row) => [Number(row.a) || 0, Number(row.b) || 0]));
+    const size = 320;
+    const cx = 160;
+    const cy = 158;
+    const r0 = 32;
+    const rMax = 112;
+    const gap = items.length > 6 ? 2.8 : 4;
+    const sweep = 360 / items.length;
+    const teal = isDash() ? "#2dd4bf" : "#0d9488";
+    const blue = isDash() ? "#60a5fa" : "#2563eb";
+    const ink = isDash() ? "#dbe6f5" : "#334155";
+    const svg = svgEl("svg", { viewBox: `0 0 ${size} ${size}`, class: "cox-svg", preserveAspectRatio: "xMidYMid meet" });
+    const wrap = node("div", "cox");
+    const hits = [];
+    items.forEach((row, i) => {
+      const a0 = i * sweep + gap / 2;
+      const a1 = (i + 1) * sweep - gap / 2;
+      const ra = r0 + Math.max(10, ((Number(row.a) || 0) / max) * (rMax - r0));
+      const rb = r0 + ((Number(row.b) || 0) / max) * (rMax - r0);
+      const g = svgEl("g", { class: "cox-slice" });
+      g.appendChild(svgEl("path", { d: donutPath(cx, cy, ra, r0, a0, a1), fill: teal, class: "cox-stock", opacity: "0.92" }));
+      if (rb > r0 + 1) {
+        g.appendChild(svgEl("path", { d: donutPath(cx, cy, rb, r0, a0, a1), fill: blue, class: "cox-grant", opacity: "0.82" }));
+      }
+      const mid = (a0 + a1) / 2;
+      const [lx, ly] = polar(cx, cy, rMax + 20, mid);
+      const lab = svgEl("text", {
+        x: lx,
+        y: ly + 4,
+        "text-anchor": lx < cx - 8 ? "end" : lx > cx + 8 ? "start" : "middle",
+        class: "cox-lab",
+        fill: ink,
+      });
+      lab.textContent = row.label;
+      g.appendChild(lab);
+      const hit = svgEl("path", { d: donutPath(cx, cy, rMax + 6, r0 - 4, a0, a1), fill: "transparent", class: "cox-hit" });
+      hit.style.cursor = "pointer";
+      g.appendChild(hit);
+      svg.appendChild(g);
+      hits.push({ hit, row });
+    });
+    wrap.appendChild(svg);
+    clear(mount).appendChild(wrap);
+    hits.forEach(({ hit, row }) => {
+      liveItem(hit, mount, {
+        html: () => ({
+          head: row.head || row.label,
+          rows: [
+            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
+            { swatch: "#2563eb", label: opts.bName || "B", value: count(row.b) },
+          ],
+          hint: opts.hint || "",
+        }),
+        hoverRoot: wrap,
+        onEnter: opts.onHover ? () => opts.onHover(row) : null,
+        onLeave: opts.onLeave || null,
+        onClick: opts.onClick ? () => opts.onClick(row) : null,
+      });
+    });
+  }
+
+  function fileVenn(mount, spec, opts = {}) {
+    if (!mount) return;
+    const stock = Number(spec.stock) || 0;
+    const grants = Number(spec.grants) || 0;
+    const both = Number(spec.both) || 0;
+    const onlyA = Math.max(0, stock - both);
+    const onlyB = Math.max(0, grants - both);
+    if (!stock && !grants) {
+      empty(mount, opts.emptyText);
+      return;
+    }
+    const w = 280;
+    const h = 150;
+    const k = 0.48;
+    const rA = Math.max(36, Math.sqrt(Math.max(stock, 1)) * k);
+    const rB = Math.max(22, Math.sqrt(Math.max(grants, 1)) * k);
+    const scale = Math.min(1, 58 / Math.max(rA, rB));
+    const ra = rA * scale;
+    const rb = rB * scale;
+    const cy = 76;
+    const d = Math.max(10, ra - rb + 12);
+    const pairW = ra + d + rb;
+    const ax = (w - pairW) / 2 + ra;
+    const bx = ax + d;
+    const teal = isDash() ? "rgba(45, 212, 191, 0.4)" : "rgba(13, 148, 136, 0.36)";
+    const blue = isDash() ? "rgba(96, 165, 250, 0.46)" : "rgba(37, 99, 235, 0.38)";
+    const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, class: "fvenn-svg", preserveAspectRatio: "xMidYMid meet" });
+    svg.appendChild(svgEl("circle", { cx: ax, cy, r: ra, fill: teal, stroke: isDash() ? "#5ee0c4" : "#0d9488", "stroke-width": 1.4 }));
+    svg.appendChild(svgEl("circle", { cx: bx, cy, r: rb, fill: blue, stroke: isDash() ? "#93c5fd" : "#2563eb", "stroke-width": 1.4 }));
+    const wrap = node("div", "fvenn");
+    const stats = node("div", "fvenn-stats");
+    const tiles = [
+      { n: onlyA, label: opts.onlyA || "", tone: "stock", head: opts.onlyA || "", sub: opts.stock || "" },
+      { n: both, label: opts.both || "", tone: "both", head: opts.both || "", sub: opts.both || "" },
+      { n: onlyB, label: opts.onlyB || "", tone: "grant", head: opts.onlyB || "", sub: opts.grants || "" },
+    ];
+    tiles.forEach((tile) => {
+      const btn = node("button", `fvenn-tile is-${tile.tone}`);
+      btn.type = "button";
+      btn.innerHTML = `<b>${count(tile.n)}</b><span>${tile.label}</span>`;
+      stats.appendChild(btn);
+      liveItem(btn, mount, {
+        html: () => ({ head: tile.head, total: count(tile.n), sub: tile.sub }),
+      });
+    });
+    wrap.appendChild(stats);
+    wrap.appendChild(svg);
+    clear(mount).appendChild(wrap);
   }
 
   return {
@@ -1750,6 +2723,9 @@ const Charts = (() => {
     areaLine,
     moveLine,
     slopeMonths,
+    colChart,
+    comboCols,
+    groupCols,
     overlapDiscs,
     moveTail,
     channelFields,
@@ -1759,6 +2735,12 @@ const Charts = (() => {
     bulletList,
     rings,
     matrixGrid,
+    sliceBars,
+    grantArea,
+    lengthBoard,
+    coxcomb,
+    dumbbell,
+    fileVenn,
     get PALETTE() {
       return palette();
     },

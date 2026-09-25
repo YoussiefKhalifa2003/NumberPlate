@@ -7,9 +7,9 @@
   <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app67" />
+  <link rel="stylesheet" href="/static/styles.css?v=app117" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -38,9 +38,11 @@
             </button>
             <button class="tab tab-child" data-tab="odesk" type="button">
               <span data-i18n="tab_odesk">Ownership dashboard</span>
+              <span class="tab-new" data-i18n="nav_new">New</span>
             </button>
             <button class="tab tab-child" data-tab="books" type="button">
               <span data-i18n="tab_books">Transfer</span>
+              <span class="tab-new" data-i18n="nav_new">New</span>
             </button>
           </div>
         </div>
@@ -183,6 +185,12 @@
             <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
           </select>
         </label>
+        <label id="market-cat-wrap">
+          <span data-i18n="category">Category</span>
+          <select id="market-category">
+            <option value="" data-i18n="any">Any</option>
+          </select>
+        </label>
         <label>
           <span data-i18n="digits">Digits</span>
           <select id="market-digits">
@@ -198,13 +206,13 @@
           <span data-i18n="pattern">Pattern</span>
           <select id="market-pattern">
             <option value="" data-i18n="any">Any</option>
-            <option value="repdigit" data-i18n="pat_repdigit">All same digits</option>
-            <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
-            <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
-            <option value="sequence" data-i18n="pat_sequence">Sequence</option>
-            <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
-            <option value="year" data-i18n="pat_year">Looks like a year</option>
-            <option value="run" data-i18n="pat_run">Run of identical digits</option>
+            <option value="repdigit" data-i18n="pat_repdigit">All same digits (XXX)</option>
+            <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYX)</option>
+            <option value="round" data-i18n="pat_round">Round (X000)</option>
+            <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
+            <option value="paired" data-i18n="pat_paired">Paired 4-digit (AABB)</option>
+            <option value="year" data-i18n="pat_year">Looks like a year (20XX)</option>
+            <option value="run" data-i18n="pat_run">Run of identical digits (111X)</option>
           </select>
         </label>
         <label>
@@ -223,19 +231,10 @@
           <span data-i18n="price_max">Price to</span>
           <input id="market-price-max" type="number" min="0" inputmode="numeric" />
         </label>
-        <label>
-          <span data-i18n="date_from">Sold from</span>
-          <input id="market-date-from" type="date" />
-        </label>
-        <label>
-          <span data-i18n="date_to">Sold to</span>
-          <input id="market-date-to" type="date" />
-        </label>
         <button type="button" class="open-book market-clear" id="market-clear" hidden data-i18n="clear_filters">Clear filters</button>
       </form>
 
       <div class="kpi-strip" id="market-kpis"></div>
-      <p class="honest" id="market-holdout"></p>
 
       <div class="usage-card" id="usage-card">
         <div class="usage-head">
@@ -283,22 +282,22 @@
       <div class="chart-grid dash-four">
         <div class="chart-block" id="block-kinds">
           <h2 data-i18n="by_kind">By kind</h2>
-          <p class="chart-lead" data-i18n="kinds_lead">Share of money. The number in the middle is total AED. Click a slice to filter that kind.</p>
+          <p class="chart-lead" data-i18n="kinds_lead">Share of money. Click a slice to show that kind.</p>
           <div id="chart-kinds" class="chart-mount"></div>
         </div>
         <div class="chart-block" id="block-channel">
           <h2 data-i18n="live_vs_elec">Live vs electronic</h2>
-          <p class="chart-lead" id="channel-lead" data-i18n="channel_lead">Typical sale in the room versus online. Click a row to filter.</p>
+          <p class="chart-lead" id="channel-lead" data-i18n="channel_lead">Typical sale in the room versus online.</p>
           <div id="chart-channel" class="chart-mount"></div>
         </div>
         <div class="chart-block" id="block-digits">
           <h2 data-i18n="digit_length">Digit length</h2>
-          <p class="chart-lead" data-i18n="digits_lead">Typical sale by length. Click a row to filter.</p>
+          <p class="chart-lead" data-i18n="digits_lead">Typical sale by how many digits.</p>
           <div id="chart-digits" class="chart-mount"></div>
         </div>
         <div class="chart-block" id="block-patterns">
           <h2 data-i18n="patterns_add">What patterns add</h2>
-          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">Extra paid over plates of the same length without the pattern. Click a row to filter.</p>
+          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">Extra over plates of the same length without the pattern.</p>
           <div id="chart-patterns" class="chart-mount"></div>
         </div>
       </div>
@@ -368,10 +367,10 @@
           <span data-i18n="pattern">Pattern</span>
           <select id="book-pattern">
             <option value="" data-i18n="any">Any</option>
-            <option value="repdigit" data-i18n="pat_repdigit">All same digits</option>
-            <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
-            <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
-            <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
+            <option value="repdigit" data-i18n="pat_repdigit">All same digits (XXX)</option>
+            <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYX)</option>
+            <option value="round" data-i18n="pat_round">Round (X000)</option>
+            <option value="paired" data-i18n="pat_paired">Paired 4-digit (AABB)</option>
           </select>
         </label>
         <label>
@@ -453,13 +452,13 @@
             <span data-i18n="pattern">Pattern</span>
             <select id="av-pattern">
               <option value="" data-i18n="any">Any</option>
-              <option value="repdigit" data-i18n="pat_repdigit">All same digits</option>
-              <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
-              <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
-              <option value="sequence" data-i18n="pat_sequence">Sequence</option>
-              <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
-              <option value="year" data-i18n="pat_year">Year</option>
-              <option value="run" data-i18n="pat_run">Run</option>
+              <option value="repdigit" data-i18n="pat_repdigit">All same digits (XXX)</option>
+              <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYX)</option>
+              <option value="round" data-i18n="pat_round">Round (X000)</option>
+              <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
+              <option value="paired" data-i18n="pat_paired">Paired 4-digit (AABB)</option>
+              <option value="year" data-i18n="pat_year">Looks like a year (20XX)</option>
+              <option value="run" data-i18n="pat_run">Run of identical digits (111X)</option>
               <option value="other" data-i18n="pat_other">No special pattern</option>
             </select>
           </label>
@@ -609,37 +608,37 @@
               <div class="sk-pats" id="pattern-prefer" role="group" data-i18n-aria="strategy_prefer">
                 <button type="button" class="sk-pat" data-pat="palindrome" aria-pressed="false">
                   <span class="sk-pat-num">1 2 2 1</span>
-                  <strong data-i18n="pat_palindrome">Palindrome</strong>
+                  <strong data-i18n="pat_palindrome">Palindrome (XYX)</strong>
                   <em data-i18n="pat_pal_lead">Same forwards and back</em>
                 </button>
                 <button type="button" class="sk-pat" data-pat="repdigit" aria-pressed="false">
                   <span class="sk-pat-num">7 7 7</span>
-                  <strong data-i18n="pat_repdigit">All same digits</strong>
+                  <strong data-i18n="pat_repdigit">All same digits (XXX)</strong>
                   <em data-i18n="pat_rep_lead">Every digit identical</em>
                 </button>
                 <button type="button" class="sk-pat" data-pat="round" aria-pressed="false">
                   <span class="sk-pat-num">1 0 0 0 0</span>
-                  <strong data-i18n="pat_round">Round (3+ zeros)</strong>
+                  <strong data-i18n="pat_round">Round (X000)</strong>
                   <em data-i18n="pat_round_lead">Big trailing zeros</em>
                 </button>
                 <button type="button" class="sk-pat" data-pat="sequence" aria-pressed="false">
                   <span class="sk-pat-num">1 2 3 4 5</span>
-                  <strong data-i18n="pat_sequence">Sequence</strong>
+                  <strong data-i18n="pat_sequence">Sequence (1234)</strong>
                   <em data-i18n="pat_seq_lead">Rising or falling</em>
                 </button>
                 <button type="button" class="sk-pat" data-pat="paired" aria-pressed="false">
                   <span class="sk-pat-num">1 1 2 2</span>
-                  <strong data-i18n="pat_paired">Paired 4-digit</strong>
+                  <strong data-i18n="pat_paired">Paired 4-digit (AABB)</strong>
                   <em data-i18n="pat_pair_lead">1122, 1212, or 1221</em>
                 </button>
                 <button type="button" class="sk-pat" data-pat="year" aria-pressed="false">
                   <span class="sk-pat-num">2 0 0 3</span>
-                  <strong data-i18n="pat_year">Looks like a year</strong>
+                  <strong data-i18n="pat_year">Looks like a year (20XX)</strong>
                   <em data-i18n="pat_year_lead">Four digits in a year range</em>
                 </button>
                 <button type="button" class="sk-pat" data-pat="run" aria-pressed="false">
                   <span class="sk-pat-num">1 1 1 2</span>
-                  <strong data-i18n="pat_run">Run of identical digits</strong>
+                  <strong data-i18n="pat_run">Run of identical digits (111X)</strong>
                   <em data-i18n="pat_run_lead">Three or more in a row</em>
                 </button>
                 <button type="button" class="sk-pat sk-pat-any" data-pat="any" aria-pressed="false">
@@ -923,13 +922,13 @@
           <span data-i18n="pattern">Pattern</span>
           <select id="compare-pattern">
             <option value="" data-i18n="any">Any</option>
-            <option value="repdigit" data-i18n="pat_repdigit">All same digits</option>
-            <option value="palindrome" data-i18n="pat_palindrome">Palindrome</option>
-            <option value="round" data-i18n="pat_round">Round (3+ zeros)</option>
-            <option value="paired" data-i18n="pat_paired">Paired 4-digit</option>
-            <option value="sequence" data-i18n="pat_sequence">Sequence</option>
-            <option value="year" data-i18n="pat_year">Looks like a year</option>
-            <option value="run" data-i18n="pat_run">Run of identical digits</option>
+            <option value="repdigit" data-i18n="pat_repdigit">All same digits (XXX)</option>
+            <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYX)</option>
+            <option value="round" data-i18n="pat_round">Round (X000)</option>
+            <option value="paired" data-i18n="pat_paired">Paired 4-digit (AABB)</option>
+            <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
+            <option value="year" data-i18n="pat_year">Looks like a year (20XX)</option>
+            <option value="run" data-i18n="pat_run">Run of identical digits (111X)</option>
           </select>
         </label>
         <div class="compare-presets">
@@ -1012,112 +1011,93 @@
       </div>
     </section>
 
-    <section id="panel-odesk" class="panel">
-      <div class="market-head">
+    <section id="panel-odesk" class="panel dash-page">
+      <div class="dash-banner">
         <div>
+          <p class="dash-kicker" data-i18n="nav_dashboard">Dashboard</p>
           <h1 class="page-title" data-i18n="odesk_title">Ownership dashboard</h1>
-          <p class="lede" data-i18n="odesk_lede">Counts from the titled-stock file and the grants file. These files have no prices.</p>
+          <p class="lede" data-i18n="odesk_lede">Two ADTR files, no prices. Switch titled list or grant records. Do not add those two counts together.</p>
         </div>
+        <p class="dash-updated" id="odesk-updated"></p>
       </div>
       <div class="kpi-strip" id="odesk-kpis"></div>
-      <section class="usage-card">
-        <h2 data-i18n="odesk_months">When grants happened</h2>
-        <p class="chart-lead" id="odesk-months-lead"></p>
-        <div id="odesk-months"></div>
+      <section class="mix-block" id="odesk-mix">
+        <div class="mix-head">
+          <div>
+            <h2 data-i18n="mix_title">Counts</h2>
+            <p class="chart-lead" id="odesk-mix-lead"></p>
+          </div>
+          <div class="mix-tools">
+            <div class="tree-switch" role="tablist" id="odesk-mix-file">
+              <button type="button" class="tree-switch-btn is-on" data-mix-file="stock" data-i18n="odesk_tree_stock">Titled list</button>
+              <button type="button" class="tree-switch-btn" data-mix-file="grants" data-i18n="odesk_tree_grants">Grant records</button>
+            </div>
+            <div class="mix-years" id="odesk-mix-years"></div>
+          </div>
+        </div>
+        <div class="kpi-strip mix-kpis" id="odesk-mix-kpis"></div>
+        <div class="dash-grid">
+          <section class="dash-card span-4">
+            <div class="dash-card-head">
+              <div>
+                <h2 data-i18n="mix_cat">By category</h2>
+                <p class="chart-lead" data-i18n="mix_cat_lead">Which Abu Dhabi category has the most.</p>
+              </div>
+            </div>
+            <div id="odesk-mix-cat" class="chart-fill"></div>
+          </section>
+          <section class="dash-card span-4">
+            <div class="dash-card-head">
+              <div>
+                <h2 data-i18n="mix_pat">By pattern</h2>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Which number pattern is the most common.</p>
+              </div>
+            </div>
+            <div id="odesk-mix-pat" class="chart-fill"></div>
+          </section>
+          <section class="dash-card span-4">
+            <div class="dash-card-head">
+              <div>
+                <h2 data-i18n="mix_digits">By digits</h2>
+                <p class="chart-lead" data-i18n="mix_digits_lead">How long the plate numbers are.</p>
+              </div>
+            </div>
+            <div id="odesk-mix-digits" class="chart-fill"></div>
+          </section>
+        </div>
       </section>
-      <div class="dash-bottom books-insight">
-        <section class="chart-block">
-          <h2 data-i18n="odesk_digits">Digit length</h2>
-          <p class="chart-lead" data-i18n="odesk_digits_lead">Titled stock beside grants. The taller bar is the larger count.</p>
-          <div id="odesk-digits"></div>
+      <div class="dash-grid" id="odesk-lower">
+        <section class="dash-card span-8">
+          <div class="dash-card-head">
+            <div>
+              <h2 data-i18n="odesk_months">When grants were recorded</h2>
+              <p class="chart-lead" data-i18n="odesk_months_lead">Every chip is a month and a year. Click to pin it.</p>
+            </div>
+          </div>
+          <div id="odesk-months" class="chart-fill"></div>
         </section>
-        <section class="chart-block">
-          <h2 data-i18n="odesk_cats">Category</h2>
-          <p class="chart-lead" data-i18n="odesk_cats_lead">Same category in both files. They are not a total.</p>
-          <div id="odesk-cats"></div>
-        </section>
+        <aside class="dash-card span-4">
+          <h2 data-i18n="odesk_keys">Key insights</h2>
+          <div id="odesk-insights" class="insight-list"></div>
+        </aside>
       </div>
     </section>
 
-    <section id="panel-books" class="panel">
-      <div class="market-head">
+    <section id="panel-books" class="panel dash-page">
+      <div class="dash-banner">
         <div>
-          <h1 class="page-title" data-i18n="books_title">Ownership books</h1>
+          <p class="dash-kicker" data-i18n="nav_dashboard">Dashboard</p>
+          <h1 class="page-title" data-i18n="books_title">Transfer</h1>
           <p class="lede" data-i18n="books_lede">
-            The three ADTR extracts, read only. They carry no amounts, so nothing on this page is a price.
+            Overview of transfers (moves). One row is one move. Prices appear only on the combination list.
           </p>
         </div>
+        <p class="dash-updated" id="books-updated"></p>
       </div>
 
-      <div class="kpi-strip" id="books-kpis"></div>
-      <div class="kpi-strip" id="books-insights"></div>
-      <section class="usage-card" id="books-story">
-        <div class="usage-head">
-          <div class="usage-headings">
-            <h2 data-i18n="books_story_title">Same month across years</h2>
-            <p class="chart-lead" id="books-story-lead"></p>
-            <p class="chart-lead" id="books-busy-lead"></p>
-          </div>
-          <div class="story-controls">
-            <label><span data-i18n="month">Month</span><select id="books-story-month"></select></label>
-            <label><span data-i18n="books_year_from">From</span><select id="books-year-a"></select></label>
-            <label><span data-i18n="books_year_to">To</span><select id="books-year-b"></select></label>
-          </div>
-        </div>
-        <div id="books-slope" class="books-line-plot"></div>
-      </section>
-      <section class="usage-card" id="books-forecast-card">
-        <h2 data-i18n="books_forecast_title">What comes next</h2>
-        <p class="chart-lead" id="books-forecast-lead"></p>
-        <div id="books-forecast-split" class="forecast-split"></div>
-      </section>
-
-      <div class="usage-card books-line-card" id="books-line-card">
-        <div class="usage-head">
-          <div class="usage-headings">
-            <h2 id="books-line-title" data-i18n="books_line">When they moved</h2>
-            <p class="chart-lead" id="books-line-lead"></p>
-            <div class="books-line-stats" id="books-line-stats"></div>
-          </div>
-          <button type="button" class="open-book usage-reset" id="books-line-reset" hidden data-i18n="reset_view">Reset view</button>
-        </div>
-        <div id="books-line" class="books-line-plot"></div>
-        <p class="books-line-hint" data-i18n="books_line_hint">Point out any point for the exact count. Click to open it.</p>
-      </div>
-
-      <div class="dash-bottom books-insight">
-        <div class="chart-block" id="books-overlap">
-          <h2 data-i18n="books_overlap">Where the same plate shows up</h2>
-          <p class="chart-lead" data-i18n="books_overlap_lead">
-            Out of the plate and category pairs in the transfers file. These are separate facts about one plate, not a total.
-          </p>
-          <div id="books-overlap-list" class="chart-mount"></div>
-        </div>
-        <div class="chart-block" id="books-moves">
-          <h2 data-i18n="books_moves">How many times they moved</h2>
-            <p class="chart-lead" data-i18n="books_moves_lead">
-            Plates counted once per category. Click a bar to show only that many moves below.
-          </p>
-          <div id="books-moves-list" class="chart-mount"></div>
-        </div>
-      </div>
-      <p class="file-cite books-price-note" id="books-cite"></p>
-      <section class="usage-card" id="books-words-card">
-        <h2 data-i18n="books_words_title">Numbers that read as words</h2>
-        <p class="chart-lead" id="books-words-lead"></p>
-        <div id="books-words" class="plate-row"></div>
-      </section>
-
-      <div class="books-table-card">
-        <div class="books-head">
-          <div>
-            <h2 data-i18n="books_movers">Plates that moved more than once</h2>
-            <p class="books-count" id="books-count" aria-live="polite"></p>
-          </div>
-          <button type="button" class="open-book" id="books-clear" hidden data-i18n="clear_filters">Clear filters</button>
-        </div>
-
-        <form id="books-filters" class="sales-filters">
+      <form id="books-filters" class="dash-filterbar">
+          <p class="dash-filter-kicker" data-i18n="filters">Filters</p>
+          <div class="dash-filter-fields">
           <label>
             <span data-i18n="kind">Kind</span>
             <select id="books-kind">
@@ -1136,6 +1116,114 @@
           <fieldset class="check-menu" id="books-pattern">
             <legend data-i18n="pattern">Pattern</legend>
           </fieldset>
+          <button type="button" class="dash-reset" id="books-reset" data-i18n="filters_reset">Reset</button>
+          </div>
+      </form>
+
+      <div class="kpi-strip" id="books-kpis"></div>
+      <section class="mix-block" id="books-mix">
+        <div class="mix-head">
+          <div>
+            <h2 data-i18n="mix_title">Counts</h2>
+            <p class="chart-lead" id="books-mix-lead"></p>
+          </div>
+          <div class="mix-years" id="books-mix-years"></div>
+        </div>
+        <div class="kpi-strip mix-kpis" id="books-mix-kpis"></div>
+        <div class="dash-grid">
+          <section class="dash-card span-6">
+            <div class="dash-card-head">
+              <div>
+                <h2 data-i18n="mix_cat">By category</h2>
+                <p class="chart-lead" data-i18n="mix_cat_lead">Which Abu Dhabi category has the most.</p>
+              </div>
+            </div>
+            <div id="books-mix-cat" class="chart-fill"></div>
+          </section>
+          <section class="dash-card span-6">
+            <div class="dash-card-head">
+              <div>
+                <h2 data-i18n="mix_type">By type</h2>
+                <p class="chart-lead" data-i18n="mix_type_lead">Private, classic, or motorcycle.</p>
+              </div>
+            </div>
+            <div id="books-mix-type" class="chart-fill"></div>
+          </section>
+          <section class="dash-card span-6">
+            <div class="dash-card-head">
+              <div>
+                <h2 data-i18n="mix_pat">By pattern</h2>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Which number pattern is the most common.</p>
+              </div>
+            </div>
+            <div id="books-mix-pat" class="chart-fill"></div>
+          </section>
+          <section class="dash-card span-6">
+            <div class="dash-card-head">
+              <div>
+                <h2 data-i18n="mix_digits">By digits</h2>
+                <p class="chart-lead" data-i18n="mix_digits_lead">How long the plate numbers are.</p>
+              </div>
+            </div>
+            <div id="books-mix-digits" class="chart-fill"></div>
+          </section>
+        </div>
+      </section>
+      <div class="dash-grid">
+      <section class="dash-card span-12" id="books-story">
+        <div class="dash-card-head">
+          <div>
+            <h2 data-i18n="books_story_title">Monthly transfers</h2>
+            <p class="chart-lead" id="books-story-lead" data-i18n="books_story_caption">Transfers in each month.</p>
+          </div>
+        </div>
+        <div id="books-slope" class="chart-fill"></div>
+      </section>
+
+      <div class="dash-card span-4" id="books-overlap">
+          <h2 data-i18n="books_overlap">Where the same plate shows up</h2>
+          <p class="chart-lead" data-i18n="books_overlap_lead">
+            A plate can sit in more than one file, so these shares are not one total.
+          </p>
+          <div id="books-overlap-list" class="chart-mount"></div>
+      </div>
+      <div class="dash-card span-4" id="books-moves">
+          <h2 data-i18n="books_moves">How often they moved</h2>
+            <p class="chart-lead" data-i18n="books_moves_lead">
+            Click a bar to show only that many moves in the list below.
+          </p>
+          <div id="books-moves-list" class="chart-mount"></div>
+      </div>
+      <section class="dash-card span-4" id="books-words-card">
+        <h2 data-i18n="books_words_title">Combinations</h2>
+        <p class="chart-lead" id="books-words-lead"></p>
+        <div id="books-words" class="combo-list"></div>
+      </section>
+      </div>
+      <p class="file-cite books-price-note" id="books-cite"></p>
+
+      <div class="usage-card books-line-card" id="books-line-card">
+        <div class="usage-head">
+          <div class="usage-headings">
+            <h2 id="books-line-title" data-i18n="books_line">When they moved</h2>
+            <p class="chart-lead" id="books-line-lead"></p>
+            <div class="books-line-stats" id="books-line-stats"></div>
+          </div>
+          <button type="button" class="open-book usage-reset" id="books-line-reset" hidden data-i18n="reset_view">Reset view</button>
+        </div>
+        <div id="books-line" class="books-line-plot"></div>
+        <p class="books-line-hint" data-i18n="books_line_hint">Point out any point for the exact count. Click to open it.</p>
+      </div>
+
+      <div class="books-table-card" id="books-table-card">
+        <div class="books-head">
+          <div>
+            <h2 data-i18n="books_movers">Plates that moved more than once</h2>
+            <p class="books-count" id="books-count" aria-live="polite"></p>
+          </div>
+          <button type="button" class="open-book" id="books-clear" hidden data-i18n="clear_filters">Clear filters</button>
+        </div>
+        <div class="books-tools">
           <label>
             <span data-i18n="books_min_moves">Moves</span>
             <select id="books-min">
@@ -1154,7 +1242,7 @@
               <option value="plate" data-i18n="books_sort_plate">Plate number</option>
             </select>
           </label>
-        </form>
+        </div>
 
         <div class="books-scroll">
           <table class="plain books-table" id="books-table">
@@ -1285,11 +1373,11 @@
   </div>
   <script src="/static/session.js?v=app13"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai121"></script>
+  <script src="/static/i18n.js?v=ai147"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/charts.js?v=ai103"></script>
+  <script src="/static/charts.js?v=ai131"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai129"></script>
+  <script src="/static/app.js?v=ai165"></script>
   <script src="/static/strategy.js?v=ai71"></script>
   <script src="/static/mulkiya.js?v=ai107"></script>
   <script src="/static/assistant.js?v=ai78"></script>

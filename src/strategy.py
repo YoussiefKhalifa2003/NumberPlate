@@ -526,17 +526,17 @@ def _digits_phrase(n: int, ar: bool) -> str:
 def _pattern_tag(feats: dict, ar: bool) -> str | None:
     n = int(feats.get("n_digits") or 0)
     if feats.get("is_repdigit") and n >= 2:
-        return "كل الخانات واحدة" if ar else "Every digit the same"
+        return "كل الخانات واحدة (XXX)" if ar else "Every digit the same (XXX)"
     if feats.get("is_palindrome") and n >= 3:
-        return "يُقرأ طرداً وعكساً" if ar else "Reads the same both ways"
+        return "يُقرأ طرداً وعكساً (XYX)" if ar else "Reads the same both ways (XYX)"
     if int(feats.get("trailing_zeros") or 0) >= 3:
-        return "رقم دائري" if ar else "Round number"
+        return "رقم دائري (X000)" if ar else "Round number (X000)"
     if feats.get("is_ascending") or feats.get("is_descending"):
-        return "تسلسل" if ar else "Sequence"
+        return "تسلسل (1234)" if ar else "Sequence (1234)"
     if feats.get("is_year"):
-        return "يشبه سنة" if ar else "Looks like a year"
+        return "يشبه سنة (20XX)" if ar else "Looks like a year (20XX)"
     if int(feats.get("max_run") or 0) >= 3:
-        return "تكرار متتالٍ" if ar else "Run of identical digits"
+        return "تكرار متتالٍ (111X)" if ar else "Run of identical digits (111X)"
     return None
 
 
@@ -731,22 +731,22 @@ def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: boo
 
 _KIND_RANK = {"private": 0, "classic": 1, "motorcycle": 2}
 _PAT_LABEL_EN = {
-    "palindrome": "Palindrome",
-    "repdigit": "Same digits",
-    "round": "Round",
-    "sequence": "Sequence",
-    "paired": "Paired",
-    "year": "Year",
-    "run": "Run",
+    "palindrome": "Palindrome (XYX)",
+    "repdigit": "Same digits (XXX)",
+    "round": "Round (X000)",
+    "sequence": "Sequence (1234)",
+    "paired": "Paired (AABB)",
+    "year": "Year (20XX)",
+    "run": "Run (111X)",
 }
 _PAT_LABEL_AR = {
-    "palindrome": "طردي عكسي",
-    "repdigit": "متماثل",
-    "round": "دائري",
-    "sequence": "تسلسل",
-    "paired": "أزواج",
-    "year": "سنة",
-    "run": "تكرار",
+    "palindrome": "طردي عكسي (XYX)",
+    "repdigit": "متماثل (XXX)",
+    "round": "دائري (X000)",
+    "sequence": "تسلسل (1234)",
+    "paired": "أزواج (AABB)",
+    "year": "سنة (20XX)",
+    "run": "تكرار (111X)",
 }
 
 

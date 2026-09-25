@@ -127,17 +127,23 @@ _KIND_NAMES = {
 }
 _PATTERN_NAMES = {
     "en": {
-        "repdigit": "all same digits",
-        "palindrome": "palindrome",
-        "round": "round (3+ zeros)",
-        "paired": "paired 4-digit",
+        "repdigit": "all same digits (XXX)",
+        "palindrome": "palindrome (XYX)",
+        "round": "round (X000)",
+        "paired": "paired 4-digit (AABB)",
+        "sequence": "sequence (1234)",
+        "year": "looks like a year (20XX)",
+        "run": "run of identical digits (111X)",
         "any": "any distinctive",
     },
     "ar": {
-        "repdigit": "كل الأرقام واحدة",
-        "palindrome": "يُقرأ من الجهتين",
-        "round": "رقم مستدير",
-        "paired": "أزواج رباعية",
+        "repdigit": "كل الأرقام واحدة (XXX)",
+        "palindrome": "يُقرأ من الجهتين (XYX)",
+        "round": "رقم مستدير (X000)",
+        "paired": "أزواج رباعية (AABB)",
+        "sequence": "تسلسل (1234)",
+        "year": "يشبه سنة (20XX)",
+        "run": "تكرار متتالٍ (111X)",
         "any": "أي مميّز",
     },
 }
@@ -855,7 +861,7 @@ _TAB_LABEL = {
         "pattern": "استعداد المزاد",
         "value": "التقدير",
         "compare": "المقارنة",
-        "books": "سجلات الملكية",
+        "books": "معاملات الملكية",
         "own": "الملكية",
     },
 }

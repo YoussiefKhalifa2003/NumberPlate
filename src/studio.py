@@ -674,10 +674,10 @@ def studio() -> dict:
         "million": _million(sold),
         "matrix": _matrix(sold),
         "channel_digits": _channel_digits(sold),
-        "palindrome": _flag(sold, "is_palindrome", "Palindrome", "Not a palindrome"),
-        "repdigit": _flag(sold, "is_repdigit", "All same digits", "Mixed digits"),
+        "palindrome": _flag(sold, "is_palindrome", "Palindrome (XYX)", "Not a palindrome"),
+        "repdigit": _flag(sold, "is_repdigit", "All same digits (XXX)", "Mixed digits"),
         "lucky_786": _flag(sold, "is_786", "786", "Not 786"),
-        "year_plate": _flag(sold, "is_year", "Looks like a year", "Not a year"),
+        "year_plate": _flag(sold, "is_year", "Looks like a year (20XX)", "Not a year"),
         "unique_count": _count_feat(
             sold,
             "unique_digits",

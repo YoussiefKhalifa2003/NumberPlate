@@ -214,6 +214,7 @@ def market_overview_route(
     price_max: int | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    category_id: int | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -231,6 +232,7 @@ def market_overview_route(
         price_max=price_max,
         date_from=date_from or None,
         date_to=date_to or None,
+        category_id=category_id,
     )
 
 
@@ -240,10 +242,11 @@ def market_timeline_route(
     digits: int | None = None,
     channel: str | None = None,
     pattern: str | None = None,
+    category_id: int | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
-    return market_timeline(plate_type, digits, _market_channel(channel), _market_pattern(pattern))
+    return market_timeline(plate_type, digits, _market_channel(channel), _market_pattern(pattern), category_id)
 
 
 @app.get("/api/market/series")
@@ -255,6 +258,7 @@ def market_series_route(
     group_by: str = "digits",
     channel: str | None = None,
     pattern: str | None = None,
+    category_id: int | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -274,6 +278,7 @@ def market_series_route(
         group_by,
         _market_channel(channel),
         _market_pattern(pattern),
+        category_id,
     )
 
 
@@ -285,6 +290,7 @@ def market_auction_route(
     digits: int | None = None,
     channel: str | None = None,
     pattern: str | None = None,
+    category_id: int | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -295,6 +301,7 @@ def market_auction_route(
         digits,
         _market_channel(channel),
         _market_pattern(pattern),
+        category_id,
     )
     if not data.get("n"):
         raise HTTPException(404, "No sales for that auction")
@@ -737,6 +744,7 @@ def mulkiya_move_story_route(
     digits: str = "",
     categories: str = "",
     patterns: str = "",
+    plate_type: str = "",
 ):
     _mulkiya_role(request)
     try:
@@ -747,6 +755,7 @@ def mulkiya_move_story_route(
             digits=_csv_ints(digits),
             categories=_csv_ints(categories),
             patterns=_csv_text(patterns),
+            plate_type=plate_type or None,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

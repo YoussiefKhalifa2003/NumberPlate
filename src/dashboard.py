@@ -19,12 +19,14 @@ def _money(v) -> int:
     return int(round(float(v)))
 
 
-def _filter(sold: pd.DataFrame, plate_type: str, digits: int | None) -> pd.DataFrame:
+def _filter(sold: pd.DataFrame, plate_type: str, digits: int | None, category_id: int | None = None) -> pd.DataFrame:
     view = sold
     if plate_type and plate_type != "all":
         view = view[view["plate_type"] == plate_type]
     if digits:
         view = view[view["n_digits"] == int(digits)]
+    if category_id is not None:
+        view = view[view["category_id"] == int(category_id)]
     return view.copy()
 
 
@@ -86,10 +88,10 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
         return []
     disp = _display(view)
     masks = {
-        "repdigit": ("All same digits", view["is_repdigit"] == 1),
-        "palindrome": ("Palindrome", (view["is_palindrome"] == 1) & (view["is_repdigit"] == 0)),
-        "round": ("Round (3+ zeros)", view["trailing_zeros"] >= 3),
-        "paired": ("Paired 4-digit", _paired_4(disp)),
+        "repdigit": ("All same digits (XXX)", view["is_repdigit"] == 1),
+        "palindrome": ("Palindrome (XYX)", (view["is_palindrome"] == 1) & (view["is_repdigit"] == 0)),
+        "round": ("Round (X000)", view["trailing_zeros"] >= 3),
+        "paired": ("Paired 4-digit (AABB)", _paired_4(disp)),
     }
     rows = []
     for pid, (label, mask) in masks.items():
@@ -343,9 +345,10 @@ def overview(
     price_max: int | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    category_id: int | None = None,
 ) -> dict:
     _, sold, inv = load_artifacts()
-    base = _filter(sold, plate_type, digits)
+    base = _filter(sold, plate_type, digits, category_id)
     year_i = None
     if year not in (None, "", "all"):
         year_i = int(year)
@@ -367,8 +370,8 @@ def overview(
     # Channel / pattern / digit / kind charts keep all rows so a click can toggle.
     channel_src = filter_sales(scoped, None, pattern)
     pattern_src = filter_sales(scoped, channel, None)
-    digit_src = filter_sales(_in_year(_filter(sold, plate_type, None), year_i), channel, pattern)
-    kinds_src = filter_sales(_in_year(_filter(sold, "all", digits), year_i), channel, pattern)
+    digit_src = filter_sales(_in_year(_filter(sold, plate_type, None, category_id), year_i), channel, pattern)
+    kinds_src = filter_sales(_in_year(_filter(sold, "all", digits, category_id), year_i), channel, pattern)
     holdout = {}
     path = DATA_DIR / "market.json"
     if path.exists():
@@ -437,9 +440,10 @@ def timeline(
     digits: int | None = None,
     channel: str | None = None,
     pattern: str | None = None,
+    category_id: int | None = None,
 ) -> dict:
     _, sold, _ = load_artifacts()
-    view = filter_sales(_filter(sold, plate_type, digits), channel, pattern)
+    view = filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern)
     if view.empty:
         return {"years": []}
     view = view.copy()
@@ -503,9 +507,10 @@ def auction_event(
     digits: int | None = None,
     channel: str | None = None,
     pattern: str | None = None,
+    category_id: int | None = None,
 ) -> dict:
     _, sold, _ = load_artifacts()
-    view = filter_sales(_filter(sold, plate_type, digits), channel, pattern)
+    view = filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern)
     if "auction_number" in view.columns:
         view = view.copy()
         view["auction_number"] = view["auction_number"].fillna(0)
@@ -558,10 +563,10 @@ def _pattern_bucket(view: pd.DataFrame) -> pd.Series:
 
 PATTERN_LABELS = {
     "786": "786",
-    "repdigit": "All same digits",
-    "paired": "Paired 4-digit",
-    "round": "Round (3+ zeros)",
-    "palindrome": "Palindrome",
+    "repdigit": "All same digits (XXX)",
+    "paired": "Paired 4-digit (AABB)",
+    "round": "Round (X000)",
+    "palindrome": "Palindrome (XYX)",
     "other": "No special pattern",
 }
 PATTERN_ORDER = ["786", "repdigit", "paired", "round", "palindrome", "other"]
@@ -665,9 +670,10 @@ def series(
     group_by: str = "digits",
     channel: str | None = None,
     pattern: str | None = None,
+    category_id: int | None = None,
 ) -> dict:
     _, sold, _ = load_artifacts()
-    full = filter_sales(_filter(sold, plate_type, digits), channel, pattern)
+    full = filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern)
     today = date.today()
     every_year = year in (None, "", "all")
 

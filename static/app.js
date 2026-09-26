@@ -19,6 +19,7 @@ const avState = {
 };
 
 const FIT_TABS = ["book", "available", "pattern"];
+const BOOK_PATTERNS = ["repdigit", "palindrome", "round", "sequence", "paired", "year", "run", "combination", "other"];
 const API_MAX_LIMIT = 100;
 const MIN_FIT_ROWS = 5;
 const t = (key, vars) => I18n.t(key, vars);
@@ -91,6 +92,13 @@ function aed(n) {
   return "AED " + v.toLocaleString("en-AE");
 }
 
+function saleAvg(row) {
+  if (!row) return 0;
+  if (row.mean != null && row.mean !== "") return Number(row.mean) || 0;
+  if (row.average != null && row.average !== "") return Number(row.average) || 0;
+  return Number(row.median) || 0;
+}
+
 function trendPct(tr) {
   if (!tr || tr.pct == null || !Number.isFinite(Number(tr.pct))) return "";
   return String(Math.abs(Math.round(Number(tr.pct))));
@@ -98,7 +106,7 @@ function trendPct(tr) {
 
 function trendSpark(years) {
   if (!years || years.length < 3) return "";
-  const vals = years.map((y) => Number(y.median) || 0);
+  const vals = years.map((y) => saleAvg(y));
   const min = Math.min.apply(null, vals);
   const max = Math.max.apply(null, vals);
   const span = max - min || 1;
@@ -107,7 +115,7 @@ function trendSpark(years) {
   const p = 4;
   const pts = years.map((y, i) => {
     const x = p + (i / (years.length - 1)) * (w - 2 * p);
-    const yv = h - p - ((Number(y.median) - min) / span) * (h - 2 * p);
+    const yv = h - p - ((saleAvg(y) - min) / span) * (h - 2 * p);
     return `${x.toFixed(1)},${yv.toFixed(1)}`;
   });
   const last = pts[pts.length - 1].split(",");
@@ -443,12 +451,12 @@ function renderAsOf(el, asOf, plateType, nDigits) {
   const season = asOf.season || {};
   const monthName = I18n.monthName(asOf.month);
   const seasonLine =
-    season.median != null && !season.thin
+    saleAvg(season) && !season.thin
       ? t("asof_season", {
           month: monthName,
           kind: I18n.kind(plateType),
           digits: I18n.digitsLabel(nDigits),
-          med: aed(season.median),
+          med: aed(saleAvg(season)),
           n: String(season.n || 0),
         })
       : t("asof_season_thin", { month: monthName });
@@ -475,7 +483,7 @@ function renderSignals(data) {
   const cal = s.calendar;
   const trendWord = sold.trend_direction ? t("forecast_" + sold.trend_direction) : t("dash");
   const soldMain = sold.n_comps
-    ? t("sig_sold_main", { n: String(sold.n_comps), med: sold.median != null ? aed(sold.median) : t("dash") })
+    ? t("sig_sold_main", { n: String(sold.n_comps), med: sold.mean != null ? aed(sold.mean) : sold.median != null ? aed(sold.median) : t("dash") })
     : t("sig_sold_none");
   const soldSub = sold.own_sales
     ? t("sig_sold_own", { n: String(sold.own_sales), trend: trendWord })
@@ -488,8 +496,10 @@ function renderSignals(data) {
   const stockSub = t("sig_stock_similar", { n: Number(stock.similar_unsold || 0).toLocaleString() });
   const calMain = cal ? t("sig_cal_main", { when: monthYearLabel(cal.date), mid: aed(cal.mid) }) : t("sig_cal_none");
   const calSub = cal
-    ? cal.season_median != null && cal.season_n >= 20
-      ? t("sig_cal_season", { med: aed(cal.season_median), n: String(cal.season_n) })
+    ? cal.season_mean != null && cal.season_n >= 20
+      ? t("sig_cal_season", { med: aed(cal.season_mean), n: String(cal.season_n) })
+      : cal.season_median != null && cal.season_n >= 20
+        ? t("sig_cal_season", { med: aed(cal.season_median), n: String(cal.season_n) })
       : t("sig_cal_basis_" + (cal.basis || "flat"))
     : t("sig_cal_hint");
   const card = (key, main, sub) =>
@@ -736,9 +746,9 @@ function renderBookHeader(meta) {
   $("book-cite").textContent = t("book_cite", { n, min: meta.date_min, max: meta.date_max });
 }
 
-async function loadLedger() {
+async function loadLedger(opts = {}) {
   const seq = ++state.seq;
-  syncLimit(state);
+  if (!opts.keepPage) syncLimit(state);
   applyRowFit(state);
   const params = new URLSearchParams({
     plate_type: $("book-type").value,
@@ -811,6 +821,7 @@ async function loadLedger() {
   $("prev-page").disabled = state.offset === 0;
   $("next-page").disabled = state.offset + state.limit >= state.total;
   $("ledger").classList.toggle("hide-kind", $("book-type").value !== "all");
+  applyRowFit(state);
   if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
 }
 
@@ -819,9 +830,9 @@ function resetAv() {
   loadAvailable();
 }
 
-async function loadAvailable() {
+async function loadAvailable(opts = {}) {
   const seq = ++avState.seq;
-  syncLimit(avState);
+  if (!opts.keepPage) syncLimit(avState);
   applyRowFit(avState);
   const params = new URLSearchParams({
     plate_type: $("av-type").value,
@@ -879,6 +890,7 @@ async function loadAvailable() {
     : t("unsold_none", { kind: avKind });
   $("av-prev").disabled = avState.offset === 0;
   $("av-next").disabled = avState.offset + avState.limit >= avState.total;
+  applyRowFit(avState);
   if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
 }
 
@@ -1122,7 +1134,7 @@ function marketKpiGo(key) {
     openBook({ ...marketBookOpts(), sort: "price" });
     return;
   }
-  if (key === "typical") {
+  if (key === "mean" || key === "typical") {
     openBook({ ...marketBookOpts(), sort: "price" });
     return;
   }
@@ -1140,34 +1152,23 @@ function renderKpis(ov) {
   const clearBtn = $("market-clear");
   if (clearBtn) clearBtn.hidden = !marketSliced();
   const rec = ov.record;
-  const salesY = yoyBits(ov, "n_pct");
-  const totalY = yoyBits(ov, "total_pct");
-  const medianY = yoyBits(ov, "median_pct");
   const slice = marketSliceLabel();
   $("market-kpis").innerHTML = [
     kpiCell(
       t("kpi_n_sales"),
       (ov.n_sales || 0).toLocaleString("en-AE"),
-      salesY ? (marketSliced() ? slice : salesY.note) : slice,
+      slice,
       "sales",
       'data-kpi="sales"',
-      { tone: "sales", foot: salesY ? salesY.foot : slice, dir: salesY && salesY.dir, go: t("kpi_go_sales") }
+      { tone: "sales", foot: slice, go: t("kpi_go_sales") }
     ),
     kpiCell(
       t("kpi_aed_sales"),
       aed(ov.total),
-      totalY ? totalY.note : "",
+      "",
       "money",
       'data-kpi="money"',
-      { tone: "money", foot: totalY ? totalY.foot : t("kpi_in_view"), dir: totalY && totalY.dir, go: t("kpi_go_total") }
-    ),
-    kpiCell(
-      t("kpi_typical"),
-      ov.median ? aed(ov.median) : t("dash"),
-      t("kpi_typical_sub"),
-      "price",
-      'data-kpi="typical"',
-      { tone: "typical", foot: medianY ? medianY.foot : t("kpi_in_view"), dir: medianY && medianY.dir, go: t("kpi_go_total") }
+      { tone: "money", foot: t("kpi_in_view"), go: t("kpi_go_total") }
     ),
     kpiCell(
       t("kpi_record"),
@@ -1180,6 +1181,70 @@ function renderKpis(ov) {
     kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub"), "unsold", 'data-kpi="unsold"', { tone: "unsold", foot: t("kpi_unsold_foot"), go: t("kpi_go_unsold") }),
   ].join("");
   renderTopSales(ov);
+  loadCombos();
+}
+
+const comboUi = { rows: null, group: "", seq: 0 };
+
+async function loadCombos() {
+  if (!comboUi.rows) {
+    const seq = ++comboUi.seq;
+    try {
+      const data = await jget("/api/market/combinations");
+      if (seq !== comboUi.seq) return;
+      comboUi.rows = data.rows || [];
+    } catch (e) {
+      comboUi.rows = [];
+    }
+  }
+  renderCombos();
+}
+
+function renderCombos() {
+  const list = $("combos-list");
+  const chips = $("combos-chips");
+  const stat = $("combos-stat");
+  if (!list || !comboUi.rows) return;
+  const digits = marketDigits();
+  const pool = comboUi.rows.filter((row) => !digits || String(row.plate).length === Number(digits));
+  const groups = [];
+  pool.forEach((row) => {
+    if (row.group && !groups.includes(row.group)) groups.push(row.group);
+  });
+  if (comboUi.group && comboUi.group !== "__sold" && !groups.includes(comboUi.group)) comboUi.group = "";
+  const soldN = pool.filter((row) => row.sale).length;
+  const chip = (id, label, n) =>
+    `<button type="button" class="combos-chip${comboUi.group === id ? " is-on" : ""}" data-combo-group="${escAttr(id)}" role="tab" aria-selected="${comboUi.group === id}">${label}<i>${n}</i></button>`;
+  if (chips) {
+    chips.innerHTML = [
+      chip("", t("combos_all"), pool.length),
+      chip("__sold", t("combos_sold"), soldN),
+      ...groups.map((g) => chip(g, g, pool.filter((row) => row.group === g).length)),
+    ].join("");
+  }
+  if (stat) stat.textContent = t("combos_sold_of", { sold: soldN.toLocaleString("en-AE"), n: pool.length.toLocaleString("en-AE") });
+  const rows = pool
+    .filter((row) => !comboUi.group || (comboUi.group === "__sold" ? row.sale : row.group === comboUi.group))
+    .sort((a, b) => (Number(b.sale && b.sale.sale_value) || 0) - (Number(a.sale && a.sale.sale_value) || 0));
+  if (!rows.length) {
+    list.innerHTML = `<p class="table-hint">${t("books_words_empty")}</p>`;
+    return;
+  }
+  const max = Math.max(1, ...rows.map((row) => Number(row.sale && row.sale.sale_value) || 0));
+  list.innerHTML = rows
+    .map((row) => {
+      const value = Number(row.sale && row.sale.sale_value) || 0;
+      const pct = value ? Math.max(6, Math.round((value / max) * 100)) : 0;
+      const price = value
+        ? `<strong>${aed(value)}</strong><i class="combo-meter" aria-hidden="true"><b style="width:${pct}%"></b></i>`
+        : `<em>${t("books_words_missing")}</em>`;
+      return `<div class="combo-item${value ? " is-sold" : ""}">
+        <span class="combo-tag" dir="ltr">${row.plate}</span>
+        <span class="combo-copy"><b>${row.word}</b><small>${row.group || ""}</small></span>
+        <span class="combo-price">${price}</span>
+      </div>`;
+    })
+    .join("");
 }
 
 function renderTopSales(ov) {
@@ -1210,7 +1275,7 @@ function renderDigitCliff(ov) {
     const id = String(d.n_digits);
     return {
       label: I18n.digitsLabel(d.n_digits),
-      value: d.median,
+      value: saleAvg(d),
       n: d.n,
       digits: d.n_digits,
       weak: d.n < 25,
@@ -1219,7 +1284,7 @@ function renderDigitCliff(ov) {
       off: Boolean(picked) && picked !== id,
     };
   });
-  Charts.digitPlates($("chart-digits"), rows.map((row) => ({ ...row, median: row.value })), {
+  Charts.digitPlates($("chart-digits"), rows.map((row) => ({ ...row, mean: row.value, median: row.value })), {
     on: picked,
     money: aed,
     digitsLabel: (n) => I18n.digitsLabel(n),
@@ -1240,8 +1305,8 @@ function clearMarketPicks() {
 
 function renderChannel(ov) {
   const ch = ov.channel || {};
-  const live = ch.live || { n: 0, median: 0 };
-  const elec = ch.electronic || { n: 0, median: 0 };
+  const live = ch.live || { n: 0, mean: 0 };
+  const elec = ch.electronic || { n: 0, mean: 0 };
   const picked = marketUi.channelPick || "";
   // With a pick active, keep the rows even at zero so the pick can be clicked off.
   if (!live.n && !elec.n && !picked) {
@@ -1309,7 +1374,8 @@ function renderKinds(ov) {
     label: I18n.kind(k.id) || I18n.locLabel(k.label),
     n: k.n,
     total: k.total,
-    median: k.median,
+    mean: saleAvg(k),
+    median: saleAvg(k),
     color: Charts.PALETTE[i % Charts.PALETTE.length],
   }));
   Charts.pie($("chart-kinds"), rows, {
@@ -1530,8 +1596,8 @@ function renderYearStats() {
     t("n_sales", { n: src.n_sales.toLocaleString("en-AE") }),
     t("aed_total", { money: aed(src.total) }),
   ];
-  // A median across every year is a blend of different markets, so skip it there.
-  if (src.median) bits.push(t("typical_money", { money: aed(src.median) }));
+  // A mean across every year is a blend of different markets, so skip it there.
+  if (src.mean || src.median) bits.push(t("typical_money", { money: aed(saleAvg(src)) }));
   box.textContent = bits.join(" · ");
 }
 
@@ -1562,7 +1628,7 @@ function renderTimeline() {
             <span>${num}</span>
             <span>${prettyDate(a.date)}</span>
             <span>${t("n_sales", { n: a.n.toLocaleString("en-AE") })}</span>
-            <span>${t("typical_money", { money: aed(a.median) })}</span>
+            <span>${t("typical_money", { money: aed(saleAvg(a)) })}</span>
             <span>${via}</span>
           </button>
           ${open ? `<div class="event-drawer" data-drawer="${key}"></div>` : ""}
@@ -1725,10 +1791,6 @@ function renderFooter(meta) {
     unsold: (meta.n_unsold || 0).toLocaleString(),
     sold: meta.n_sales.toLocaleString(),
   });
-  const t2026 = meta.holdout?.test_2026;
-  if (t2026 && t2026.medae) {
-    $("holdout-note").textContent = t("holdout", { err: aed(t2026.medae) });
-  }
   renderBasedOn(meta);
 }
 
@@ -1822,7 +1884,7 @@ function refreshLang() {
 
 /* Ownership books: the three ADTR extracts, read only. No amounts in those files. */
 const booksUi = { seeded: false, offset: 0, limit: 25, total: 0, open: null, activity: null, facets: null, rows: null, lineYear: null, lineMonth: null, lineSeq: 0, storySeq: 0, seq: 0, story: null, checks: { digits: [], categories: [], patterns: [] }, storyMonth: "", yearA: "", yearB: "", kpiOpen: null, mixYear: "" };
-const odeskUi = { data: null, kpiOpen: null, mixYear: "", mixFile: "stock" };
+const odeskUi = { data: null, kpiOpen: null, mixYear: "", mixFile: "stock", mixHooks: null, refreshInsights: null };
 
 function booksRole() {
   try {
@@ -1851,7 +1913,6 @@ function storyParams() {
 function renderStory(data) {
   booksUi.story = data;
   const busy = data.busiest_month || {};
-  const sign = (n) => (n > 0 ? `+${n}` : String(n ?? ""));
   const lead = $("books-story-lead");
   const updated = $("books-updated");
   if (updated && data.as_of) updated.textContent = `${t("odesk_updated")} ${prettyDate(data.as_of)}`;
@@ -1862,10 +1923,9 @@ function renderStory(data) {
     const pats = data.patterns || { counts: {}, top: "" };
     const num = (n) => Number(n || 0).toLocaleString("en-AE");
     kpis.innerHTML = [
-      kpiCell(t("books_finished"), num(vs.finished_total), vs.pct == null ? "" : t("books_vs_prior", { pct: sign(vs.pct), year: vs.prior }), "sales", 'data-kpi="finished"', {
+      kpiCell(t("books_finished"), num(vs.finished_total), "", "sales", 'data-kpi="finished"', {
         tone: "sales",
-        foot: vs.pct == null ? "" : `${sign(vs.pct)}%`,
-        dir: vs.pct > 0 ? "up" : vs.pct < 0 ? "down" : "flat",
+        foot: t("kpi_in_view"),
         go: t("kpi_go_finished"),
       }),
       kpiCell(t("books_most_month"), busy.month ? `${I18n.monthName(busy.month)} ${busy.year}` : t("dash"), "", "price", 'data-kpi="month"', {
@@ -1897,15 +1957,14 @@ function renderStory(data) {
       monthName: (month) => I18n.monthName(month),
     });
   }
-  if (data.overlap && typeof Charts !== "undefined") {
+  if (data.overlap && typeof Charts !== "undefined" && Charts.barList) {
     const ov = data.overlap;
-    const plates = ov.transfer_keys || 0;
-    Charts.pie($("books-overlap-list"), [
-      { id: "stock", label: t("books_in_stock"), n: ov.on_stock || 0 },
-      { id: "grant", label: t("books_in_grants"), n: ov.granted || 0 },
-      { id: "auction", label: t("books_in_auction"), n: ov.auction || 0 },
-      { id: "only", label: t("books_in_none"), n: ov.none_of_three || 0 },
-    ], { _selfPick: true, active: "all", centerN: plates, centerLabel: t("books_plates"), shareBase: plates || 1, countWord: "" });
+    Charts.barList($("books-overlap-list"), [
+      { id: "stock", label: t("books_in_stock"), value: ov.on_stock || 0 },
+      { id: "grant", label: t("books_in_grants"), value: ov.granted || 0 },
+      { id: "auction", label: t("books_in_auction"), value: ov.auction || 0 },
+      { id: "only", label: t("books_in_none"), value: ov.none_of_three || 0 },
+    ], { format: "count", labelWidth: "140px" });
   }
   if (data.move_bars && Charts.moveTail) {
     const choice = movesChoice();
@@ -1931,25 +1990,6 @@ function renderStory(data) {
       },
     });
   }
-  const shelf = $("books-words");
-  const wordsLead = $("books-words-lead");
-  if (shelf) {
-    const words = data.words || [];
-    if (wordsLead) wordsLead.textContent = words.length ? t("books_words_lead") : t("books_words_empty");
-    const groups = [];
-    words.forEach((item) => {
-      let group = groups.find((entry) => entry.name === item.group);
-      if (!group) {
-        group = { name: item.group || "", items: [] };
-        groups.push(group);
-      }
-      group.items.push(item);
-    });
-    shelf.innerHTML = groups.map((group) => `<section class="combo-group"><h3>${group.name}</h3>${group.items.map((item) => {
-      const note = item.sale ? aed(item.sale.sale_value) : t("books_words_missing");
-      return `<div class="combo-row"><b>${item.plate}</b><span>${item.word}</span><em>${note}</em></div>`;
-    }).join("")}</section>`).join("");
-  }
   drawBooksMix(data);
 }
 
@@ -1967,8 +2007,9 @@ async function loadStory() {
   renderStory(data);
 }
 
-function insightItem(title, body, tone) {
-  return `<article class="insight-item"><i class="spark tone-${tone || "navy"}"></i><div><b>${title}</b><p>${body}</p></div></article>`;
+function insightItem(title, body, tone, kicker) {
+  const head = kicker ? `<span class="insight-kicker">${kicker}</span>` : "";
+  return `<article class="insight-item"><i class="spark tone-${tone || "navy"}"></i><div>${head}<b>${title}</b><p>${body}</p></div></article>`;
 }
 
 function mixCount(row, year) {
@@ -1992,22 +2033,50 @@ function mixPatAxis(id) {
     year: "mix_pat_axis_year",
     repdigit: "mix_pat_axis_same",
     sequence: "mix_pat_axis_seq",
+    combination: "mix_pat_axis_combo",
   }[id];
   return key ? t(key) : I18n.pattern(id);
 }
 
-function mixRows(list, year, labelFn, headFn) {
+function mixIsOther(id) {
+  const s = String(id || "");
+  return s === "other" || s === "none";
+}
+
+function mixIsCombo(id) {
+  return String(id || "") === "combination";
+}
+
+function mixRows(list, year, labelFn, headFn, opts) {
   return (list || [])
     .map((row) => {
       const n = mixCount(row, year);
       const label = labelFn(row);
       return { id: row.id, n, label, head: headFn ? headFn(row) : label };
     })
-    .filter((row) => row.n > 0);
+    .filter((row) => row.n > 0)
+    .filter((row) => !(opts && opts.skipOther && mixIsOther(row.id)))
+    .filter((row) => !(opts && opts.skipCombo && mixIsCombo(row.id)));
 }
 
-function mixTop(list, year, labelFn, headFn) {
-  return mixRows(list, year, labelFn, headFn).reduce((best, row) => (best && best.n >= row.n ? best : row), null);
+function mixOtherCount(list, year) {
+  return (list || []).reduce((sum, row) => (mixIsOther(row.id) ? sum + mixCount(row, year) : sum), 0);
+}
+
+function mixComboCount(list, year) {
+  return (list || []).reduce((sum, row) => (mixIsCombo(row.id) ? sum + mixCount(row, year) : sum), 0);
+}
+
+function mixTop(list, year, labelFn, headFn, opts) {
+  return mixRows(list, year, labelFn, headFn, opts).reduce((best, row) => (best && best.n >= row.n ? best : row), null);
+}
+
+function mixVisible(rows, minShare) {
+  const list = rows || [];
+  const max = Math.max(0, ...list.map((row) => Number(row.n) || 0));
+  if (!max) return list;
+  const floor = max * (minShare == null ? 0.03 : minShare);
+  return list.filter((row) => Number(row.n) >= floor);
 }
 
 function mixKpiItems(src, year, withType) {
@@ -2026,7 +2095,7 @@ function mixKpiItems(src, year, withType) {
       mark: "estimate",
       tone: "record",
       go: t("mix_kpi_go_pat"),
-      top: mixTop(src.patterns, year, (row) => I18n.pattern(row.id)),
+      top: mixTop(src.patterns, year, (row) => I18n.pattern(row.id), null, { skipOther: true, skipCombo: true }),
     },
     {
       key: "digits",
@@ -2089,24 +2158,50 @@ function paintMixYears(box, years, selected, disabled, onPick) {
   });
 }
 
-function drawMixCharts(prefix, src, year, unit) {
+function paintMixOtherNote(el, src, year, unit) {
+  if (!el) return;
+  const n = mixOtherCount(src.patterns, year);
+  const c = mixComboCount(src.patterns, year);
+  const bits = [];
+  const unitLabel = unit || t("books_plates");
+  if (n) bits.push(t("mix_pat_other_note", { n: Number(n).toLocaleString("en-AE"), unit: unitLabel }));
+  if (c) bits.push(t("mix_pat_combo_note", { n: Number(c).toLocaleString("en-AE"), unit: unitLabel, page: t("tab_market") }));
+  if (!bits.length) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  el.textContent = bits.join(" ");
+}
+
+function drawMixCharts(prefix, src, year, unit, extra) {
   if (typeof Charts === "undefined" || !Charts.comboCols) return;
   const opts = {
     unit,
     barName: unit,
-    lineName: t("mix_legend_trend"),
     ofTotal: (pct) => t("pct_of_total", { pct }),
     emptyText: t("mix_empty"),
   };
+  const catOpts = extra && extra.onCatHover
+    ? { ...opts, onHover: extra.onCatHover, onLeave: extra.onCatLeave, onClick: extra.onCatClick }
+    : opts;
   Charts.comboCols(
     $(prefix + "-cat"),
     mixRows(src.categories, year, (row) => String(row.id), (row) => t("category_n", { n: row.id })),
-    opts
+    catOpts
   );
   const typeBox = $(prefix + "-type");
   if (typeBox) Charts.comboCols(typeBox, mixRows(src.types, year, (row) => mixKindLabel(row.id)), opts);
-  Charts.comboCols($(prefix + "-pat"), mixRows(src.patterns, year, (row) => mixPatAxis(row.id), (row) => I18n.pattern(row.id)), opts);
-  Charts.comboCols($(prefix + "-digits"), mixRows(src.digits, year, (row) => String(row.id), (row) => I18n.digitsLabel(row.id)), opts);
+  const namedPats = mixRows(src.patterns, year, (row) => mixPatAxis(row.id), (row) => I18n.pattern(row.id), { skipOther: true, skipCombo: true });
+  const leftoverN = mixOtherCount(src.patterns, year) + mixComboCount(src.patterns, year);
+  const namedN = namedPats.reduce((sum, row) => sum + (Number(row.n) || 0), 0);
+  const patOpts = extra && extra.onPatHover
+    ? { ...opts, emptyText: t("mix_pat_named_empty"), totalN: namedN + leftoverN, onHover: extra.onPatHover, onLeave: extra.onPatLeave, onClick: extra.onPatClick }
+    : { ...opts, emptyText: t("mix_pat_named_empty"), totalN: namedN + leftoverN };
+  Charts.comboCols($(prefix + "-pat"), namedPats, patOpts);
+  paintMixOtherNote($(prefix + "-pat-note"), src, year, extra && extra.otherUnit ? extra.otherUnit : unit);
+  Charts.comboCols($(prefix + "-digits"), mixVisible(mixRows(src.digits, year, (row) => String(row.id), (row) => I18n.digitsLabel(row.id))), opts);
 }
 
 function drawOdeskMix(data) {
@@ -2132,7 +2227,12 @@ function drawOdeskMix(data) {
   });
   const src = mix[file] || {};
   paintMixKpis($("odesk-mix-kpis"), mixKpiItems(src, year, false));
-  drawMixCharts("odesk-mix", src, year, dated ? t("odesk_grants") : t("odesk_stock"));
+  drawMixCharts("odesk-mix", src, year, dated ? t("odesk_grants") : t("odesk_stock"), {
+    ...(odeskUi.mixHooks || {}),
+    otherUnit: dated ? t("mix_pat_other_unit_grants") : t("mix_pat_other_unit_stock"),
+  });
+  paintOdeskHeadKpis(data);
+  if (typeof odeskUi.refreshInsights === "function") odeskUi.refreshInsights();
 }
 
 function drawBooksMix(data) {
@@ -2147,7 +2247,7 @@ function drawBooksMix(data) {
     drawBooksMix(data);
   });
   paintMixKpis($("books-mix-kpis"), mixKpiItems(mix, year, true));
-  drawMixCharts("books-mix", mix, year, t("books_transfers"));
+  drawMixCharts("books-mix", mix, year, t("books_transfers"), { otherUnit: t("mix_pat_other_unit_moves") });
 }
 
 function setBooksFilter(kind, value) {
@@ -2188,46 +2288,136 @@ function booksKpiGo(key) {
   }
 }
 
+function odeskMixView(data) {
+  const mix = (data && data.mix) || {};
+  const file = odeskUi.mixFile === "grants" ? "grants" : "stock";
+  const dated = file === "grants";
+  const year = dated ? odeskUi.mixYear : "";
+  return { src: mix[file] || {}, year, file, dated };
+}
+
+function odeskNamedPats(data) {
+  const view = odeskMixView(data);
+  return mixRows(
+    view.src.patterns,
+    view.year,
+    (row) => I18n.pattern(row.id),
+    (row) => I18n.pattern(row.id),
+    { skipOther: true, skipCombo: true }
+  );
+}
+
+function odeskNamedCats(data) {
+  const view = odeskMixView(data);
+  return mixRows(
+    view.src.categories,
+    view.year,
+    (row) => t("category_n", { n: row.id }),
+    (row) => t("category_n", { n: row.id })
+  );
+}
+
+function paintOdeskHeadKpis(data) {
+  if (!$("odesk-kpis") || !data) return;
+  const num = (n) => Number(n || 0).toLocaleString("en-AE");
+  const view = odeskMixView(data);
+  const topPat = mixTop(view.src.patterns, view.year, (row) => I18n.pattern(row.id), null, { skipOther: true, skipCombo: true });
+  $("odesk-kpis").innerHTML = [
+    kpiCell(t("odesk_stock_kpi"), num(data.stock_n), "", "unsold", 'data-kpi="stock"', { tone: "unsold", foot: t("odesk_stock_sub"), go: t("kpi_go_stock") }),
+    kpiCell(t("odesk_grants_kpi"), num(data.grant_n), "", "sales", 'data-kpi="grants"', { tone: "sales", foot: data.grant_min ? `${prettyDate(data.grant_min)} – ${prettyDate(data.grant_max)}` : t("odesk_grants"), go: t("kpi_go_grants") }),
+    kpiCell(t("odesk_both"), num(data.on_both), "", "compare", 'data-kpi="both"', { tone: "nights", foot: t("odesk_both_sub"), go: t("kpi_go_both") }),
+    kpiCell(
+      t("mix_kpi_pat"),
+      topPat ? topPat.head || topPat.label : t("dash"),
+      "",
+      "estimate",
+      'data-kpi="pat"',
+      { tone: "record", foot: topPat ? num(topPat.n) : t("dash"), go: t("mix_kpi_go_pat") }
+    ),
+  ].join("");
+}
+
 function odeskKpiGo(key) {
   if (key === "stock") revealChart("odesk-mix");
   if (key === "grants") revealChart("odesk-months");
   if (key === "both") revealChart("odesk-mix");
+  if (key === "pat") revealChart("odesk-mix-pat");
 }
 
 function renderOdesk(data) {
   const num = (n) => Number(n || 0).toLocaleString("en-AE");
   const updated = $("odesk-updated");
   if (updated && data.grant_max) updated.textContent = `${t("odesk_updated")} ${prettyDate(data.grant_max)}`;
-  $("odesk-kpis").innerHTML = [
-    kpiCell(t("odesk_stock"), num(data.stock_n), "", "unsold", 'data-kpi="stock"', { tone: "unsold", foot: t("odesk_stock_sub"), go: t("kpi_go_stock") }),
-    kpiCell(t("odesk_grants"), num(data.grant_n), "", "sales", 'data-kpi="grants"', { tone: "sales", foot: data.grant_min ? `${prettyDate(data.grant_min)} – ${prettyDate(data.grant_max)}` : t("odesk_grants"), go: t("kpi_go_grants") }),
-    kpiCell(t("odesk_both"), num(data.on_both), "", "compare", 'data-kpi="both"', { tone: "nights", foot: t("odesk_both_sub"), go: t("kpi_go_both") }),
-  ].join("");
   const months = data.months || [];
   const peak = months.reduce((best, row) => (row.n > (best ? best.n : -1) ? row : best), null);
   let pinned = peak;
   const digits = data.digits || [];
-  const cats = data.categories || [];
-  const most = cats.reduce((best, row) => (row.stock > (best ? best.stock : -1) ? row : best), null);
   const topDigit = digits.reduce((best, row) => ((row.stock || 0) > (best ? best.stock : -1) ? row : best), null);
   let focusMonth = peak;
+  let namedPats = [];
+  let mostPat = null;
+  let focusPat = null;
+  let pinnedPat = null;
+  let namedCats = [];
+  let mostCat = null;
+  let focusCat = null;
+  let pinnedCat = null;
+  const syncPats = () => {
+    namedPats = odeskNamedPats(data);
+    mostPat = namedPats.reduce((best, row) => (best && best.n >= row.n ? best : row), null);
+    if (!pinnedPat || !namedPats.some((row) => String(row.id) === String(pinnedPat.id))) {
+      pinnedPat = mostPat;
+    } else {
+      pinnedPat = namedPats.find((row) => String(row.id) === String(pinnedPat.id)) || mostPat;
+    }
+    focusPat = pinnedPat;
+  };
+  const syncCats = () => {
+    namedCats = odeskNamedCats(data);
+    mostCat = namedCats.reduce((best, row) => (best && best.n >= row.n ? best : row), null);
+    if (!pinnedCat || !namedCats.some((row) => String(row.id) === String(pinnedCat.id))) {
+      pinnedCat = mostCat;
+    } else {
+      pinnedCat = namedCats.find((row) => String(row.id) === String(pinnedCat.id)) || mostCat;
+    }
+    focusCat = pinnedCat;
+  };
   const paintInsights = () => {
     const box = $("odesk-insights");
     if (!box) return;
+    const grant = odeskMixView(data).file === "grants";
     const items = [];
     if (focusMonth) {
       const isPeak = peak && focusMonth.year === peak.year && focusMonth.month === peak.month;
       items.push(insightItem(
         `${I18n.monthName(focusMonth.month)} ${focusMonth.year}`,
         t(isPeak ? "odesk_peak_line" : "odesk_month_line", { n: num(focusMonth.n) }),
-        "purple"
+        "purple",
+        t("odesk_top_month")
       ));
     }
-    if (most) {
+    if (focusCat) {
+      const isTop = mostCat && String(focusCat.id) === String(mostCat.id);
+      const lineKey = grant
+        ? (isTop ? "odesk_cat_most_grant" : "odesk_cat_grant")
+        : (isTop ? "odesk_most_line" : "odesk_cat_line");
       items.push(insightItem(
-        t("category_n", { n: most.category_id }),
-        t("odesk_most_line", { n: num(most.stock) }),
-        "blue"
+        focusCat.head || focusCat.label,
+        t(lineKey, { n: num(focusCat.n) }),
+        "navy",
+        t("odesk_top_cat")
+      ));
+    }
+    if (focusPat) {
+      const isTop = mostPat && String(focusPat.id) === String(mostPat.id);
+      const lineKey = grant
+        ? (isTop ? "odesk_pat_most_grant" : "odesk_pat_grant")
+        : (isTop ? "odesk_pat_most" : "odesk_pat_line");
+      items.push(insightItem(
+        focusPat.head || focusPat.label,
+        t(lineKey, { n: num(focusPat.n) }),
+        "blue",
+        t("odesk_top_pat")
       ));
     }
     if (topDigit) {
@@ -2238,10 +2428,52 @@ function renderOdesk(data) {
           stock: num(topDigit.stock),
           grants: num(topDigit.grants),
         }),
-        "green"
+        "green",
+        t("odesk_top_digits")
       ));
     }
     box.innerHTML = items.join("");
+  };
+  odeskUi.refreshInsights = () => {
+    syncPats();
+    syncCats();
+    paintInsights();
+  };
+  odeskUi.mixHooks = {
+    onCatHover: (row) => {
+      const hit = namedCats.find((item) => String(item.id) === String(row.id));
+      if (!hit) return;
+      focusCat = hit;
+      paintInsights();
+    },
+    onCatLeave: () => {
+      focusCat = pinnedCat;
+      paintInsights();
+    },
+    onCatClick: (row) => {
+      const hit = namedCats.find((item) => String(item.id) === String(row.id));
+      if (!hit) return;
+      pinnedCat = pinnedCat && String(pinnedCat.id) === String(hit.id) ? mostCat : hit;
+      focusCat = pinnedCat;
+      paintInsights();
+    },
+    onPatHover: (row) => {
+      const hit = namedPats.find((item) => String(item.id) === String(row.id));
+      if (!hit) return;
+      focusPat = hit;
+      paintInsights();
+    },
+    onPatLeave: () => {
+      focusPat = pinnedPat;
+      paintInsights();
+    },
+    onPatClick: (row) => {
+      const hit = namedPats.find((item) => String(item.id) === String(row.id));
+      if (!hit) return;
+      pinnedPat = pinnedPat && String(pinnedPat.id) === String(hit.id) ? mostPat : hit;
+      focusPat = pinnedPat;
+      paintInsights();
+    },
   };
   const drawMonths = (focus) => {
     if (typeof Charts === "undefined" || !Charts.grantArea) return;
@@ -2276,7 +2508,6 @@ function renderOdesk(data) {
     });
   };
   drawMonths(peak);
-  paintInsights();
   drawOdeskMix(data);
 }
 
@@ -2317,7 +2548,7 @@ async function loadBooks() {
           note.className = "file-cite books-price-note";
           cite.insertAdjacentElement("afterend", note);
         }
-        const bits = ((prices && prices.rows) || []).slice(0, 3).map((r) => `${I18n.pattern(r.pattern)} · ${t("category_n", { n: r.category_id })}: ${aed(r.median)}`);
+        const bits = ((prices && prices.rows) || []).slice(0, 3).map((r) => `${I18n.pattern(r.pattern)} · ${t("category_n", { n: r.category_id })}: ${aed(saleAvg(r))}`);
         note.textContent = bits.length ? t("books_auction_prices") + " " + bits.join("  ·  ") : "";
       }
     } catch (e) {
@@ -2861,7 +3092,7 @@ async function searchSold(opts) {
   const o = opts || {};
   const kinds = ["all", "private", "classic", "motorcycle"];
   const channels = ["", "live", "electronic"];
-  const patterns = ["", "repdigit", "palindrome", "round", "paired"];
+  const patterns = ["", ...BOOK_PATTERNS];
   const sorts = ["date", "price"];
   if (o.plate_type && kinds.includes(o.plate_type)) $("book-type").value = o.plate_type;
   $("book-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
@@ -2939,7 +3170,7 @@ async function filterMarket(opts) {
     await loadMarket({ force: true, timeline: true });
   }
   const channels = ["live", "electronic"];
-  const patterns = ["repdigit", "palindrome", "round", "paired"];
+  const patterns = BOOK_PATTERNS;
   let sliceChanged = false;
   if (channels.includes(o.channel) && marketUi.channelPick !== o.channel) {
     marketUi.channelPick = o.channel;
@@ -3215,7 +3446,6 @@ function renderCompareSide(side, s) {
   box.innerHTML =
     kpiCell(t("kpi_sales"), Number(s.n_sales).toLocaleString(), I18n.auctionCount(s.n_auctions), "sales") +
     kpiCell(t("kpi_total"), aed(s.total), span, "money") +
-    kpiCell(t("kpi_median"), aed(s.median), t("range_to", { low: aed(s.p10), high: aed(s.p90) }), "price") +
     kpiCell(t("kpi_mean"), aed(s.mean), s.top && s.top[0] ? t("compare_top", { plate: s.top[0].plate_number, v: aed(s.top[0].sale_value) }) : "", "estimate");
 }
 
@@ -3224,12 +3454,10 @@ function deltaCell(label, d, isMoney) {
   const abs = Number(d.abs || 0);
   const sign = abs > 0 ? "+" : abs < 0 ? "-" : "";
   const shown = isMoney ? aed(Math.abs(abs)) : Math.abs(abs).toLocaleString();
-  const pct = d.pct == null ? t("dash") : `${d.pct > 0 ? "+" : ""}${d.pct}%`;
   const cls = abs > 0 ? "is-up" : abs < 0 ? "is-down" : "";
   return `<div class="kpi delta ${cls}">
     <p class="kpi-label">${label}</p>
     <p class="kpi-value">${sign}${shown}</p>
-    <p class="kpi-sub">${pct} · ${t("delta_dir")}</p>
   </div>`;
 }
 
@@ -3252,58 +3480,7 @@ function mergeRows(aRows, bRows, keyOf, labelOf, valueOf) {
   });
 }
 
-function renderCompareCharts(data) {
-  const wrap = $("compare-charts");
-  if (!wrap) return;
-  if (!data || typeof Charts === "undefined" || !Charts.groupedBars) {
-    wrap.hidden = true;
-    return;
-  }
-  wrap.hidden = false;
-  const keys = [
-    { id: "a", label: compareSideTitle(data.a), color: "var(--ink)" },
-    { id: "b", label: compareSideTitle(data.b), color: "var(--up)" },
-  ];
-  const legend = $("compare-legend");
-  if (legend) {
-    legend.replaceChildren();
-    keys.forEach((k) => {
-      const chip = document.createElement("span");
-      chip.className = "compare-key";
-      const swatch = document.createElement("i");
-      swatch.style.background = k.color;
-      chip.appendChild(swatch);
-      chip.appendChild(document.createTextNode(k.label));
-      legend.appendChild(chip);
-    });
-  }
-  const digitRows = mergeRows(
-    data.a.by_digits,
-    data.b.by_digits,
-    (r) => String(r.n_digits),
-    (r) => I18n.digitsLabel(r.n_digits),
-    (r) => r.median
-  ).sort((x, y) => Number(x.id) - Number(y.id));
-  const gopts = { keys, bothValues: true, labelWidth: "118px" };
-  Charts.groupedBars($("compare-chart-digits"), digitRows, gopts);
-  const kindRows = mergeRows(data.a.kinds, data.b.kinds, (r) => r.id, (r) => I18n.kind(r.id), (r) => r.median);
-  Charts.groupedBars($("compare-chart-kinds"), kindRows, gopts);
-  const patRows = mergeRows(data.a.patterns, data.b.patterns, (r) => r.id, (r) => I18n.pattern(r.id), (r) => r.median);
-  Charts.groupedBars($("compare-chart-patterns"), patRows, gopts);
-  const catRows = mergeRows(
-    data.a.by_category,
-    data.b.by_category,
-    (r) => r.id,
-    (r) => I18n.categoryTitle(Number(r.id), r.label),
-    (r) => r.median
-  );
-  Charts.groupedBars($("compare-chart-category"), catRows, gopts);
-  const thin = [digitRows, kindRows, patRows, catRows].some((rows) => rows.some((r) => r.thin));
-  const note = $("compare-note");
-  if (thin && note && !String(note.textContent || "").includes(t("compare_thin"))) {
-    note.textContent = note.textContent + " " + t("compare_thin");
-  }
-}
+function renderCompareCharts() {}
 
 function renderCompare(data) {
   compareUi.data = data;
@@ -3321,7 +3498,6 @@ function renderCompare(data) {
   $("compare-deltas").innerHTML =
     deltaCell(t("kpi_sales"), d.n_sales, false) +
     deltaCell(t("kpi_total"), d.total, true) +
-    deltaCell(t("kpi_median"), d.median, true) +
     deltaCell(t("kpi_mean"), d.mean, true);
   const shared = [];
   if (data.plate_type && data.plate_type !== "all") shared.push(I18n.kind(data.plate_type));
@@ -3449,7 +3625,7 @@ function bindCompare() {
 async function compareFromApp(opts) {
   const o = opts || {};
   const kinds = ["private", "classic", "motorcycle", "all"];
-  const patterns = ["", "repdigit", "palindrome", "round", "paired"];
+  const patterns = ["", ...BOOK_PATTERNS];
   if (!$("compare-type")) return { ok: false, error: t("err_market") };
   if (o.plate_type && kinds.includes(o.plate_type)) $("compare-type").value = o.plate_type;
   if (o.digits !== undefined) $("compare-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
@@ -3464,8 +3640,8 @@ async function compareFromApp(opts) {
   return {
     ok: true,
     result: {
-      a: { label: compareSideTitle(d.a), n_sales: d.a.n_sales, median: d.a.median, total: d.a.total },
-      b: { label: compareSideTitle(d.b), n_sales: d.b.n_sales, median: d.b.median, total: d.b.total },
+      a: { label: compareSideTitle(d.a), n_sales: d.a.n_sales, mean: d.a.mean, total: d.a.total },
+      b: { label: compareSideTitle(d.b), n_sales: d.b.n_sales, mean: d.b.mean, total: d.b.total },
       deltas: d.deltas,
     },
   };
@@ -3872,41 +4048,45 @@ async function boot() {
   });
   $("book-q").addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
-    resetPage();
+    clearTimeout($("book-q")._npTimer);
+    $("book-q")._npTimer = setTimeout(resetPage, 220);
   });
   $("book-auction").addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-    resetPage();
+    clearTimeout($("book-auction")._npTimer);
+    $("book-auction")._npTimer = setTimeout(resetPage, 220);
   });
   $("book-year").addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-    resetPage();
+    clearTimeout($("book-year")._npTimer);
+    $("book-year")._npTimer = setTimeout(resetPage, 220);
   });
   ["av-type", "av-digits", "av-category", "av-pattern"].forEach((id) => {
     if ($(id)) $(id).addEventListener("change", resetAv);
   });
   $("av-q").addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 5);
-    resetAv();
+    clearTimeout($("av-q")._npTimer);
+    $("av-q")._npTimer = setTimeout(resetAv, 220);
   });
   $("prev-page").addEventListener("click", () => {
     state.offset = Math.max(0, state.offset - state.limit);
-    loadLedger();
+    loadLedger({ keepPage: true });
   });
   $("next-page").addEventListener("click", () => {
     if (state.offset + state.limit < state.total) {
       state.offset += state.limit;
-      loadLedger();
+      loadLedger({ keepPage: true });
     }
   });
   $("av-prev").addEventListener("click", () => {
     avState.offset = Math.max(0, avState.offset - avState.limit);
-    loadAvailable();
+    loadAvailable({ keepPage: true });
   });
   $("av-next").addEventListener("click", () => {
     if (avState.offset + avState.limit < avState.total) {
       avState.offset += avState.limit;
-      loadAvailable();
+      loadAvailable({ keepPage: true });
     }
   });
 
@@ -3922,6 +4102,15 @@ async function boot() {
       if (!row) return;
       document.querySelector('[data-tab="value"]').click();
       valuePlate(row.dataset.n, row.dataset.t, row.dataset.c);
+    });
+  }
+  const comboChips = $("combos-chips");
+  if (comboChips) {
+    comboChips.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-combo-group]");
+      if (!chip) return;
+      comboUi.group = chip.dataset.comboGroup || "";
+      renderCombos();
     });
   }
   const sideToggle = $("side-toggle");

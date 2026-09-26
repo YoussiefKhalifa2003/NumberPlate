@@ -94,6 +94,13 @@ const Charts = (() => {
     return `${sign}${Number(value).toLocaleString("en-AE")}`;
   }
 
+  function saleAvg(row) {
+    if (!row) return 0;
+    if (row.mean != null && row.mean !== "") return Number(row.mean) || 0;
+    if (row.average != null && row.average !== "") return Number(row.average) || 0;
+    return Number(row.median) || 0;
+  }
+
   function unitWord() {
     if (typeof I18n !== "undefined") return I18n.t("aed");
     return "AED";
@@ -857,7 +864,7 @@ const Charts = (() => {
       const track = node("span", "range-track");
       const lo = ((Number(row.p10) || 0) / max) * 100;
       const hi = ((Number(row.p90) || 0) / max) * 100;
-      const mid = ((Number(row.median) || 0) / max) * 100;
+      const mid = (saleAvg(row) / max) * 100;
       const span = node("span", "range-span");
       span.style.left = `${lo}%`;
       span.style.width = `${Math.max(hi - lo, 1)}%`;
@@ -867,7 +874,7 @@ const Charts = (() => {
       track.appendChild(dot);
       li.appendChild(track);
       const val = node("span", "bar-value");
-      val.appendChild(node("strong", null, moneyShort(row.median)));
+      val.appendChild(node("strong", null, moneyShort(saleAvg(row))));
       val.appendChild(node("em", null, `${moneyShort(row.p10)}–${moneyShort(row.p90)}`));
       li.appendChild(val);
       list.appendChild(li);
@@ -879,7 +886,7 @@ const Charts = (() => {
       liveItem(li, mount, {
         html: () => ({
           head: row.label,
-          total: moneyShort(row.median),
+          total: moneyShort(saleAvg(row)),
           sub: `${moneyShort(row.p10)} – ${moneyShort(row.p90)}`,
         }),
         group,
@@ -989,7 +996,7 @@ const Charts = (() => {
       empty(mount);
       return;
     }
-    const field = opts.field || "median";
+    const field = opts.field || "mean";
     const vals = items.map((r) => Number(r[field]) || 0);
     const max = Math.max(1, ...vals);
     const min = Math.min(...vals);
@@ -1217,7 +1224,7 @@ const Charts = (() => {
         html: () => ({
           head: row.label,
           total: sales(row.n),
-          sub: row.median ? moneyShort(row.median) : "",
+          sub: saleAvg(row) ? moneyShort(saleAvg(row)) : "",
         }),
         group,
       });
@@ -1247,7 +1254,7 @@ const Charts = (() => {
     });
     const axis = node("div", "scatter-axis");
     axis.appendChild(node("span", null, opts.xLabel || (typeof I18n !== "undefined" ? I18n.t("chart_volume") : "volume →")));
-    axis.appendChild(node("span", null, opts.yLabel || (typeof I18n !== "undefined" ? I18n.t("chart_typical") : "↑ typical sale")));
+    axis.appendChild(node("span", null, opts.yLabel || (typeof I18n !== "undefined" ? I18n.t("chart_typical") : "↑ average sale")));
     plot.appendChild(axis);
     clear(mount).appendChild(plot);
     const group = [...plot.querySelectorAll(".scatter-dot")];
@@ -1497,7 +1504,7 @@ const Charts = (() => {
         html: () => ({
           head: row.label,
           total: moneyShort(row.value),
-          sub: typeof I18n !== "undefined" ? I18n.t("file_typical", { money: moneyShort(mark) }) : `Typical sale of the whole file ${moneyShort(mark)}`,
+          sub: typeof I18n !== "undefined" ? I18n.t("file_typical", { money: moneyShort(mark) }) : `Average sale of the whole file ${moneyShort(mark)}`,
         }),
         group,
       });
@@ -1599,7 +1606,7 @@ const Charts = (() => {
         html: () => ({
           head: typeof I18n !== "undefined" ? I18n.t("starts_with", { r, c }) : `Starts with ${r} · ${c} digits`,
           total: n ? sales(n) : typeof I18n !== "undefined" ? I18n.t("no_sales") : "No sales",
-          sub: hit.median ? (typeof I18n !== "undefined" ? I18n.t("typical_short", { money: moneyShort(hit.median) }) : `typical ${moneyShort(hit.median)}`) : "",
+          sub: saleAvg(hit) ? (typeof I18n !== "undefined" ? I18n.t("typical_short", { money: moneyShort(saleAvg(hit)) }) : `average ${moneyShort(saleAvg(hit))}`) : "",
         }),
         group,
       });
@@ -1798,31 +1805,32 @@ const Charts = (() => {
     const dual = Boolean(opts.dual) && items.some((row) => row.line != null);
     const barMax = niceMax(Math.max(1, ...items.map((row) => Number(row.n) || 0)));
     const lineMax = dual ? niceMax(Math.max(1, ...items.map((row) => Number(row.line) || 0))) : barMax;
-    const total = items.reduce((sum, row) => sum + (Number(row.n) || 0), 0);
+    const drawn = items.reduce((sum, row) => sum + (Number(row.n) || 0), 0);
+    const total = Number(opts.totalN) > 0 ? Number(opts.totalN) : drawn;
     const night = isDash();
-    const barTop = night ? "#60a5fa" : "#60a5fa";
-    const barColor = night ? "#3b82f6" : "#2563eb";
-    const lineColor = night ? "#4ade80" : "#22c55e";
+    const barTop = night ? "#7eecd4" : "#3fbfa6";
+    const barColor = night ? "#1f9d8a" : "#0f5e53";
+    const lineColor = night ? "#f4c26b" : "#c9a45c";
     const grid = night ? "rgba(255,255,255,0.08)" : "rgba(15, 23, 42, 0.08)";
     const ink = night ? "#9fb0c8" : "#94a3b8";
     const n = items.length;
     const dense = n >= 12;
     const W = Math.max(240, Math.round(mount.getBoundingClientRect().width) || 560);
     const padL = 48;
-    const padR = 42;
+    const padR = dual ? 42 : 16;
     const plotW = W - padL - padR;
     const slotGuess = plotW / Math.max(n, 1);
     const parts = items.map((row) => axisParts(row.label));
     const coded = parts.some((p) => p.code);
     const longest = Math.max(1, ...parts.map((p) => p.main.length));
-    const xFont = slotGuess < 20 ? 11 : 13;
-    const rotate = longest >= 4 && longest * xFont * 0.6 > slotGuess;
-    const padT = 14;
-    const padB = rotate ? 56 : coded ? 46 : 30;
-    const H = 228;
+    const xFont = slotGuess < 22 ? 11 : 12;
+    const rotate = !coded && longest >= 5 && longest * xFont * 0.62 > slotGuess;
+    const padT = 16;
+    const padB = rotate ? 52 : coded ? 48 : 32;
+    const H = coded || rotate ? 248 : 232;
     const plotH = H - padT - padB;
     const slot = plotW / n;
-    const barW = Math.min(dense ? 24 : 42, Math.max(dense ? 11 : 16, slot * (dense ? 0.58 : 0.5)));
+    const barW = Math.min(dense ? 26 : n <= 8 ? 52 : 44, Math.max(dense ? 12 : 18, slot * (dense ? 0.6 : 0.56)));
     const dotR = dense ? 3.6 : 5.5;
     const glowW = dense ? 5 : 8;
     const lineW = dense ? 2.2 : 2.8;
@@ -1834,7 +1842,7 @@ const Charts = (() => {
     const gid = "cg" + Math.random().toString(36).slice(2, 8);
     const wrap = node("div", "combo-cols");
     wrap.style.setProperty("--combo-ar", `${W} / ${H}`);
-    if (opts.barName || opts.lineName) {
+    if (opts.barName || (dual && opts.lineName)) {
       const legend = node("div", "combo-legend");
       if (opts.barName) {
         const bit = node("span", "combo-key");
@@ -1842,7 +1850,7 @@ const Charts = (() => {
         bit.appendChild(document.createTextNode(opts.barName));
         legend.appendChild(bit);
       }
-      if (opts.lineName) {
+      if (dual && opts.lineName) {
         const bit = node("span", "combo-key");
         bit.appendChild(node("i", "is-line"));
         bit.appendChild(document.createTextNode(opts.lineName));
@@ -1881,16 +1889,18 @@ const Charts = (() => {
           "font-size": "11",
         }, shortCount(Math.round(barMax * step)))
       );
-      svg.appendChild(
-        svgEl("text", {
-          x: W - padR + 8,
-          y: y + 4,
-          "text-anchor": "start",
-          class: "combo-axis",
-          fill: lineColor,
-          "font-size": "11",
-        }, shortCount(Math.round(lineMax * step)))
-      );
+      if (dual) {
+        svg.appendChild(
+          svgEl("text", {
+            x: W - padR + 8,
+            y: y + 4,
+            "text-anchor": "start",
+            class: "combo-axis",
+            fill: lineColor,
+            "font-size": "11",
+          }, shortCount(Math.round(lineMax * step)))
+        );
+      }
     });
     const baseY = padT + plotH;
     svg.appendChild(
@@ -1913,50 +1923,52 @@ const Charts = (() => {
       if (!reduce) bar.style.animationDelay = `${Math.min(i * 18, 280)}ms`;
       svg.appendChild(bar);
     });
-    const pts = items.map((row, i) => ({
-      x: xAt(i),
-      y: yLine(dual ? row.line : row.n),
-    }));
-    const lineD = curvePath(pts);
-    if (lineD) {
-      svg.appendChild(
-        svgEl("path", {
-          d: lineD,
-          fill: "none",
-          stroke: lineColor,
-          "stroke-width": String(glowW),
-          "stroke-linecap": "round",
-          opacity: dense ? 0.24 : 0.32,
-          filter: `url(#${gid})`,
-          class: "combo-glow",
-        })
-      );
-      svg.appendChild(
-        svgEl("path", {
-          d: lineD,
-          fill: "none",
-          stroke: lineColor,
-          "stroke-width": String(lineW),
-          "stroke-linejoin": "round",
-          "stroke-linecap": "round",
-          class: "combo-line",
-        })
-      );
-    }
-    pts.forEach((p, i) => {
-      const dot = svgEl("circle", {
-        cx: p.x,
-        cy: p.y,
-        r: String(dotR),
-        fill: lineColor,
-        stroke: night ? "#0b1220" : "#fff",
-        "stroke-width": dense ? "1.8" : "2.2",
-        class: "combo-dot",
-        "data-i": String(i),
+    if (dual) {
+      const pts = items.map((row, i) => ({
+        x: xAt(i),
+        y: yLine(row.line),
+      }));
+      const lineD = curvePath(pts);
+      if (lineD) {
+        svg.appendChild(
+          svgEl("path", {
+            d: lineD,
+            fill: "none",
+            stroke: lineColor,
+            "stroke-width": String(glowW),
+            "stroke-linecap": "round",
+            opacity: dense ? 0.24 : 0.32,
+            filter: `url(#${gid})`,
+            class: "combo-glow",
+          })
+        );
+        svg.appendChild(
+          svgEl("path", {
+            d: lineD,
+            fill: "none",
+            stroke: lineColor,
+            "stroke-width": String(lineW),
+            "stroke-linejoin": "round",
+            "stroke-linecap": "round",
+            class: "combo-line",
+          })
+        );
+      }
+      pts.forEach((p, i) => {
+        const dot = svgEl("circle", {
+          cx: p.x,
+          cy: p.y,
+          r: String(dotR),
+          fill: lineColor,
+          stroke: night ? "#0b1220" : "#fff",
+          "stroke-width": dense ? "1.8" : "2.2",
+          class: "combo-dot",
+          "data-i": String(i),
+        });
+        if (!reduce) dot.style.animationDelay = `${0.42 + Math.min(i * 0.025, 0.28)}s`;
+        svg.appendChild(dot);
       });
-      if (!reduce) dot.style.animationDelay = `${0.42 + Math.min(i * 0.025, 0.28)}s`;
-      svg.appendChild(dot);
-    });
+    }
     items.forEach((row, i) => {
       const x = xAt(i);
       const bit = parts[i];
@@ -2056,9 +2068,11 @@ const Charts = (() => {
         hoverRoot: wrap,
         onEnter: () => {
           wrap.querySelectorAll(`[data-i="${i}"]`).forEach((el) => el.classList.add("is-hot"));
+          if (typeof opts.onHover === "function") opts.onHover(row);
         },
         onLeave: () => {
           wrap.querySelectorAll(`[data-i="${i}"]`).forEach((el) => el.classList.remove("is-hot"));
+          if (typeof opts.onLeave === "function") opts.onLeave(row);
         },
         onClick: opts.onClick ? () => opts.onClick(row) : null,
       });
@@ -2106,7 +2120,7 @@ const Charts = (() => {
 
   function slopeMonths(mount, rows, opts) {
     const years = opts.years || [];
-    const colors = ["#93c5fd", "#2563eb", "#7c3aed", "#0f766e", "#f59e0b"];
+    const colors = ["#b9ddd4", "#5fb3a3", "#0f5e53", "#d9a441", "#6d5bd0"];
     const vals = rows.flatMap((row) => years.map((y) => Number((row.years || {})[String(y)] || (row.years || {})[y]) || 0));
     const max = Math.max(1, ...vals);
     const h = 220;
@@ -2190,10 +2204,10 @@ const Charts = (() => {
   }
 
   function channelFields(mount, live, elec, opts) {
-    const priceMax = Math.max(live.median || 0, elec.median || 0, 1);
+    const priceMax = Math.max(saleAvg(live), saleAvg(elec), 1);
     const field = (id, row, name) => {
-      const width = Math.max(8, Math.round(100 * ((row.median || 0) / priceMax)));
-      return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(row.median)}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><span class="meter"><i style="width:${width}%"></i></span></button>`;
+      const width = Math.max(8, Math.round(100 * (saleAvg(row) / priceMax)));
+      return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(saleAvg(row))}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><span class="meter"><i style="width:${width}%"></i></span></button>`;
     };
     mount.innerHTML = `<div class="channel-pair">${field("live", live, opts.live)}${field("electronic", elec, opts.electronic)}</div>`;
     const pair = mount.querySelector(".channel-pair");
@@ -2204,7 +2218,7 @@ const Charts = (() => {
       liveItem(btn, mount, {
         html: () => ({
           head: name,
-          total: opts.money(row.median),
+          total: opts.money(saleAvg(row)),
           sub: `${count(row.n)} ${opts.sales || ""}`.trim(),
           hint: opts.hint || "",
         }),
@@ -2218,7 +2232,7 @@ const Charts = (() => {
     mount.innerHTML = `<div class="plate-row">${rows.map((row) => {
       const kicker = opts.digitsLabel ? `<span class="plate-kicker">${opts.digitsLabel(row.digits)}</span>` : "";
       const sales = opts.sales ? ` ${opts.sales}` : "";
-      return `<button type="button" class="plate-stat${opts.on === String(row.digits) ? " is-on" : ""}" data-digits="${row.digits}">${kicker}${opts.face(row)}<b>${opts.money(row.median)}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}${sales}</em></button>`;
+      return `<button type="button" class="plate-stat${opts.on === String(row.digits) ? " is-on" : ""}" data-digits="${row.digits}">${kicker}${opts.face(row)}<b>${opts.money(saleAvg(row))}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}${sales}</em></button>`;
     }).join("")}</div>`;
     const rowWrap = mount.querySelector(".plate-row");
     mount.querySelectorAll("[data-digits]").forEach((btn) => {
@@ -2226,7 +2240,7 @@ const Charts = (() => {
       liveItem(btn, mount, {
         html: () => ({
           head: opts.digitsLabel ? opts.digitsLabel(row.digits) : String(row.digits),
-          total: opts.money(row.median),
+          total: opts.money(saleAvg(row)),
           sub: `${count(row.n)}${opts.sales ? " " + opts.sales : ""}`.trim(),
         }),
         hoverRoot: rowWrap,

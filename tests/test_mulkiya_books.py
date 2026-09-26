@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.mulkiya.books import activity, lookup, move_line, move_story, mover_facets, movers, ownership_desk, reset_books, use_frames
+from src.mulkiya.books import activity, combination_sales, lookup, move_line, move_story, mover_facets, movers, ownership_desk, reset_books, use_frames
 from src.mulkiya.words import plate_word
 from src.mulkiya.pricing import quote_price
 from src.mulkiya import settings as mk_settings
@@ -364,6 +364,10 @@ def test_transfer_story_growth_forecast_and_words(frames):
     assert words["143"]["word"] == "I love you"
     assert words["143"]["in_transfers"] is False
     assert story["digits"]["top"] in (3, 4, 5)
+    combos = {item["plate"]: item for item in combination_sales()}
+    assert combos["8055"]["sale"]["sale_value"] == 250000
+    assert combos["143"]["sale"] is None
+    assert set(combos) == set(words)
 
 
 def test_ownership_desk_counts_stock_and_grants(frames):
@@ -395,6 +399,10 @@ def test_ownership_mix_matches_desk_totals(frames):
     types = {row["id"]: row["n"] for row in stock["types"]}
     assert types.get("private") == 1
     assert types.get("classic") == 1
+    pats = {row["id"]: row["n"] for row in stock["patterns"]}
+    other = pats.get("other", 0) + pats.get("none", 0)
+    named = sum(n for pid, n in pats.items() if pid not in ("other", "none"))
+    assert named + other == desk["stock_n"]
 
 
 def test_transfer_mix_is_independent_of_ownership(frames):

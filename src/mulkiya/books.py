@@ -791,6 +791,14 @@ def _years_on_file(days: list[date]) -> list[int]:
     return sorted({day.year for day in days})
 
 
+def combination_sales() -> list[dict]:
+    """Client combination list with the highest auction sale for each number."""
+    from src.mulkiya.words import all_combos
+
+    sales = _books().get("plate_sales") or {}
+    return [{**combo, "sale": sales.get(combo["plate"])} for combo in all_combos()]
+
+
 def move_story(
     *,
     months: list[int] | None = None,

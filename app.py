@@ -49,6 +49,7 @@ from src.mulkiya.settings import (
 )
 from src.mulkiya.store import letters_dir
 from src.mulkiya.books import activity as mulkiya_activity
+from src.mulkiya.books import combination_sales
 from src.mulkiya.books import lookup as mulkiya_lookup
 from src.mulkiya.books import mover_facets as mulkiya_mover_facets
 from src.mulkiya.books import move_line as mulkiya_move_line
@@ -201,6 +202,11 @@ def _market_pattern(pattern: str | None) -> str | None:
 @app.get("/api/market/pattern-prices")
 def market_pattern_prices():
     return {"rows": auction_pattern_prices()}
+
+
+@app.get("/api/market/combinations")
+def market_combinations():
+    return {"rows": combination_sales()}
 
 
 @app.get("/api/market/overview")

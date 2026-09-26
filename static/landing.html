@@ -7,10 +7,10 @@
   <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
   <link rel="stylesheet" href="/static/styles.css?v=app13" />
-  <link rel="stylesheet" href="/static/entry.css?v=app23" />
+  <link rel="stylesheet" href="/static/entry.css?v=app24" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -40,7 +40,9 @@
   <section class="land-hero">
     <div class="mesh" aria-hidden="true"></div>
     <div class="mesh-rosette" aria-hidden="true"></div>
+    <div class="land-glow" aria-hidden="true"></div>
     <div class="land-hero-copy">
+      <p class="land-live"><i aria-hidden="true"></i><span data-i18n="land_live">Live on the ITC auction file</span></p>
       <p class="land-kicker" data-i18n="land_kicker">Abu Dhabi plates</p>
       <h1 data-i18n="land_title">The desk for distinctive plates.</h1>
       <p class="lede" data-i18n="land_lede">See what sold. Price a number. Plan the next auction. Own through Mulkiya.</p>
@@ -48,38 +50,118 @@
         <button type="button" class="stamp" id="land-signin" data-i18n="land_signin">Sign in</button>
         <button type="button" class="paper-btn" id="land-demo" data-i18n="land_demo">Open demo</button>
       </div>
+      <ul class="land-trust">
+        <li data-i18n="land_trust_1">English and Arabic</li>
+        <li data-i18n="land_trust_2">UAE Pass sign-in</li>
+        <li data-i18n="land_trust_3">Built on real auction history</li>
+      </ul>
     </div>
     <div class="land-fan" id="land-fan" aria-hidden="true"></div>
   </section>
 
-  <section class="land-feats">
+  <section class="land-stats" id="land-stats" data-reveal>
     <article>
-      <span class="mark" data-mark="price"></span>
-      <span class="feat-idx">01</span>
-      <h2 data-i18n="land_feat1_title">Price</h2>
-      <p data-i18n="land_feat1">A mid and a range from the premium file, not a single guess.</p>
+      <strong data-stat="sales">—</strong>
+      <span data-i18n="land_stat_sales">Premium sales on file</span>
     </article>
     <article>
-      <span class="mark" data-mark="plan"></span>
-      <span class="feat-idx">02</span>
-      <h2 data-i18n="land_feat2_title">Plan</h2>
-      <p data-i18n="land_feat2">A lot list for the next sale, by kind, style, and budget.</p>
+      <strong data-stat="unsold">—</strong>
+      <span data-i18n="land_stat_unsold">Plates still unsold</span>
     </article>
     <article>
-      <span class="mark" data-mark="own"></span>
-      <span class="feat-idx">03</span>
-      <h2 data-i18n="land_feat3_title">Own</h2>
-      <p data-i18n="land_feat3">A company request, a committee, then the Director General.</p>
+      <strong data-stat="cats">—</strong>
+      <span data-i18n="land_stat_cats">Categories covered</span>
     </article>
+    <article>
+      <strong data-stat="years">—</strong>
+      <span data-i18n="land_stat_years">Years of history</span>
+    </article>
+  </section>
+
+  <section class="land-section" data-reveal>
+    <header class="land-section-head">
+      <p class="land-eyebrow" data-i18n="land_mod_kicker">Inside the desk</p>
+      <h2 data-i18n="land_mod_title">Everything about a plate, on one screen.</h2>
+      <p data-i18n="land_mod_lede">Every page reads the same files, so every number agrees with the next.</p>
+    </header>
+    <div class="land-mods">
+      <article class="land-mod" data-reveal>
+        <span class="land-mod-ico" data-mark="market"></span>
+        <h3 data-i18n="land_mod_analysis">Analysis</h3>
+        <p data-i18n="land_mod_analysis_p">Every month on record, what patterns add, and the highest sales.</p>
+      </article>
+      <article class="land-mod" data-reveal>
+        <span class="land-mod-ico" data-mark="estimate"></span>
+        <h3 data-i18n="land_mod_estimate">Estimate</h3>
+        <p data-i18n="land_mod_estimate_p">Type a plate and get a mid price with a low to high range.</p>
+      </article>
+      <article class="land-mod" data-reveal>
+        <span class="land-mod-ico" data-mark="strategy"></span>
+        <h3 data-i18n="land_mod_strategy">Auction strategy</h3>
+        <p data-i18n="land_mod_strategy_p">Build the lot list for the next sale by kind, pattern, and target.</p>
+      </article>
+      <article class="land-mod" data-reveal>
+        <span class="land-mod-ico" data-mark="sales"></span>
+        <h3 data-i18n="land_mod_transfer">Transfer</h3>
+        <p data-i18n="land_mod_transfer_p">How often plates change hands, by month, category, and pattern.</p>
+      </article>
+      <article class="land-mod" data-reveal>
+        <span class="land-mod-ico" data-mark="own"></span>
+        <h3 data-i18n="land_mod_own">Ownership</h3>
+        <p data-i18n="land_mod_own_p">A company request, a committee vote, then the Director General.</p>
+      </article>
+      <article class="land-mod" data-reveal>
+        <span class="land-mod-ico" data-mark="compare"></span>
+        <h3 data-i18n="land_mod_compare">Compare</h3>
+        <p data-i18n="land_mod_compare_p">Two years, two auctions, or live against online, side by side.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="land-section land-how" data-reveal>
+    <header class="land-section-head">
+      <p class="land-eyebrow" data-i18n="land_how_kicker">How a price is made</p>
+      <h2 data-i18n="land_how_title">Three steps from a number to a range.</h2>
+    </header>
+    <ol class="land-steps">
+      <li data-reveal>
+        <span class="land-step-n">01</span>
+        <h3 data-i18n="land_how_1">Type the plate</h3>
+        <p data-i18n="land_how_1_p">Digits, kind, and category. The desk reads the pattern for you.</p>
+      </li>
+      <li data-reveal>
+        <span class="land-step-n">02</span>
+        <h3 data-i18n="land_how_2">Match the history</h3>
+        <p data-i18n="land_how_2_p">Past premium sales and similar patterns feed a LightGBM quantile model.</p>
+      </li>
+      <li data-reveal>
+        <span class="land-step-n">03</span>
+        <h3 data-i18n="land_how_3">Read the range</h3>
+        <p data-i18n="land_how_3_p">A mid price with a low and a high, plus the sales it leaned on.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="land-band" data-reveal>
+    <div class="mesh" aria-hidden="true"></div>
+    <div class="land-band-copy">
+      <h2 data-i18n="land_cta_title">Open the desk.</h2>
+      <p data-i18n="land_cta_lede">Sign in with UAE Pass or pick a demo seat.</p>
+    </div>
+    <div class="land-cta">
+      <button type="button" class="stamp" data-go="signin" data-i18n="land_signin">Sign in</button>
+      <button type="button" class="paper-btn" data-go="demo" data-i18n="land_demo">Open demo</button>
+    </div>
   </section>
 
   <footer class="land-foot">
     <p data-i18n="land_close">Sign in to open the desk. English and Arabic.</p>
+    <p class="land-foot-range" id="land-range"></p>
   </footer>
 
-  <script src="/static/i18n.js?v=ai80"></script>
+  <script src="/static/i18n.js?v=ai157"></script>
   <script src="/static/session.js?v=app9"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/entry.js?v=app23"></script>
+  <script src="/static/entry.js?v=app24"></script>
 </body>
 </html>

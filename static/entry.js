@@ -213,16 +213,109 @@ const Entry = (() => {
     });
   }
 
+  function openDemo() {
+    goApp({ name: Session.demoName("company"), role: "company", method: "demo" });
+  }
+
+  function countUp(el, target, suffix) {
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const done = () => (el.textContent = target.toLocaleString("en-AE") + (suffix || ""));
+    if (reduce || !target) {
+      done();
+      return;
+    }
+    const t0 = performance.now();
+    const dur = 1400;
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(target * eased).toLocaleString("en-AE") + (suffix || "");
+      if (p < 1) window.requestAnimationFrame(step);
+      else done();
+    };
+    window.requestAnimationFrame(step);
+  }
+
+  async function paintStats() {
+    const box = document.getElementById("land-stats");
+    if (!box) return;
+    let meta;
+    try {
+      meta = await fetch("/api/meta").then((r) => r.json());
+    } catch (e) {
+      return;
+    }
+    const y0 = Number(String(meta.date_min || "").slice(0, 4));
+    const y1 = Number(String(meta.date_max || "").slice(0, 4));
+    const values = {
+      sales: Number(meta.n_sales) || 0,
+      unsold: Number(meta.n_unsold) || 0,
+      cats: (meta.categories || []).length,
+      years: y0 && y1 ? y1 - y0 + 1 : 0,
+    };
+    const range = document.getElementById("land-range");
+    if (range && meta.date_min && meta.date_max) range.textContent = `${meta.date_min} → ${meta.date_max}`;
+    const run = () =>
+      box.querySelectorAll("[data-stat]").forEach((el) => countUp(el, values[el.getAttribute("data-stat")] || 0));
+    if (typeof IntersectionObserver === "undefined") {
+      run();
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      run();
+    }, { threshold: 0.3 });
+    io.observe(box);
+  }
+
+  function bindReveal() {
+    const items = document.querySelectorAll("[data-reveal]");
+    if (typeof IntersectionObserver === "undefined") {
+      items.forEach((el) => el.classList.add("is-in"));
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("is-in");
+        io.unobserve(entry.target);
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+    items.forEach((el) => io.observe(el));
+  }
+
   function bindLanding() {
     const demo = document.getElementById("land-demo");
     const sign = document.getElementById("land-signin");
-    if (demo) {
-      demo.addEventListener("click", () => {
-        goApp({ name: Session.demoName("company"), role: "company", method: "demo" });
+    if (demo) demo.addEventListener("click", openDemo);
+    if (sign) sign.addEventListener("click", () => (location.href = "/signin"));
+    document.querySelectorAll("[data-go]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.getAttribute("data-go") === "demo") openDemo();
+        else location.href = "/signin";
+      });
+    });
+    paintFan("land-fan");
+    paintStats();
+    bindReveal();
+    const hero = document.querySelector(".land-hero");
+    const fan = document.getElementById("land-fan");
+    if (hero && fan && window.matchMedia && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      hero.addEventListener("pointermove", (e) => {
+        const r = hero.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width;
+        const y = (e.clientY - r.top) / r.height;
+        hero.style.setProperty("--mx", `${Math.round(x * 100)}%`);
+        hero.style.setProperty("--my", `${Math.round(y * 100)}%`);
+        fan.style.setProperty("--tx", `${((x - 0.5) * 14).toFixed(1)}deg`);
+        fan.style.setProperty("--ty", `${((0.5 - y) * 10).toFixed(1)}deg`);
+      });
+      hero.addEventListener("pointerleave", () => {
+        fan.style.setProperty("--tx", "0deg");
+        fan.style.setProperty("--ty", "0deg");
       });
     }
-    if (sign) sign.addEventListener("click", () => (location.href = "/signin"));
-    paintFan("land-fan");
   }
 
   async function fillSeats() {

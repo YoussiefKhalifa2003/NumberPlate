@@ -412,9 +412,10 @@ def test_entry_pages():
     home = client.get("/")
     assert home.status_code == 200
     assert b"land-hero" in home.content
-    assert b"land-feats" in home.content
+    assert b"land-mods" in home.content
+    assert b"land-stats" in home.content
     assert b"entry-aurora" not in home.content
-    assert b'data-mark="price"' in home.content
+    assert b'data-mark="estimate"' in home.content
     signin = client.get("/signin")
     assert signin.status_code == 200
     assert b"in-uae" in signin.content

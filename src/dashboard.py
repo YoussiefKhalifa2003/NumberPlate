@@ -19,6 +19,13 @@ def _money(v) -> int:
     return int(round(float(v)))
 
 
+def _avg(s: pd.Series) -> int:
+    """Mean of sale values: sum divided by count. Empty is 0."""
+    if s is None or len(s) == 0:
+        return 0
+    return _money(s.mean())
+
+
 def _filter(sold: pd.DataFrame, plate_type: str, digits: int | None, category_id: int | None = None) -> pd.DataFrame:
     view = sold
     if plate_type and plate_type != "all":
@@ -48,6 +55,13 @@ def _display(df: pd.DataFrame) -> pd.Series:
     if "plate_display" in df.columns:
         return df["plate_display"].astype(str)
     return df["plate_number"].astype(int).astype(str)
+
+
+def _combo_mask(disp: pd.Series) -> pd.Series:
+    from src.mulkiya.words import COMBOS
+
+    plates = {plate for plate, _, _ in COMBOS}
+    return disp.astype(str).str.strip().isin(plates)
 
 
 MIN_N = 25
@@ -88,10 +102,11 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
         return []
     disp = _display(view)
     masks = {
+        "combination": ("Combination", _combo_mask(disp)),
         "repdigit": ("All same digits (XXX)", view["is_repdigit"] == 1),
-        "palindrome": ("Palindrome (XYX)", (view["is_palindrome"] == 1) & (view["is_repdigit"] == 0)),
+        "palindrome": ("Palindrome (XYYX)", (view["is_palindrome"] == 1) & (view["is_repdigit"] == 0)),
         "round": ("Round (X000)", view["trailing_zeros"] >= 3),
-        "paired": ("Paired 4-digit (AABB)", _paired_4(disp)),
+        "paired": ("Paired 4-digit (XXYY)", _paired_4(disp)),
     }
     rows = []
     for pid, (label, mask) in masks.items():
@@ -103,12 +118,13 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
             base = view[(view["n_digits"] == n_digits) & ~mask]
             if base.empty:
                 continue
-            patterned = int(chunk["sale_value"].median())
-            baseline = int(base["sale_value"].median())
+            patterned = _avg(chunk["sale_value"])
+            baseline = _avg(base["sale_value"])
             lifts.append(
                 {
                     "n_digits": int(n_digits),
                     "n": int(len(chunk)),
+                    "mean": patterned,
                     "median": patterned,
                     "baseline": baseline,
                     "lift": patterned - baseline,
@@ -119,16 +135,16 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
         n = sum(x["n"] for x in lifts)
         if n < MIN_N:
             continue
-        # n-weighted typical lift across lengths
         wlift = int(round(sum(x["lift"] * x["n"] for x in lifts) / n))
-        wmed = int(round(sum(x["median"] * x["n"] for x in lifts) / n))
+        wavg = int(round(sum(x["mean"] * x["n"] for x in lifts) / n))
         rows.append(
             {
                 "id": pid,
                 "label": label,
                 "examples": _examples(disp, mask),
                 "n": n,
-                "median": wmed,
+                "mean": wavg,
+                "median": wavg,
                 "lift": wlift,
                 "by_digits": lifts,
             }
@@ -146,6 +162,7 @@ def _digit_cliff(view: pd.DataFrame) -> list[dict]:
             {
                 "n_digits": int(n_digits),
                 "n": int(len(g)),
+                "mean": _avg(g["sale_value"]),
                 "median": _money(g["sale_value"].median()),
                 "p10": _money(g["sale_value"].quantile(0.10)),
                 "p90": _money(g["sale_value"].quantile(0.90)),
@@ -174,6 +191,7 @@ def _kinds(sold: pd.DataFrame, digits: int | None) -> list[dict]:
                 "label": labels[key],
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
+                "mean": _avg(g["sale_value"]),
                 "median": _money(g["sale_value"].median()),
             }
         )
@@ -183,18 +201,20 @@ def _kinds(sold: pd.DataFrame, digits: int | None) -> list[dict]:
 def _channel(view: pd.DataFrame) -> dict:
     if view.empty or "auction_type" not in view.columns:
         return {
-            "electronic": {"n": 0, "median": 0},
-            "live": {"n": 0, "median": 0},
+            "electronic": {"n": 0, "mean": 0, "median": 0},
+            "live": {"n": 0, "mean": 0, "median": 0},
         }
     elec = view[_is_electronic(view["auction_type"])]
     live = view[~_is_electronic(view["auction_type"])]
     return {
         "electronic": {
             "n": int(len(elec)),
+            "mean": _avg(elec["sale_value"]) if len(elec) else 0,
             "median": _money(elec["sale_value"].median()) if len(elec) else 0,
         },
         "live": {
             "n": int(len(live)),
+            "mean": _avg(live["sale_value"]) if len(live) else 0,
             "median": _money(live["sale_value"].median()) if len(live) else 0,
         },
     }
@@ -233,8 +253,8 @@ def _yoy(view: pd.DataFrame) -> dict | None:
         return {
             "n": int(len(g)),
             "total": _money(g["sale_value"].sum()),
+            "mean": _avg(g["sale_value"]),
             "median": _money(g["sale_value"].median()),
-            "mean": _money(g["sale_value"].mean()),
         }
 
     current, prior = pack(cur), pack(prev)
@@ -302,6 +322,7 @@ def _year_bars(view: pd.DataFrame) -> list[dict]:
                 "year": int(y),
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
+                "mean": _avg(g["sale_value"]),
                 "median": _money(g["sale_value"].median()),
             }
         )
@@ -427,6 +448,7 @@ def _event_row(chunk: pd.DataFrame) -> dict:
         "auction_number": _safe_auction_no(chunk["auction_number"].iloc[0]),
         "date": str(pd.Timestamp(first).date()),
         "n": int(len(chunk)),
+        "mean": _avg(chunk["sale_value"]),
         "median": _money(chunk["sale_value"].median()),
         "max": _money(chunk["sale_value"].max()),
         "total": _money(chunk["sale_value"].sum()),
@@ -480,6 +502,7 @@ def timeline(
                     "label": month_abbr[month],
                     "n_auctions": len(auctions),
                     "n_sales": int(len(mg)),
+                    "mean": _avg(mg["sale_value"]) if len(mg) else 0,
                     "median": _money(mg["sale_value"].median()) if len(mg) else 0,
                     "total": _money(mg["sale_value"].sum()) if len(mg) else 0,
                     "has_sales": bool(len(mg)),
@@ -491,6 +514,7 @@ def timeline(
                 "year": year_i,
                 "n_auctions": len(year_events),
                 "n_sales": int(len(yg)),
+                "mean": _avg(yg["sale_value"]),
                 "median": _money(yg["sale_value"].median()),
                 "total": _money(yg["sale_value"].sum()),
                 "months": months,
@@ -564,9 +588,9 @@ def _pattern_bucket(view: pd.DataFrame) -> pd.Series:
 PATTERN_LABELS = {
     "786": "786",
     "repdigit": "All same digits (XXX)",
-    "paired": "Paired 4-digit (AABB)",
+    "paired": "Paired 4-digit (XXYY)",
     "round": "Round (X000)",
-    "palindrome": "Palindrome (XYX)",
+    "palindrome": "Palindrome (XYYX)",
     "other": "No special pattern",
 }
 PATTERN_ORDER = ["786", "repdigit", "paired", "round", "palindrome", "other"]
@@ -762,7 +786,7 @@ def series(
         "span": span,
         "group_by": group_by,
         "channel": channel if channel in ("live", "electronic") else None,
-        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired") else None,
+        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired", "sequence", "year", "run", "combination", "other") else None,
         "last_sale": last_sale,
         "keys": key_rows,
         "points": points,
@@ -796,14 +820,13 @@ def filter_sales(
     if channel in ("live", "electronic") and "auction_type" in out.columns:
         elec = _is_electronic(out["auction_type"])
         out = out[elec] if channel == "electronic" else out[~elec]
-    if pattern in ("repdigit", "palindrome", "round", "paired"):
-        out = out[_pattern_mask(out, pattern)]
-    elif pattern == "year" and "_trend_pattern" in out.columns:
-        out = out[out["_trend_pattern"] == "year"]
-    elif pattern == "run" and "_trend_pattern" in out.columns:
-        out = out[out["_trend_pattern"] == "run"]
-    elif pattern == "sequence" and "_trend_pattern" in out.columns:
-        out = out[out["_trend_pattern"].isin(["ascending", "descending"])]
+    if pattern:
+        if "pattern_family" in out.columns:
+            out = out[out["pattern_family"].astype(str) == pattern]
+        else:
+            from src.mulkiya.patterns import pattern_family_series
+
+            out = out[pattern_family_series(out["plate_number"]) == pattern]
     return out
 
 
@@ -817,7 +840,7 @@ class CompareError(ValueError):
 
 
 def auction_catalog(plate_type: str = "all") -> list[dict]:
-    """Every auction night on file, flat: year, number, date, lots, typical, live/electronic split."""
+    """Every auction night on file, flat: year, number, date, lots, average, live/electronic split."""
     _, sold, _ = load_artifacts()
     view = _filter(sold, plate_type, None)
     if view.empty or "auction_number" not in view.columns:
@@ -881,6 +904,7 @@ def _by_category(view: pd.DataFrame, limit: int = 8) -> list[dict]:
                 "label": title,
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
+                "mean": _avg(g["sale_value"]),
                 "median": _money(g["sale_value"].median()),
             }
         )
@@ -942,7 +966,7 @@ def compare(
     return {
         "plate_type": plate_type,
         "digits": digits,
-        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired") else None,
+        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired", "sequence", "year", "run", "combination", "other") else None,
         "a": left,
         "b": right,
         "deltas": {k: delta(k) for k in ("n_sales", "total", "median", "mean")},

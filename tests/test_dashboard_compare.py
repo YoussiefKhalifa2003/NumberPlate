@@ -64,3 +64,15 @@ def test_slice_summary_shape():
     assert {"kinds", "by_digits", "patterns", "channel", "by_category", "top", "date_first", "date_last"} <= set(s)
     assert len(s["top"]) <= 3
     assert len(s["by_category"]) <= 8
+
+
+def test_overview_patterns_include_combination():
+    from src.dashboard import overview
+
+    rows = overview("all")["patterns"]
+    ids = [row["id"] for row in rows]
+    assert "combination" in ids
+    combo = next(row for row in rows if row["id"] == "combination")
+    assert combo["n"] >= 25
+    assert combo["examples"]
+

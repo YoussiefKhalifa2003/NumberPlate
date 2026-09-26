@@ -80,9 +80,9 @@ TOOLS: list[dict[str, Any]] = [
     _entry("data.count_unsold", "Count unsold plates matching filters", DataCountUnsold, risk="low", side="server", label_key="ai_count_unsold"),
     _entry("data.count_sold", "Count sold plates matching filters", DataCountSold, risk="low", side="server", label_key="ai_count_sold"),
     _entry("data.meta", "Date range and file counts", DataMeta, risk="low", side="server", label_key="ai_act_meta"),
-    _entry("data.market_summary", "Sales count, total, and typical price for a slice of the sold book (kind, digits, pattern, year, channel, auction)", DataMarketSummary, risk="low", side="server", label_key="ai_act_market_summary"),
-    _entry("data.compare_summary", "Both sides of a comparison as numbers (n, total, median) with deltas", DataCompareSummary, risk="low", side="server", label_key="ai_act_compare_summary"),
-    _entry("data.auction_catalog", "Auction nights on file, newest first: year, number, date, lots, total, typical", DataAuctionCatalog, risk="low", side="server", label_key="ai_act_auction_catalog"),
+    _entry("data.market_summary", "Sales count, total, and average price for a slice of the sold book (kind, digits, pattern, year, channel, auction)", DataMarketSummary, risk="low", side="server", label_key="ai_act_market_summary"),
+    _entry("data.compare_summary", "Both sides of a comparison as numbers (n, total, average) with deltas", DataCompareSummary, risk="low", side="server", label_key="ai_act_compare_summary"),
+    _entry("data.auction_catalog", "Auction nights on file, newest first: year, number, date, lots, total, average", DataAuctionCatalog, risk="low", side="server", label_key="ai_act_auction_catalog"),
     _entry("data.estimate", "Value a plate in text (today and as-of a date) without opening Estimate", DataEstimate, risk="low", side="server", label_key="ai_act_data_estimate"),
     _entry("data.prefs_echo", "Read back the saved preferences from ui_state.prefs", DataPrefsEcho, risk="low", side="server", label_key="ai_act_prefs_echo"),
 ]

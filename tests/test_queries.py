@@ -23,7 +23,21 @@ def inv():
     return pd.read_parquet(path)
 
 
-def test_sold_exact_not_contains(sold):
+def test_sold_pattern_families_cover_the_book(sold):
+    from src.mulkiya.patterns import pattern_family_series
+    from src.queries import SOLD_PATTERNS, sold_query
+
+    fam = pattern_family_series(sold["plate_number"])
+    assert int(fam.value_counts().sum()) == len(sold)
+    n = 0
+    for pat in SOLD_PATTERNS:
+        chunk = sold_query(sold, plate_type="all", pattern=pat, mix=False)
+        n += len(chunk)
+        if pat == "run":
+            assert len(chunk) > 1000
+    assert n == len(sold)
+    leftover = sold_query(sold, plate_type="all", pattern="other", mix=False)
+    assert len(leftover) > 5000
     exact = sold_query(sold, plate_type="private", q="222")
     assert (exact["plate_number"] == 222).all()
     # 1222 must not appear
@@ -110,3 +124,15 @@ def test_all_kinds_keeps_every_type(sold, inv):
         assert (nums[1:] >= nums[:-1]).all()
     with pytest.raises(QueryError):
         sold_query(sold, plate_type="taxi")
+
+
+def test_available_pattern_filter_matches_suggest(inv):
+    from src.mulkiya.patterns import attach_pattern_family, suggest_pattern
+
+    annotated = attach_pattern_family(inv)
+    view = available_query(annotated, plate_type="private", pattern="year")
+    listed = annotated[annotated["available_for_sale"] == 1]
+    assert len(view) < len(listed)
+    sample = [int(n) for n in view["plate_number"].head(50)]
+    assert sample
+    assert all(suggest_pattern(n) == "year" for n in sample)

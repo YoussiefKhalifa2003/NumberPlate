@@ -72,9 +72,13 @@ def load_artifacts():
         _SOLD = _attach_auction_proof(_SOLD)
         _SOLD = _annotate_sold_patterns(_SOLD)
         _SOLD = _merge_manual_sales(_SOLD)
+        from src.mulkiya.patterns import attach_pattern_family
+
+        _SOLD = attach_pattern_family(_SOLD)
         if not INV_PATH.exists():
             build_inventory(_SOLD)
         _INV = pd.read_parquet(INV_PATH)
+        _INV = attach_pattern_family(_INV)
         _SOLD_IX = _build_plate_index(_SOLD)
         _INV_IX = _build_plate_index(_INV)
     elif _SOLD is not None and "_trend_pattern" not in _SOLD.columns:
@@ -753,10 +757,11 @@ def _trend_years(pool: pd.DataFrame) -> list[dict]:
     for y, g in pool.groupby(pool["sale_date"].dt.year):
         if len(g) < 5:
             continue
-        med = g["sale_value"].median()
-        if pd.isna(med):
+        avg = g["sale_value"].mean()
+        if pd.isna(avg):
             continue
-        out.append({"year": int(y), "median": int(round(float(med))), "n": int(len(g))})
+        val = int(round(float(avg)))
+        out.append({"year": int(y), "mean": val, "median": val, "n": int(len(g))})
     return out
 
 
@@ -768,7 +773,7 @@ def _evaluate_trend_pool(
     signature: str | None,
     fallback: bool,
 ) -> dict:
-    """12-month median ratio. Always returns counts, even when the pool is too thin."""
+    """12-month mean ratio. Always returns counts, even when the pool is too thin."""
     meta = {
         "pattern": pattern,
         "scope": scope,
@@ -787,11 +792,11 @@ def _evaluate_trend_pool(
     n_prior = int(len(prior))
     if n_recent < TREND_MIN_SIDE or n_prior < TREND_MIN_SIDE:
         return _empty_trend("thin", n_recent=n_recent, n_prior=n_prior, **meta)
-    recent_med = float(recent["sale_value"].median())
-    prior_med = float(prior["sale_value"].median())
-    if not np.isfinite(recent_med) or not np.isfinite(prior_med) or prior_med <= 0:
+    recent_avg = float(recent["sale_value"].mean())
+    prior_avg = float(prior["sale_value"].mean())
+    if not np.isfinite(recent_avg) or not np.isfinite(prior_avg) or prior_avg <= 0:
         return _empty_trend("thin", n_recent=n_recent, n_prior=n_prior, **meta)
-    pct = (recent_med - prior_med) / prior_med
+    pct = (recent_avg - prior_avg) / prior_avg
     if abs(pct) < TREND_STEADY:
         direction = "steady"
     elif pct > 0:
@@ -802,8 +807,8 @@ def _evaluate_trend_pool(
         "direction": direction,
         "reason": "similar",
         "pct": round(pct * 100, 1),
-        "recent_median": int(round(recent_med)),
-        "prior_median": int(round(prior_med)),
+        "recent_median": int(round(recent_avg)),
+        "prior_median": int(round(prior_avg)),
         "n_recent": n_recent,
         "n_prior": n_prior,
         "months": TREND_MONTHS,
@@ -949,20 +954,22 @@ def season_context(plate_type: str, n_digits: int, month: int, sold: pd.DataFram
         if cached is not None:
             return dict(cached)
         _, sold, _ = load_artifacts()
-    out = {"month": month, "median": None, "n": 0, "n_all": 0, "all_median": None, "thin": True}
+    out = {"month": month, "mean": None, "median": None, "n": 0, "n_all": 0, "all_mean": None, "all_median": None, "thin": True}
     if sold is not None and not sold.empty:
         base = sold[(sold["plate_type"] == kind) & (sold["n_digits"] == digits)]
         pool = base[base["sale_date"].dt.month == month]
         out["n_all"] = int(len(base))
         out["n"] = int(len(pool))
         if not base.empty:
-            all_med = base["sale_value"].median()
-            if pd.notna(all_med):
-                out["all_median"] = int(round(float(all_med)))
+            all_avg = base["sale_value"].mean()
+            if pd.notna(all_avg):
+                out["all_mean"] = int(round(float(all_avg)))
+                out["all_median"] = out["all_mean"]
         if not pool.empty:
-            med = pool["sale_value"].median()
-            if pd.notna(med):
-                out["median"] = int(round(float(med)))
+            avg = pool["sale_value"].mean()
+            if pd.notna(avg):
+                out["mean"] = int(round(float(avg)))
+                out["median"] = out["mean"]
         out["thin"] = out["n"] < ASOF_SEASON_THIN
     if use_cache:
         _SEASON[key] = out
@@ -1575,11 +1582,11 @@ def predict_plate(
         _, sold_df, _ = load_artifacts()
         as_of = as_of_estimate(base, trend, plate_type, int(feats["n_digits"]), target_date, sold_df)
 
-    comp_median = None
+    comp_mean = None
     if n_comps:
-        med = comps["sale_value"].median()
-        if pd.notna(med):
-            comp_median = int(round(float(med)))
+        avg = comps["sale_value"].mean()
+        if pd.notna(avg):
+            comp_mean = int(round(float(avg)))
     last_comp = None
     if n_comps and "sale_date" in comps.columns:
         mx = comps["sale_date"].max()
@@ -1588,7 +1595,8 @@ def predict_plate(
     signals = {
         "sold": {
             "n_comps": n_comps,
-            "median": comp_median,
+            "mean": comp_mean,
+            "median": comp_mean,
             "last_sale": last_comp,
             "own_sales": len(listing.get("sold_history") or []),
             "trend_direction": trend.get("direction"),
@@ -1606,7 +1614,8 @@ def predict_plate(
                 "months_ahead": as_of["months_ahead"],
                 "basis": as_of["basis"],
                 "mid": as_of["mid"],
-                "season_median": as_of["season"]["median"],
+                "season_mean": as_of["season"].get("mean", as_of["season"].get("median")),
+                "season_median": as_of["season"].get("mean", as_of["season"].get("median")),
                 "season_n": as_of["season"]["n"],
             }
             if as_of

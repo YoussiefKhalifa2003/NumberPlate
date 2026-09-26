@@ -10,7 +10,17 @@ import pandas as pd
 from .dashboard import filter_sales
 
 SOLD_CHANNELS = ("live", "electronic")
-SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired")
+SOLD_PATTERNS = (
+    "combination",
+    "repdigit",
+    "palindrome",
+    "round",
+    "sequence",
+    "paired",
+    "year",
+    "run",
+    "other",
+)
 KINDS = ("private", "classic", "motorcycle")
 KIND_FILTERS = (*KINDS, "all")
 _KIND_ORDER = {"private": 0, "classic": 1, "motorcycle": 2}
@@ -52,20 +62,6 @@ def _deal_kinds(view: pd.DataFrame, seed: int) -> pd.DataFrame:
         if pos[i] >= sizes[i]:
             live.pop(j)
     return view.loc[order]
-
-SOLD_CHANNELS = ("live", "electronic")
-SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired")
-KINDS = ("private", "classic", "motorcycle")
-KIND_FILTERS = (*KINDS, "all")
-_KIND_ORDER = {"private": 0, "classic": 1, "motorcycle": 2}
-
-
-class QueryError(ValueError):
-    pass
-
-
-def _kind_rank(view: pd.DataFrame) -> pd.Series:
-    return view["plate_type"].map(_KIND_ORDER).fillna(9)
 
 
 def sold_query(
@@ -127,16 +123,7 @@ def sold_query(
     return ranked
 
 
-UNSOLD_PATTERNS = (
-    "repdigit",
-    "palindrome",
-    "round",
-    "sequence",
-    "paired",
-    "year",
-    "run",
-    "other",
-)
+UNSOLD_PATTERNS = SOLD_PATTERNS
 
 
 def available_query(
@@ -151,22 +138,27 @@ def available_query(
     """Filter unsold stock. Exact plate match on q. Does not paginate."""
     if plate_type not in KIND_FILTERS:
         raise QueryError("Kind must be private, classic, motorcycle, or all")
-    view = (inv if plate_type == "all" else inv[inv["plate_type"] == plate_type]).copy()
+    view = inv if plate_type == "all" else inv[inv["plate_type"] == plate_type]
     if digits:
         view = view[view["n_digits"] == int(digits)]
     if category_id is not None and plate_type in ("private", "all"):
         view = view[view["category_id"] == int(category_id)]
+    q_s = str(q or "").strip()
+    if q_s.isdigit():
+        view = view[view["plate_number"] == int(q_s)]
     pat = str(pattern or "").strip()
     if pat:
         if pat not in UNSOLD_PATTERNS:
             raise QueryError("Unknown pattern")
-        from src.mulkiya.patterns import suggest_pattern
+        if "pattern_family" in view.columns:
+            family = view["pattern_family"]
+        else:
+            from src.mulkiya.patterns import pattern_family_series
 
-        view = view[view["plate_number"].map(lambda n: suggest_pattern(n) == pat)]
-    q_s = str(q or "").strip()
-    if q_s.isdigit():
-        view = view[view["plate_number"] == int(q_s)]
-    view = view[view["available_for_sale"] == 1]
+            family = pattern_family_series(view["plate_number"])
+        view = view[family == pat]
+    if "available_for_sale" in view.columns:
+        view = view[view["available_for_sale"] == 1]
     if plate_type == "all":
         ranked = view.copy()
         ranked["_kind_i"] = ranked["plate_type"].map(_KIND_ORDER).fillna(9)

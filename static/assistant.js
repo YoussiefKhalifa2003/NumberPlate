@@ -274,10 +274,10 @@ const Assistant = (() => {
       return t("ai_compare_now", {
         a: fileLabel(c.a.label),
         na: I18n.saleCount(c.a.n_sales),
-        ma: money(c.a.median),
+        ma: money(c.a.mean != null ? c.a.mean : c.a.median),
         b: fileLabel(c.b.label),
         nb: I18n.saleCount(c.b.n_sales),
-        mb: money(c.b.median),
+        mb: money(c.b.mean != null ? c.b.mean : c.b.median),
       });
     }
     if (r.name === "estimate.value" && r.result.mid != null) {

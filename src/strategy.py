@@ -24,9 +24,10 @@ MIN_MID = 2000
 MIN_TARGET = 50_000
 MAX_TARGET = 500_000_000
 MIN_LOTS = 8
-MAX_LOTS = 80
+MAX_LOTS = 200
 MAX_SEED = 2_147_483_646
-VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run")
+VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "combination")
+_PATTERN_RANK = ("combination", "repdigit", "round", "sequence", "paired", "palindrome", "year", "run")
 
 _TYPICAL: dict[tuple, int] | None = None
 _TYPICAL_DIGITS: dict[tuple, int] | None = None
@@ -37,11 +38,11 @@ class StrategyError(ValueError):
 
 
 def typical_sold_map() -> dict[tuple, int]:
-    """Median sold price by kind, length, and category. One pass, reused."""
+    """Mean sold price by kind, length, and category. One pass, reused."""
     global _TYPICAL
     if _TYPICAL is None:
         _, sold, _ = load_artifacts()
-        g = sold.groupby(["plate_type", "n_digits", "category_id"], dropna=False)["sale_value"].median()
+        g = sold.groupby(["plate_type", "n_digits", "category_id"], dropna=False)["sale_value"].mean()
         out: dict[tuple, int] = {}
         for k, v in g.items():
             if pd.isna(v) or pd.isna(k[1]) or pd.isna(k[2]):
@@ -55,7 +56,7 @@ def typical_digits_map() -> dict[tuple, int]:
     global _TYPICAL_DIGITS
     if _TYPICAL_DIGITS is None:
         _, sold, _ = load_artifacts()
-        g = sold.groupby(["plate_type", "n_digits"], dropna=False)["sale_value"].median()
+        g = sold.groupby(["plate_type", "n_digits"], dropna=False)["sale_value"].mean()
         out: dict[tuple, int] = {}
         for k, v in g.items():
             if pd.isna(v) or pd.isna(k[1]):
@@ -218,8 +219,12 @@ def _row_plate_s(row: dict[str, Any] | pd.Series) -> str:
 
 
 def _pattern_hits(plate_s: str) -> set[str]:
+    from src.mulkiya.words import plate_combo
+
     s = str(plate_s)
     hits: set[str] = set()
+    if plate_combo(s):
+        hits.add("combination")
     if s and len(set(s)) == 1:
         hits.add("repdigit")
     if len(s) >= 3 and s == s[::-1]:
@@ -243,9 +248,21 @@ def _pattern_hits(plate_s: str) -> set[str]:
     return hits
 
 
-def _pattern_flags(plate_s: str) -> dict[str, bool]:
+def _primary_pattern(hits: set[str], prefer: list[str] | None = None) -> str | None:
+    order: list[str] = []
+    for pat in list(prefer or []) + list(_PATTERN_RANK):
+        if pat and pat != "any" and pat not in order:
+            order.append(pat)
+    for pat in order:
+        if pat in hits:
+            return pat
+    return None
+
+
+def _pattern_flags(plate_s: str, prefer: list[str] | None = None) -> dict[str, bool]:
     hits = _pattern_hits(plate_s)
-    return {pat: pat in hits for pat in VALID_PATTERNS}
+    primary = _primary_pattern(hits, prefer)
+    return {pat: pat == primary for pat in VALID_PATTERNS}
 
 
 def _apply_kind_mix(
@@ -423,11 +440,11 @@ def historic_hint(month: int | None = None, plate_type: str = "all", auction_dat
     _, sold, _ = load_artifacts()
     slice_ = _filter_sold(sold, params["plate_type"], params["month"])
     n = int(len(slice_))
-    median = 0
+    avg = 0
     n_auctions = 0
     if n:
-        med = slice_["sale_value"].median()
-        median = int(round(float(med))) if pd.notna(med) else 0
+        m = slice_["sale_value"].mean()
+        avg = int(round(float(m))) if pd.notna(m) else 0
         if "auction_number" in slice_.columns:
             n_auctions = int(slice_["auction_number"].nunique())
     return {
@@ -435,7 +452,8 @@ def historic_hint(month: int | None = None, plate_type: str = "all", auction_dat
         "auction_date": params["auction_date"],
         "plate_type": params["plate_type"],
         "n_sales": n,
-        "median": median,
+        "mean": avg,
+        "median": avg,
         "n_auctions": n_auctions,
         "thin": n < THIN_SALES,
     }
@@ -475,34 +493,67 @@ def _quotas_for(sold: pd.DataFrame, plate_type: str, month: int, n_lots: int, ca
     return _largest_remainder(shares, n_lots), used_all_year
 
 
-def _pack(priced: pd.DataFrame, quotas: dict[tuple[str, int], int], n_lots: int) -> pd.DataFrame:
+def _pack(
+    priced: pd.DataFrame,
+    quotas: dict[tuple[str, int], int],
+    n_lots: int,
+    prefer: list[str] | None = None,
+) -> pd.DataFrame:
     if priced.empty or n_lots <= 0:
         return priced.iloc[0:0]
     ranked = priced.sort_values(["mid", "cheap_score", "tie_break"], ascending=[False, False, True])
     picked_idx: list[int] = []
     used: set[int] = set()
+    want = [p for p in (prefer or []) if p and p != "any"]
+    if len(want) > 1:
+        cap = max(1, math.ceil(n_lots / len(want)) + 1)
+    elif not want:
+        cap = max(4, math.ceil(n_lots / 6))
+    else:
+        cap = n_lots
+    pat_counts: dict[str, int] = {}
+
+    def primary_of(idx: int) -> str | None:
+        return _primary_pattern(_pattern_hits(_row_plate_s(ranked.loc[idx])), want or None)
+
+    def try_take(indices, *, use_cap: bool, limit: int | None = None) -> None:
+        got = 0
+        for idx in indices:
+            if len(picked_idx) >= n_lots:
+                return
+            if limit is not None and got >= limit:
+                return
+            i = int(idx)
+            if i in used:
+                continue
+            primary = primary_of(i)
+            if use_cap and primary and pat_counts.get(primary, 0) >= cap:
+                continue
+            picked_idx.append(i)
+            used.add(i)
+            got += 1
+            if primary:
+                pat_counts[primary] = pat_counts.get(primary, 0) + 1
 
     for (ptype, digits), quota in quotas.items():
         if quota <= 0 or len(picked_idx) >= n_lots:
             continue
         bucket = ranked[(ranked["plate_type"] == ptype) & (ranked["n_digits"] == digits)]
+        try_take(bucket.index, use_cap=True, limit=quota)
         got = 0
-        for idx in bucket.index:
-            if got >= quota or len(picked_idx) >= n_lots:
-                break
-            i = int(idx)
-            if i in used:
-                continue
-            picked_idx.append(i)
-            used.add(i)
-            got += 1
+        for i in picked_idx:
+            row = ranked.loc[i]
+            if str(row["plate_type"]) == ptype and int(row["n_digits"]) == digits:
+                got += 1
+        if got < quota:
+            try_take(bucket.index, use_cap=False, limit=quota - got)
 
     if len(picked_idx) < n_lots:
         rest = ranked.loc[~ranked.index.isin(used)]
-        for idx in rest.index:
-            if len(picked_idx) >= n_lots:
-                break
-            picked_idx.append(int(idx))
+        try_take(rest.index, use_cap=True)
+    if len(picked_idx) < n_lots:
+        rest = ranked.loc[~ranked.index.isin(used)]
+        try_take(rest.index, use_cap=False)
 
     if not picked_idx:
         return priced.iloc[0:0]
@@ -524,19 +575,29 @@ def _digits_phrase(n: int, ar: bool) -> str:
 
 
 def _pattern_tag(feats: dict, ar: bool) -> str | None:
+    from src.mulkiya.words import plate_combo
+
+    combo = plate_combo(str(feats.get("plate_display") or ""))
+    if combo:
+        return f"تركيبة: {combo['word']}" if ar else f"Combination: {combo['word']}"
     n = int(feats.get("n_digits") or 0)
+    sig = str(feats.get("signature") or "")
     if feats.get("is_repdigit") and n >= 2:
-        return "كل الخانات واحدة (XXX)" if ar else "Every digit the same (XXX)"
+        return f"كل الخانات واحدة ({sig or 'XXX'})" if ar else f"Every digit the same ({sig or 'XXX'})"
     if feats.get("is_palindrome") and n >= 3:
-        return "يُقرأ طرداً وعكساً (XYX)" if ar else "Reads the same both ways (XYX)"
+        mask = sig or ("XYYX" if n == 4 else "XYX")
+        return f"يُقرأ طرداً وعكساً ({mask})" if ar else f"Reads the same both ways ({mask})"
     if int(feats.get("trailing_zeros") or 0) >= 3:
-        return "رقم دائري (X000)" if ar else "Round number (X000)"
+        return f"رقم دائري ({sig or 'X000'})" if ar else f"Round number ({sig or 'X000'})"
+    if feats.get("is_aabb") or feats.get("is_abab") or feats.get("is_abba"):
+        mask = sig or "XXYY"
+        return f"أزواج ({mask})" if ar else f"Paired ({mask})"
     if feats.get("is_ascending") or feats.get("is_descending"):
         return "تسلسل (1234)" if ar else "Sequence (1234)"
     if feats.get("is_year"):
-        return "يشبه سنة (20XX)" if ar else "Looks like a year (20XX)"
+        return "يشبه سنة" if ar else "Looks like a year"
     if int(feats.get("max_run") or 0) >= 3:
-        return "تكرار متتالٍ (111X)" if ar else "Run of identical digits (111X)"
+        return f"تكرار متتالٍ ({sig or 'XXXY'})" if ar else f"Run of identical digits ({sig or 'XXXY'})"
     return None
 
 
@@ -627,7 +688,7 @@ def plan_lots(
     to_price = _trim_for_pricing(short, quotas, params["n_lots"])
     priced = _price_shortlist(to_price, on_stage=on_stage)
     note("price", done=int(len(to_price)), of=int(len(to_price)))
-    packed = _pack(priced, quotas, params["n_lots"])
+    packed = _pack(priced, quotas, params["n_lots"], prefer)
     packed = _optimize(packed, priced, params["target_aed"], lock_kind=bool(kind_split))
     if packed.empty:
         return _empty_plan(params, historic, used_all_year)
@@ -645,7 +706,7 @@ def plan_lots(
                 "mid": int(row["mid"]),
                 "why": _why(row, params["lang"]),
                 "premium": bool(row["premium"]),
-                "patterns": _pattern_flags(_row_plate_s(row)),
+                "patterns": _pattern_flags(_row_plate_s(row), prefer),
                 "trend": price_trend(
                     str(row["plate_type"]),
                     int(row["n_digits"]),
@@ -696,7 +757,8 @@ def plan_lots(
         "overshoot": mid_total > int(params["target_aed"] * 1.12),
         "historic": {
             "n_sales": historic["n_sales"],
-            "median": historic["median"],
+            "mean": historic.get("mean", historic.get("median")),
+            "median": historic.get("mean", historic.get("median")),
             "n_auctions": historic["n_auctions"],
             "thin": historic["thin"],
             "used_all_year_mix": used_all_year,
@@ -731,22 +793,24 @@ def _trend_basis_csv(tr: dict[str, Any], n_digits: int, plate_type: str, ar: boo
 
 _KIND_RANK = {"private": 0, "classic": 1, "motorcycle": 2}
 _PAT_LABEL_EN = {
-    "palindrome": "Palindrome (XYX)",
+    "palindrome": "Palindrome (XYYX)",
     "repdigit": "Same digits (XXX)",
     "round": "Round (X000)",
     "sequence": "Sequence (1234)",
-    "paired": "Paired (AABB)",
-    "year": "Year (20XX)",
-    "run": "Run (111X)",
+    "paired": "Paired (XXYY)",
+    "year": "Year",
+    "run": "Run (XXXY)",
+    "combination": "Combination",
 }
 _PAT_LABEL_AR = {
-    "palindrome": "طردي عكسي (XYX)",
+    "palindrome": "طردي عكسي (XYYX)",
     "repdigit": "متماثل (XXX)",
     "round": "دائري (X000)",
     "sequence": "تسلسل (1234)",
-    "paired": "أزواج (AABB)",
-    "year": "سنة (20XX)",
-    "run": "تكرار (111X)",
+    "paired": "أزواج (XXYY)",
+    "year": "سنة",
+    "run": "تكرار (XXXY)",
+    "combination": "تركيبة",
 }
 
 

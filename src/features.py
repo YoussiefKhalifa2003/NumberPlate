@@ -225,6 +225,12 @@ def reasons(feats: dict[str, Any]) -> list[str]:
     else:
         out.append("Five digits")
 
+    from src.mulkiya.words import plate_combo
+
+    combo = plate_combo(str(feats.get("plate_display") or ""))
+    if combo:
+        out.append(f"Known combination: {combo['word']}")
+
     cid = feats.get("category_id")
     if feats.get("cat_equals"):
         out.append(f"The number is the category ({cid})")
@@ -255,11 +261,11 @@ def reasons(feats: dict[str, Any]) -> list[str]:
         out.append("Reads the same forwards and backwards")
 
     if feats["is_aabb"]:
-        out.append("Paired pattern like 1122")
+        out.append("Paired pattern like 1122 (XXYY)")
     elif feats["is_abab"]:
-        out.append("Alternating pair like 1212")
+        out.append("Alternating pair like 1212 (XYXY)")
     elif feats["is_abba"]:
-        out.append("Mirror pair like 1221")
+        out.append("Mirror pair like 1221 (XYYX)")
 
     if feats["is_ascending"]:
         out.append("Rising sequence")

@@ -77,7 +77,7 @@ const Studio = (() => {
     $("st-kpis").innerHTML = [
       kpiCell(t("kpi_st_sales"), Charts.count(data.n_sales), `${prettyDate(data.date_min)} – ${prettyDate(data.date_max)}`),
       kpiCell(t("kpi_st_money"), aed(data.total), t("kpi_st_money_sub")),
-      kpiCell(t("kpi_st_typical"), aed(data.median), t("kpi_st_typical_sub", { mean: aed(data.mean) })),
+      kpiCell(t("kpi_mean"), aed(data.mean), t("kpi_typical_sub")),
       kpiCell(t("kpi_st_unsold"), Charts.count(data.n_unsold), t("kpi_st_unsold_sub")),
     ].join("");
 
@@ -90,12 +90,13 @@ const Studio = (() => {
 
     const digitRows = (data.digits || []).map((d) => ({
       label: I18n.digitsLabel(d.n_digits),
-      value: d.median,
+      value: saleAvg(d),
       n: d.n,
       weak: d.n < 25,
       n_digits: d.n_digits,
       p10: d.p10,
-      median: d.median,
+      mean: saleAvg(d),
+      median: saleAvg(d),
       p90: d.p90,
     }));
     Charts.barList($("st-digit-median"), digitRows, { log: true, labelWidth: "78px" });
@@ -200,7 +201,7 @@ const Studio = (() => {
     Charts.scatter(
       $("st-scatter"),
       (data.categories || []).map((c) => ({ label: c.label, x: c.n, y: c.median, size: c.total })),
-      { xLabel: "sales →", yLabel: "↑ typical sale" }
+      { xLabel: "sales →", yLabel: "↑ average sale" }
     );
     Charts.barList(
       $("st-golden"),

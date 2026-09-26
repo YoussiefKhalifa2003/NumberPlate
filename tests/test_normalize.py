@@ -102,10 +102,18 @@ def test_kind_synonyms():
 
 def test_patterns():
     assert parse_patterns("Prioritize palindromes") == ["palindrome"]
+    assert parse_patterns("combinations") == ["combination"]
+    assert parse_patterns("تركيبة") == ["combination"]
     assert parse_patterns("all same digits") == ["repdigit"]
     assert parse_patterns("I don't care about patterns") == ["any"]
     assert parse_patterns("أرقام مكررة") == ["repdigit"]
     assert parse_patterns("متناظر") == ["palindrome"]
+    assert parse_patterns("XYYX") == ["palindrome"]
+    assert parse_patterns("XXYY") == ["paired"]
+    assert parse_patterns("XYXY") == ["paired"]
+    assert parse_patterns("XXXY") == ["run"]
+    assert parse_patterns("AABB") == ["paired"]
+    assert parse_patterns("XYX") == ["palindrome"]
     assert parse_patterns("no") is None
     assert parse_patterns("no patterns") == ["any"]
     assert parse_patterns("ليس مهما") == ["any"]

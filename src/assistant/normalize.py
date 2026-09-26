@@ -6,6 +6,8 @@ import re
 from datetime import date, datetime
 from typing import Any
 
+from src.assistant.schema import MAX_LOTS, MIN_LOTS, SOLD_PATTERNS
+
 EASTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 KIND_WORDS: dict[str, str] = {
@@ -137,6 +139,7 @@ PATTERN_WORDS: dict[str, str] = {
     "xyx": "palindrome",
     "xyyx": "palindrome",
     "xyzyx": "palindrome",
+    "xyxyx": "palindrome",
     "repdigit": "repdigit",
     "repdigits": "repdigit",
     "rep digit": "repdigit",
@@ -166,6 +169,7 @@ PATTERN_WORDS: dict[str, str] = {
     "رقم مستدير": "round",
     "ارقام مستديره": "round",
     "x000": "round",
+    "x0000": "round",
     "xx00": "round",
     "sequence": "sequence",
     "sequences": "sequence",
@@ -186,6 +190,9 @@ PATTERN_WORDS: dict[str, str] = {
     "أزواج رباعية": "paired",
     "aabb": "paired",
     "abab": "paired",
+    "abba": "paired",
+    "xxyy": "paired",
+    "xyxy": "paired",
     "looks like a year": "year",
     "like a year": "year",
     "year plate": "year",
@@ -204,6 +211,15 @@ PATTERN_WORDS: dict[str, str] = {
     "تكرار": "run",
     "متتال": "run",
     "111x": "run",
+    "xxxy": "run",
+    "xxxxy": "run",
+    "combination": "combination",
+    "combinations": "combination",
+    "combo": "combination",
+    "combos": "combination",
+    "تركيبة": "combination",
+    "تركيبات": "combination",
+    "تركيبه": "combination",
 }
 
 ANY_PHRASES = (
@@ -999,13 +1015,31 @@ def wants_start_strategy(text: str) -> bool:
     return False
 
 
+_MASK_TOKEN = re.compile(r"^[0-9xyzkwv]+$")
+_MASK_RX: dict[str, re.Pattern[str]] = {}
+
+
+def _pattern_phrase_in(fold: str, phrase: str) -> bool:
+    """Masks like XYYX match as whole tokens so XYX does not fire inside XYXY."""
+    p = _fold(phrase)
+    if not p:
+        return False
+    if _MASK_TOKEN.fullmatch(p):
+        rx = _MASK_RX.get(p)
+        if rx is None:
+            rx = re.compile(rf"(?<![0-9a-z]){re.escape(p)}(?![0-9a-z])")
+            _MASK_RX[p] = rx
+        return bool(rx.search(fold))
+    return p in fold
+
+
 def parse_patterns(text: str) -> list[str] | None:
     fold = _fold(text)
     if any(_phrase_in(fold, p) for p in ANY_PHRASES) or is_shrug(text):
         return ["any"]
     found: list[str] = []
     for phrase, pat in sorted(PATTERN_WORDS.items(), key=lambda kv: -len(kv[0])):
-        if _fold(phrase) in fold and pat not in found:
+        if _pattern_phrase_in(fold, phrase) and pat not in found:
             found.append(pat)
     return found or None
 
@@ -1014,7 +1048,7 @@ def parse_lots(text: str) -> int | None:
     fold = _fold(text)
     if any(p in fold for p in ("plate", "lot", "لوحة", "لوحه", "لوحات", "total", "اجمالي", "how many", "عدد")):
         fold = words_to_digits(fold)
-    # "500 plates" is often a mistake vs 8-80; still extract
+    # "500 plates" is often a mistake vs 8-200; still extract
     m = re.search(
         r"\b(\d{1,3})\s+(?:(?:private|classic|motorcycle|خصوصي|كلاسيك|دراجة|نارية)\s+)?(?:plates?|lots?|لوحة|لوحه|لوحات)\b",
         fold,
@@ -1027,7 +1061,7 @@ def parse_lots(text: str) -> int | None:
     m = re.search(r"(?:list size|how many|عدد)\D{0,12}(\d{1,3})", fold)
     if m:
         n = int(m.group(1))
-        if 1 <= n <= 80:
+        if 1 <= n <= MAX_LOTS:
             return n
     m = re.search(
         r"(?:actually|make (?:it|that)|change (?:it |that )?to|instead|give me|give us|عطني|عطنا|خل(?:ي|ّي)|صير)\D{0,10}(\d{1,3})",
@@ -1035,11 +1069,11 @@ def parse_lots(text: str) -> int | None:
     )
     if m:
         n = int(m.group(1))
-        if 1 <= n <= 80 and not any(p in fold for p in ("digit", "خانة", "خانه", "خانات")):
+        if 1 <= n <= MAX_LOTS and not any(p in fold for p in ("digit", "خانة", "خانه", "خانات")):
             return n
-    if re.fullmatch(r"\d{1,2}", fold.strip()):
+    if re.fullmatch(r"\d{1,3}", fold.strip()):
         n = int(fold.strip())
-        if 8 <= n <= 80:
+        if MIN_LOTS <= n <= MAX_LOTS:
             return n
     return None
 
@@ -1134,17 +1168,17 @@ def parse_kind_mix(text: str, *, partial: bool = False) -> dict[str, int] | None
 
 
 def parse_mix_count(text: str) -> int | None:
-    """A single 0–80 answer to 'how many private/classic/motorcycle?'."""
+    """A single 0–MAX_LOTS answer to 'how many private/classic/motorcycle?'."""
     fold = words_to_digits(_fold(text))
     token = fold.strip()
-    if re.fullmatch(r"\d{1,2}", token):
+    if re.fullmatch(r"\d{1,3}", token):
         n = int(token)
-        if 0 <= n <= 80:
+        if 0 <= n <= MAX_LOTS:
             return n
-    m = re.fullmatch(r"(\d{1,2})\s+(?:plates?|lots?|لوحة|لوحه|لوحات)", token)
+    m = re.fullmatch(r"(\d{1,3})\s+(?:plates?|lots?|لوحة|لوحه|لوحات)", token)
     if m:
         n = int(m.group(1))
-        if 0 <= n <= 80:
+        if 0 <= n <= MAX_LOTS:
             return n
     return None
 
@@ -2000,7 +2034,7 @@ def parse_sold_pattern(text: str) -> str | None:
     """Past sales supports a single pattern filter."""
     pats = parse_patterns(text) or []
     for p in pats:
-        if p in ("repdigit", "palindrome", "round", "paired"):
+        if p in SOLD_PATTERNS:
             return p
     return None
 
@@ -2423,10 +2457,10 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         )
         if waiting_lots:
             loose = words_to_digits(fold).strip()
-            m_lots = re.fullmatch(r"(\d{1,2})", loose)
+            m_lots = re.fullmatch(r"(\d{1,3})", loose)
             if m_lots:
                 n_loose = int(m_lots.group(1))
-                if 8 <= n_loose <= 80:
+                if MIN_LOTS <= n_loose <= MAX_LOTS:
                     lots = n_loose
                     if q == str(lots):
                         q = None

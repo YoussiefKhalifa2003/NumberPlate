@@ -53,7 +53,7 @@ def _group_rows(view: pd.DataFrame, key, labels: dict | None = None) -> list[dic
                 "label": lab,
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
                 "p10": _money(g["sale_value"].quantile(0.10)),
                 "p90": _money(g["sale_value"].quantile(0.90)),
             }
@@ -75,7 +75,7 @@ def _categories(view: pd.DataFrame) -> list[dict]:
                 "title": str(title),
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
             }
         )
     rows.sort(key=lambda r: r["median"], reverse=True)
@@ -111,7 +111,7 @@ def _heatmap(view: pd.DataFrame) -> dict:
                     "label": month_abbr[m],
                     "n": int(len(g)),
                     "total": total,
-                    "median": _money(g["sale_value"].median()) if len(g) else 0,
+                    "median": _money(g["sale_value"].mean()) if len(g) else 0,
                 }
             )
     return {"years": years, "months": list(range(1, 13)), "max": max_total, "cells": cells}
@@ -216,7 +216,7 @@ def _year_stats(view: pd.DataFrame) -> list[dict]:
                 "year": int(y),
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
                 "mean": _money(g["sale_value"].mean()),
                 "p90": _money(g["sale_value"].quantile(0.90)),
                 "max": _money(g["sale_value"].max()),
@@ -244,8 +244,8 @@ def _slope_digits(view: pd.DataFrame) -> list[dict]:
         rows.append(
             {
                 "label": f"{d} digit" if d == 1 else f"{d} digits",
-                "left": _money(lg["sale_value"].median()),
-                "right": _money(rg["sale_value"].median()),
+                "left": _money(lg["sale_value"].mean()),
+                "right": _money(rg["sale_value"].mean()),
                 "left_year": a,
                 "right_year": b,
                 "n_left": int(len(lg)),
@@ -285,7 +285,7 @@ def _first_digit(view: pd.DataFrame) -> list[dict]:
             {
                 "label": digit,
                 "n": int(len(g)),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
                 "total": _money(g["sale_value"].sum()),
             }
         )
@@ -300,7 +300,7 @@ def _zeros(view: pd.DataFrame) -> list[dict]:
     rows = []
     for k, lab in labels.items():
         g = view[z == k]
-        rows.append({"label": lab, "n": int(len(g)), "median": _money(g["sale_value"].median()) if len(g) else 0})
+        rows.append({"label": lab, "n": int(len(g)), "median": _money(g["sale_value"].mean()) if len(g) else 0})
     return rows
 
 
@@ -326,7 +326,7 @@ def _scarcity(sold: pd.DataFrame, inv: pd.DataFrame) -> list[dict]:
                 "label": f"{d} digit" if d == 1 else f"{d} digits",
                 "sold": int(len(s)),
                 "unsold": int(len(u)),
-                "median": _money(s["sale_value"].median()) if len(s) else 0,
+                "median": _money(s["sale_value"].mean()) if len(s) else 0,
             }
         )
     return rows
@@ -340,7 +340,7 @@ def _kind_year_medians(view: pd.DataFrame) -> list[dict]:
         chunk = view[view["plate_type"] == k]
         for y in years:
             g = chunk[chunk["sale_date"].dt.year == y]
-            series_pts.append({"year": y, "n": int(len(g)), "median": _money(g["sale_value"].median()) if len(g) else 0})
+            series_pts.append({"year": y, "n": int(len(g)), "median": _money(g["sale_value"].mean()) if len(g) else 0})
         rows.append({"id": k, "label": KIND_LABELS[k], "points": series_pts})
     return rows
 
@@ -364,7 +364,7 @@ def _kind_ranges(view: pd.DataFrame) -> list[dict]:
                 "label": KIND_LABELS[k],
                 "n": int(len(g)),
                 "p10": _money(g["sale_value"].quantile(0.10)),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
                 "p90": _money(g["sale_value"].quantile(0.90)),
                 "mean": _money(g["sale_value"].mean()),
             }
@@ -398,7 +398,7 @@ def _seasonal(view: pd.DataFrame) -> list[dict]:
                 "label": month_abbr[m],
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()) if len(g) else 0,
-                "median": _money(g["sale_value"].median()) if len(g) else 0,
+                "median": _money(g["sale_value"].mean()) if len(g) else 0,
             }
         )
     return rows
@@ -425,7 +425,7 @@ def _million(view: pd.DataFrame) -> dict:
         "n": int(len(hit)),
         "share_n": round(100.0 * len(hit) / len(view), 1),
         "share_aed": round(100.0 * float(hit["sale_value"].sum()) / total, 1),
-        "median_hit": _money(hit["sale_value"].median()) if len(hit) else 0,
+        "median_hit": _money(hit["sale_value"].mean()) if len(hit) else 0,
         "years": years,
     }
 
@@ -460,7 +460,7 @@ def _matrix(view: pd.DataFrame) -> dict:
                     "row": r,
                     "col": c,
                     "n": n,
-                    "median": _money(g["sale_value"].median()) if n else 0,
+                    "median": _money(g["sale_value"].mean()) if n else 0,
                 }
             )
     return {"rows": rows, "cols": cols, "max": max_n, "cells": cells, "row_title": "First digit", "col_title": "Length"}
@@ -479,8 +479,8 @@ def _channel_digits(view: pd.DataFrame) -> list[dict]:
         rows.append(
             {
                 "label": f"{d} digit" if d == 1 else f"{d} digits",
-                "live": _money(live["sale_value"].median()) if len(live) else 0,
-                "electronic": _money(online["sale_value"].median()) if len(online) else 0,
+                "live": _money(live["sale_value"].mean()) if len(live) else 0,
+                "electronic": _money(online["sale_value"].mean()) if len(online) else 0,
                 "n_live": int(len(live)),
                 "n_electronic": int(len(online)),
             }
@@ -503,7 +503,7 @@ def _channel_rows(view: pd.DataFrame) -> list[dict]:
                 "label": lab,
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
             }
         )
     return rows
@@ -522,7 +522,7 @@ def _flag(view: pd.DataFrame, col: str, yes: str, no: str) -> list[dict]:
             {
                 "label": lab,
                 "n": int(len(g)),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
                 "total": _money(g["sale_value"].sum()),
             }
         )
@@ -540,7 +540,7 @@ def _last_digit(view: pd.DataFrame) -> list[dict]:
         g = view[series.eq(str(d))]
         if g.empty:
             continue
-        rows.append({"label": str(d), "n": int(len(g)), "median": _money(g["sale_value"].median())})
+        rows.append({"label": str(d), "n": int(len(g)), "median": _money(g["sale_value"].mean())})
     return rows
 
 
@@ -552,7 +552,7 @@ def _count_feat(view: pd.DataFrame, col: str, labels: dict) -> list[dict]:
         g = view[view[col] == k]
         if g.empty:
             continue
-        rows.append({"label": lab, "n": int(len(g)), "median": _money(g["sale_value"].median())})
+        rows.append({"label": lab, "n": int(len(g)), "median": _money(g["sale_value"].mean())})
     return rows
 
 
@@ -566,7 +566,7 @@ def _golden(view: pd.DataFrame) -> list[dict]:
     for lab, g in (("Golden Jubilee", hit), ("Other private", rest)):
         if g.empty:
             continue
-        rows.append({"label": lab, "n": int(len(g)), "median": _money(g["sale_value"].median()), "total": _money(g["sale_value"].sum())})
+        rows.append({"label": lab, "n": int(len(g)), "median": _money(g["sale_value"].mean()), "total": _money(g["sale_value"].sum())})
     return rows
 
 
@@ -603,7 +603,7 @@ def _digit_pie(view: pd.DataFrame) -> list[dict]:
                 "label": f"{d} digit" if d == 1 else f"{d} digits",
                 "n": int(len(g)),
                 "total": _money(g["sale_value"].sum()),
-                "median": _money(g["sale_value"].median()),
+                "median": _money(g["sale_value"].mean()),
             }
         )
     return rows
@@ -627,7 +627,7 @@ def studio() -> dict:
         "n_sales": int(len(sold)),
         "n_unsold": int(len(live)),
         "total": _money(sold["sale_value"].sum()) if len(sold) else 0,
-        "median": _money(sold["sale_value"].median()) if len(sold) else 0,
+        "median": _money(sold["sale_value"].mean()) if len(sold) else 0,
         "mean": _money(sold["sale_value"].mean()) if len(sold) else 0,
         "p90": _money(sold["sale_value"].quantile(0.90)) if len(sold) else 0,
         "max": _money(sold["sale_value"].max()) if len(sold) else 0,
@@ -674,10 +674,10 @@ def studio() -> dict:
         "million": _million(sold),
         "matrix": _matrix(sold),
         "channel_digits": _channel_digits(sold),
-        "palindrome": _flag(sold, "is_palindrome", "Palindrome (XYX)", "Not a palindrome"),
+        "palindrome": _flag(sold, "is_palindrome", "Palindrome (XYYX)", "Not a palindrome"),
         "repdigit": _flag(sold, "is_repdigit", "All same digits (XXX)", "Mixed digits"),
         "lucky_786": _flag(sold, "is_786", "786", "Not 786"),
-        "year_plate": _flag(sold, "is_year", "Looks like a year (20XX)", "Not a year"),
+        "year_plate": _flag(sold, "is_year", "Looks like a year", "Not a year"),
         "unique_count": _count_feat(
             sold,
             "unique_digits",

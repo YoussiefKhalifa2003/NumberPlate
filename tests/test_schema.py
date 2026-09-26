@@ -27,6 +27,9 @@ def test_lots_range():
     with pytest.raises(ValidationError):
         StrategySetLots(n=3)
     assert StrategySetLots(n=40).n == 40
+    assert StrategySetLots(n=200).n == 200
+    with pytest.raises(ValidationError):
+        StrategySetLots(n=201)
 
 
 def test_target_range():
@@ -95,7 +98,7 @@ def test_compare_show_sides():
     with pytest.raises(ValidationError):
         CompareShow(a={"year": 2025}, b={"year": 2024}, digits=7)
     with pytest.raises(ValidationError):
-        CompareShow(a={"year": 2025}, b={"year": 2024}, pattern="sequence")
+        CompareShow(a={"year": 2025}, b={"year": 2024}, pattern="zebra")
     with pytest.raises(ValidationError):
         CompareShow(a={"year": 2025}, b={"year": 2024}, extra="nope")
 

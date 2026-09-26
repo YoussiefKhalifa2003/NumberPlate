@@ -30,6 +30,7 @@ from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
     MAX_LOTS,
     MIN_LOTS,
+    SOLD_PATTERNS,
     Action,
     ChatIn,
     PlanOut,
@@ -128,22 +129,24 @@ _KIND_NAMES = {
 _PATTERN_NAMES = {
     "en": {
         "repdigit": "all same digits (XXX)",
-        "palindrome": "palindrome (XYX)",
+        "palindrome": "palindrome (XYYX)",
         "round": "round (X000)",
-        "paired": "paired 4-digit (AABB)",
+        "paired": "paired 4-digit (XXYY)",
         "sequence": "sequence (1234)",
-        "year": "looks like a year (20XX)",
-        "run": "run of identical digits (111X)",
+        "year": "looks like a year",
+        "run": "run of identical digits (XXXY)",
+        "combination": "combination",
         "any": "any distinctive",
     },
     "ar": {
         "repdigit": "كل الأرقام واحدة (XXX)",
-        "palindrome": "يُقرأ من الجهتين (XYX)",
+        "palindrome": "يُقرأ من الجهتين (XYYX)",
         "round": "رقم مستدير (X000)",
-        "paired": "أزواج رباعية (AABB)",
+        "paired": "أزواج رباعية (XXYY)",
         "sequence": "تسلسل (1234)",
-        "year": "يشبه سنة (20XX)",
-        "run": "تكرار متتالٍ (111X)",
+        "year": "يشبه سنة",
+        "run": "تكرار متتالٍ (XXXY)",
+        "combination": "تركيبة",
         "any": "أي مميّز",
     },
 }
@@ -157,10 +160,11 @@ _GLOSS_AR = (
     ("خطوات المزاد", "استعداد المزاد"),
     ("البيوع السابقة", "المبيعات السابقة"),
     ("البيوع السابقه", "المبيعات السابقة"),
-    ("البيع الوسط", "وسط المبيعات"),
-    ("البيع المعتاد", "وسط المبيعات"),
-    ("السعر المعتاد", "وسط المبيعات"),
-    ("السعر الوسط", "وسط المبيعات"),
+    ("البيع الوسط", "متوسط المبيعات"),
+    ("البيع المعتاد", "متوسط المبيعات"),
+    ("السعر المعتاد", "متوسط المبيعات"),
+    ("السعر الوسط", "متوسط المبيعات"),
+    ("وسط المبيعات", "متوسط المبيعات"),
     ("بيوعاً", "عملية بيع"),
     ("بيعاً", "عملية بيع"),
 )
@@ -201,11 +205,11 @@ def _sale_count(lang: str, n: Any) -> str:
 
 
 def _typical_word(lang: str) -> str:
-    return "وسط المبيعات" if lang == "ar" else "typical"
+    return _mean_word(lang)
 
 
 def _mean_word(lang: str) -> str:
-    return "المتوسط" if lang == "ar" else "average"
+    return "متوسط المبيعات" if lang == "ar" else "average"
 
 
 def _localize_side_label(lang: str, label: Any) -> str:
@@ -313,21 +317,20 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             n = int(res.get("n_sales") or 0)
             if n == 0:
                 return f"لا توجد مبيعات مسجلة لـ {label}." if lang == "ar" else f"No sales on file for {label}."
-            med = _money_text(lang, res.get("median"))
+            mean = _money_text(lang, res.get("mean") if res.get("mean") is not None else res.get("median"))
             tot = _money_text(lang, res.get("total"), short=True)
             sales = _sale_count(lang, n)
-            typical = _typical_word(lang)
+            avg = _mean_word(lang)
             span = ""
             if res.get("date_first") and res.get("date_last") and str(res["date_first"])[:4] != str(res["date_last"])[:4]:
                 span = f" ({str(res['date_first'])[:4]}-{str(res['date_last'])[:4]})"
             if intent == "ask_total":
                 if lang == "ar":
-                    return f"{label}: {sales} بمجموع {tot}، {typical} {med}{span}."
-                return f"{_cap(label)}: {sales} totalling {tot}, {typical} {med}{span}."
-            mean = _money_text(lang, res.get("mean"))
+                    return f"{label}: {sales} بمجموع {tot}، {avg} {mean}{span}."
+                return f"{_cap(label)}: {sales} totalling {tot}, {avg} {mean}{span}."
             if lang == "ar":
-                return f"{label}: {sales}، {typical} {med}، {_mean_word(lang)} {mean}{span}."
-            return f"{_cap(label)}: {sales}, {typical} {med}, {_mean_word(lang)} {mean}{span}."
+                return f"{label}: {sales}، {avg} {mean}{span}."
+            return f"{_cap(label)}: {sales}, {avg} {mean}{span}."
         if name == "data.auction_catalog":
             lots = res.get("biggest_by_lots") or {}
             money = res.get("biggest_by_total") or {}
@@ -357,15 +360,17 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             )
         if name == "data.compare_summary":
             a, b = res.get("a") or {}, res.get("b") or {}
-            typical = _typical_word(lang)
+            avg = _mean_word(lang)
+            a_avg = a.get("mean") if a.get("mean") is not None else a.get("median")
+            b_avg = b.get("mean") if b.get("mean") is not None else b.get("median")
             if lang == "ar":
                 return (
-                    f"{_side_title('ar', a)}: {_sale_count('ar', a.get('n_sales'))}، {typical} {_money_text('ar', a.get('median'))}. "
-                    f"{_side_title('ar', b)}: {_sale_count('ar', b.get('n_sales'))}، {typical} {_money_text('ar', b.get('median'))}."
+                    f"{_side_title('ar', a)}: {_sale_count('ar', a.get('n_sales'))}، {avg} {_money_text('ar', a_avg)}. "
+                    f"{_side_title('ar', b)}: {_sale_count('ar', b.get('n_sales'))}، {avg} {_money_text('ar', b_avg)}."
                 )
             return (
-                f"{_side_title('en', a)}: {_sale_count('en', a.get('n_sales'))}, {typical} {_money_text('en', a.get('median'))}. "
-                f"{_side_title('en', b)}: {_sale_count('en', b.get('n_sales'))}, {typical} {_money_text('en', b.get('median'))}."
+                f"{_side_title('en', a)}: {_sale_count('en', a.get('n_sales'))}, {avg} {_money_text('en', a_avg)}. "
+                f"{_side_title('en', b)}: {_sale_count('en', b.get('n_sales'))}, {avg} {_money_text('en', b_avg)}."
             )
         if name == "data.estimate" and res.get("mid") is not None:
             num = res.get("number")
@@ -908,7 +913,7 @@ def _asked_mix_slot(last_assistant: str, missing: list[str] | None = None) -> st
 
 
 def _apply_mix_answer(entities: dict[str, Any], user_text: str, last_assistant: str, missing: list[str]) -> None:
-    """A bare 0–80 after a split prompt fills that kind, not the list size."""
+    """A bare 0–MAX_LOTS after a split prompt fills that kind, not the list size."""
     slot = _asked_mix_slot(last_assistant, missing)
     if not slot:
         return
@@ -1086,7 +1091,7 @@ def _compare_action(entities: dict[str, Any], ui_state: dict[str, Any]) -> dict[
             if last.get("plate_type") in ("private", "classic", "motorcycle") and not kind:
                 plate_type = last["plate_type"]
     pattern = entities.get("sold_pattern") or shown.get("pattern")
-    if pattern not in ("repdigit", "palindrome", "round", "paired"):
+    if pattern not in SOLD_PATTERNS:
         pattern = None
 
     a: dict[str, Any] = {}
@@ -1231,7 +1236,7 @@ def _prefs_action(entities: dict[str, Any], ui_state: dict[str, Any]) -> dict[st
             act["kind"] = shown["plate_type"]
         if shown.get("digits") in (1, 2, 3, 4, 5):
             act["digits"] = int(shown["digits"])
-        if shown.get("pattern") in ("repdigit", "palindrome", "round", "paired"):
+        if shown.get("pattern") in SOLD_PATTERNS:
             act["patterns"] = [shown["pattern"]]
         if isinstance(shown.get("category_id"), int) and 1 <= shown["category_id"] <= 50 and here == "value":
             act["category_id"] = shown["category_id"]
@@ -1323,7 +1328,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if channel in ("live", "electronic"):
             a["channel"] = channel
         pattern = entities.get("sold_pattern") or prev.get("pattern")
-        if pattern in ("repdigit", "palindrome", "round", "paired"):
+        if pattern in SOLD_PATTERNS:
             a["pattern"] = pattern
         sort = entities.get("sort") or prev.get("sort")
         if not keep:
@@ -1349,7 +1354,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         a = {"name": "data.market_summary", "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all"}
         if digits in (1, 2, 3, 4, 5):
             a["digits"] = int(digits)
-        if entities.get("sold_pattern") in ("repdigit", "palindrome", "round", "paired"):
+        if entities.get("sold_pattern") in SOLD_PATTERNS:
             a["pattern"] = entities["sold_pattern"]
         if entities.get("year"):
             a["year"] = int(entities["year"])
@@ -1397,7 +1402,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if channel in ("live", "electronic"):
             a["channel"] = channel
         pattern = entities.get("sold_pattern")
-        if pattern in ("repdigit", "palindrome", "round", "paired"):
+        if pattern in SOLD_PATTERNS:
             a["pattern"] = pattern
         if len(a) > 1:
             actions.append(a)

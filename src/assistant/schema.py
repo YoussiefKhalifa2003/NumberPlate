@@ -9,12 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 TABS = ("market", "books", "book", "available", "pattern", "value", "compare", "own")
 KINDS = ("all", "private", "classic", "motorcycle")
 SEARCH_KINDS = ("private", "classic", "motorcycle")
-PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "any")
-SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired")
+PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "combination", "any")
+SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired", "sequence", "year", "run", "combination", "other")
 CHANNELS = ("live", "electronic")
 SORTS = ("date", "price")
 MIN_LOTS = 8
-MAX_LOTS = 80
+MAX_LOTS = 200
 MIN_TARGET = 50_000
 MAX_TARGET = 500_000_000
 
@@ -170,7 +170,17 @@ class SoldSearch(Frozen):
     auction: str | None = None
     year: str | None = None
     channel: Literal["live", "electronic"] | None = None
-    pattern: Literal["repdigit", "palindrome", "round", "paired"] | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
     sort: Literal["date", "price"] | None = None
     category_id: int | None = None
 
@@ -182,7 +192,17 @@ class MarketFilter(Frozen):
     year: str | None = None
     month: int | None = None
     channel: Literal["live", "electronic"] | None = None
-    pattern: Literal["repdigit", "palindrome", "round", "paired"] | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
     group_by: Literal["digits", "category", "channel", "pattern", "kind"] | None = None
     metric: Literal["aed", "n"] | None = None
     reset: bool = False
@@ -249,7 +269,17 @@ class CompareShow(Frozen):
     name: Literal["compare.show"] = "compare.show"
     plate_type: Literal["private", "classic", "motorcycle", "all"] | None = None
     digits: int | None = None
-    pattern: Literal["repdigit", "palindrome", "round", "paired"] | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
     a: CompareSide
     b: CompareSide
 
@@ -342,7 +372,17 @@ class DataCountSold(Frozen):
     auction: str | None = None
     year: str | None = None
     channel: Literal["live", "electronic"] | None = None
-    pattern: Literal["repdigit", "palindrome", "round", "paired"] | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
     sort: Literal["date", "price"] | None = None
     category_id: int | None = None
 
@@ -352,12 +392,22 @@ class DataMeta(Frozen):
 
 
 class DataMarketSummary(Frozen):
-    """n, total, median for one slice of the sold book. Answers 'typical price' and 'how much sold'."""
+    """n, total, average for one slice of the sold book. Answers 'average price' and 'how much sold'."""
 
     name: Literal["data.market_summary"] = "data.market_summary"
     plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     digits: int | None = None
-    pattern: Literal["repdigit", "palindrome", "round", "paired"] | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
     year: int | None = None
     channel: Literal["live", "electronic"] | None = None
     auction: int | None = None
@@ -376,7 +426,17 @@ class DataCompareSummary(Frozen):
     name: Literal["data.compare_summary"] = "data.compare_summary"
     plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     digits: int | None = None
-    pattern: Literal["repdigit", "palindrome", "round", "paired"] | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
     a: CompareSide
     b: CompareSide
 

@@ -1,9 +1,9 @@
 const MIN_TARGET = 50000;
 const MAX_TARGET = 500000000;
 const MIN_LOTS = 8;
-const MAX_LOTS = 80;
+const MAX_LOTS = 200;
 const MAX_SEED = 2147483646;
-const CSV_PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run"];
+const CSV_PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "combination"];
 const CSV_PAT_I18N = {
   palindrome: "csv_pat_palindrome",
   repdigit: "csv_pat_repdigit",
@@ -12,6 +12,7 @@ const CSV_PAT_I18N = {
   paired: "csv_pat_paired",
   year: "csv_pat_year",
   run: "csv_pat_run",
+  combination: "csv_pat_combination",
 };
 const KINDS = ["all", "private", "classic", "motorcycle"];
 const KIND_RANK = { private: 0, classic: 1, motorcycle: 2 };
@@ -690,7 +691,7 @@ function createPlanner(cfg) {
       );
       const name = I18n.monthName(data.month);
       const n = (data.n_sales || 0).toLocaleString("en-AE");
-      const moneyVal = money(data.median || 0);
+      const moneyVal = money(data.mean || data.median || 0);
       if (hint) {
         hint.textContent = data.thin
           ? t("strategy_hint_thin", { month: name, n })
@@ -1123,6 +1124,11 @@ function createPlanner(cfg) {
       CSV_PATTERNS.forEach((p) => {
         if (r.patterns[p]) out.add(p);
       });
+      if (out.size > 1) {
+        const order = ["combination", "repdigit", "round", "sequence", "paired", "palindrome", "year", "run"];
+        const primary = order.find((p) => out.has(p));
+        return primary ? new Set([primary]) : out;
+      }
       return out;
     }
     const s = plateKey(r);
@@ -1155,7 +1161,9 @@ function createPlanner(cfg) {
       }
     }
     if (s && best >= 3) hits.add("run");
-    return hits;
+    const order = ["combination", "repdigit", "round", "sequence", "paired", "palindrome", "year", "run"];
+    const primary = order.find((p) => hits.has(p));
+    return primary ? new Set([primary]) : hits;
   }
 
   function xmlText(value) {

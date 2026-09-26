@@ -20,7 +20,7 @@ ASK = {
         "mix_classic": "And how many classic?",
         "mix_motorcycle": "And how many motorcycle?",
         "exact_only": "Search is an exact plate number. 333 finds plate 333, not plates that contain 333.",
-        "lot_range": "The list can hold 8 to 80 plates.",
+        "lot_range": "The list can hold 8 to 200 plates.",
         "offline_ask": "Tell me what you want to do on Auction strategy, or which tab to open.",
         "hint_market": "You're on Analysis. I can change the year, the month, the kind, the digit length, live or electronic, a pattern, the grouping, or switch between money and number of sales. Try \"show me 2025\", \"live only\", or \"group by category\".",
         "hint_book": "You're on Past sales. I can filter by plate, auction number, year, live or electronic, pattern, and sort by newest or highest price. Try \"electronic sales in 2025\".",
@@ -55,7 +55,7 @@ ASK = {
         "mix_classic": "وكم كلاسيك؟",
         "mix_motorcycle": "وكم دراجة نارية؟",
         "exact_only": "البحث رقم لوحة مطابق بالكامل. ٣٣٣ يجد اللوحة ٣٣٣، لا اللوحات التي تحتوي ٣٣٣.",
-        "lot_range": "القائمة تتسع من ٨ إلى ٨٠ لوحة.",
+        "lot_range": "القائمة تتسع من ٨ إلى ٢٠٠ لوحة.",
         "offline_ask": "قل ماذا تريد في استعداد المزاد، أو أي تبويب نفتح.",
         "hint_market": "أنت في التحليل. أستطيع تغيير السنة أو الشهر أو النوع أو عدد الخانات أو حضوري/إلكتروني أو النمط أو التجميع، أو التبديل بين المال وعدد المبيعات. جرّب «اعرض 2025» أو «الحضوري فقط» أو «اجمع حسب الفئة».",
         "hint_book": "أنت في المبيعات السابقة. أستطيع التصفية بالرقم أو المزاد أو السنة أو حضوري/إلكتروني أو النمط، والترتيب بالأحدث أو الأغلى. جرّب «المبيعات الإلكترونية في 2025».",
@@ -241,14 +241,14 @@ def system_prompt(
             "- Site wording in Arabic (use these even if the user said an older word): "
             "استعداد المزاد (never استراتيجية المزاد, خطوات المزاد, or Auction strategy); "
             "المبيعات السابقة; غير المباعة; مبيعات (never بيوع); "
-            "وسط المبيعات for the typical/median sale (never المعتاد, البيع الوسط, البيع المعتاد); "
-            "المتوسط for the mean; درهم after the number (never AED). "
+            "متوسط المبيعات for the mean sale (never وسط المبيعات, المعتاد, البيع الوسط, البيع المعتاد); "
+            "درهم after the number (never AED). "
             "Counts: عملية بيع واحدة / عمليتا بيع / عمليات بيع (3–10) / عملية بيع (11+)."
         )
     else:
         glossary = (
             "- Site wording in English: Auction strategy; Past sales; Unsold; "
-            "typical for the median sale (same word as the charts); average for the mean; "
+            "average for the mean sale (same word as the charts); do not say typical or median; "
             "AED before the number."
         )
     if filling_strategy:
@@ -296,13 +296,13 @@ Rules:
 - Output only the JSON object matching the schema. No markdown.
 - Use only the listed actions. Never invent plates, prices, counts, filters, or tabs.
 - Search is EXACT plate number. Never imply contains-match.
-- List size is 8 to 80. Target sales 50000 to 500000000 AED.
+- List size is 8 to 200. Target sales 50000 to 500000000 AED.
 - Kind split (strategy.set_kind_mix) only when kind is all.
 - Do not call strategy.build_list or strategy.export_list unless the user clearly confirmed (yes / نعم).
 - For Analysis year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
 - For Estimate, emit estimate.value. Include `number` when they named a plate, `plate_type` when they named a kind, `category_id` (1–50) when they named a private category, and `date` (YYYY-MM-DD) when they named when they want to buy. Number may be omitted to open the tab or set kind/category/date only.
 - For Compare, emit compare.show with sides a and b. For preferences, emit prefs.save / prefs.apply / prefs.clear.
-- Questions about numbers are answered from data tools, never from memory: data.count_unsold / data.count_sold (how many), data.market_summary (typical price, total sold for a slice), data.auction_catalog (which auction was biggest), data.estimate (what a plate is worth, optionally by a date), data.compare_summary (two slices as numbers), data.prefs_echo (what did you save). Quote only their results.
+- Questions about numbers are answered from data tools, never from memory: data.count_unsold / data.count_sold (how many), data.market_summary (average price, total sold for a slice), data.auction_catalog (which auction was biggest), data.estimate (what a plate is worth, optionally by a date), data.compare_summary (two slices as numbers), data.prefs_echo (what did you save). Quote only their results.
 - Several steps in one message ("... then ...", "بعدين"): emit the actions in the order the user said them.
 - ui_state.visible_summary is what the user sees right now. Quote it instead of asking for it, and use it to resolve "same but ...", "the other one", "make it 5 digits".
 - Never put a number in `reply` unless it appeared in the user text, ui_state, extracted entities, or a tool result.

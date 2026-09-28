@@ -1,0 +1,279 @@
+@media (max-height: 820px) {
+  #panel-strategy .lede,
+  #panel-pattern .lede { display: none; }
+  .sk-head h1 { font-size: 22px; }
+}
+
+.sk-rail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 14px 0 4px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f6edd8;
+}
+.sk-rail-dot {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-inline-end: 1px solid var(--rule);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  min-width: 0;
+}
+.sk-rail-dot:last-child { border-inline-end: 0; }
+.sk-rail-dot:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+.sk-rail-dot span {
+  flex: 0 0 auto;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--red);
+}
+.sk-rail-dot strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+.sk-rail-dot.is-ready { opacity: 1; color: var(--ink); }
+.sk-rail-dot.is-on {
+  background: #3a3228;
+  color: #f6edd8;
+}
+.sk-rail-dot.is-on span { color: #f0c9b0; }
+.sk-rail-dot:not(:disabled):hover { background: #f3e6c8; }
+.sk-rail-dot.is-on:not(:disabled):hover { background: #2c2620; }
+
+.sk-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+.sk-card-head .sk-card-title { margin: 0; }
+.sk-idx {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--red);
+}
+.sk-lead {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.sk-nudge {
+  margin: 12px 0 0;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--muted);
+}
+.sk-card.is-complete .sk-nudge { display: none; }
+.sk-card.is-complete {
+  box-shadow:
+    inset 3px 0 0 var(--red),
+    0 1px 0 rgba(255, 255, 255, 0.45) inset,
+    0 3px 0 rgba(28, 20, 12, 0.05);
+}
+
+.sk-pick em {
+  display: block;
+  margin: 0;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.sk-pick.is-on em { color: rgba(246, 237, 216, 0.72); }
+
+.sk-pats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.sk-pat {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 14px 14px 12px;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  cursor: pointer;
+  min-width: 0;
+}
+.sk-pat:hover { background: #f3e6c8; }
+.sk-pat.is-on {
+  background: #3a3228;
+  border-color: #3a3228;
+  color: #f6edd8;
+}
+.sk-pat:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+.sk-pat-num {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--red);
+}
+.sk-pat.is-on .sk-pat-num { color: #f0c9b0; }
+.sk-pat strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.sk-pat em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+.sk-pat.is-on em { color: rgba(246, 237, 216, 0.72); }
+.sk-pat-any .sk-pat-num { letter-spacing: 0; }
+
+.sk-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+.sk-preview-head .sk-idx { margin-top: 0; }
+.sk-preview-head h2 { flex: 1 1 auto; }
+
+.sk-reveal[hidden],
+.sk-preview[hidden] { display: none !important; }
+
+.sk-reveal.is-in {
+  animation: sk-in 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sk-preview.is-in {
+  animation: sk-preview-in 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sk-build.is-fresh {
+  animation: sk-pulse 1.2s ease-out 2;
+}
+
+.sk-when-target:has(.sk-target-col[hidden]),
+.sk-when-target:has(.sk-when-col[hidden]) {
+  grid-template-columns: 1fr;
+}
+.sk-when-target:has(.sk-target-col[hidden]) .sk-when-col {
+  padding-inline-end: 0;
+}
+.sk-when-target:has(.sk-when-col[hidden]) .sk-target-col {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+.sk-when-target.is-money-first .sk-target-col {
+  padding-inline-start: 0;
+  padding-inline-end: 16px;
+  border-inline-start: 0;
+  border-inline-end: 1px solid var(--rule);
+}
+.sk-when-target.is-money-first .sk-when-col {
+  padding-inline-end: 0;
+  padding-inline-start: 16px;
+}
+.sk-when-target.is-money-first:has(.sk-when-col[hidden]) .sk-target-col {
+  padding-inline-end: 0;
+  border-inline-end: 0;
+}
+
+.sk-page.is-built .sk-preview {
+  min-height: 0;
+}
+
+@keyframes sk-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sk-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sk-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(159, 29, 22, 0.45); }
+  70% { box-shadow: 0 0 0 10px rgba(159, 29, 22, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(159, 29, 22, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-reveal.is-in,
+  .sk-preview.is-in,
+  .sk-build.is-fresh { animation: none; }
+}
+
+html[dir="rtl"] .sk-card.is-complete {
+  box-shadow:
+    inset -3px 0 0 var(--red),
+    0 1px 0 rgba(255, 255, 255, 0.45) inset,
+    0 3px 0 rgba(28, 20, 12, 0.05);
+}
+html[dir="rtl"] .sk-rail-dot span,
+html[dir="rtl"] .sk-idx,
+html[dir="rtl"] .sk-pat-num {
+  letter-spacing: 0;
+}
+html[dir="rtl"] .sk-pat-num {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+@media (max-width: 900px) {
+  .sk-rail { grid-template-columns: 1fr 1fr; }
+  .sk-pats { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) {
+  .sk-pats { grid-template-columns: 1fr; }
+  .sk-when-target.is-money-first .sk-target-col {
+    padding-inline-end: 0;
+    border-inline-end: 0;
+  }
+  .sk-when-target.is-money-first .sk-when-col {
+    padding-inline-start: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+  }
+}

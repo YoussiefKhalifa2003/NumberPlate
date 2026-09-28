@@ -39,7 +39,7 @@ CATEGORY_LABELS = {
 }
 
 CATEGORY_TITLES = {
-    0: "Classic",
+    0: "Red",
     1: "Category 1",
     2: "Category 2",
     5: "Category 5",

@@ -2232,7 +2232,11 @@ const Charts = (() => {
     mount.innerHTML = `<div class="plate-row">${rows.map((row) => {
       const kicker = opts.digitsLabel ? `<span class="plate-kicker">${opts.digitsLabel(row.digits)}</span>` : "";
       const sales = opts.sales ? ` ${opts.sales}` : "";
-      return `<button type="button" class="plate-stat${opts.on === String(row.digits) ? " is-on" : ""}" data-digits="${row.digits}">${kicker}${opts.face(row)}<b>${opts.money(saleAvg(row))}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}${sales}</em></button>`;
+      const selected = opts.on === String(row.digits);
+      const range = selected && row.high != null && row.low != null && opts.range
+        ? `<span class="plate-range">${opts.range(row)}</span>`
+        : "";
+      return `<button type="button" class="plate-stat${selected ? " is-on" : ""}" data-digits="${row.digits}">${kicker}${opts.face(row)}<b>${opts.money(saleAvg(row))}</b>${range}<em>${Number(row.n || 0).toLocaleString("en-AE")}${sales}</em></button>`;
     }).join("")}</div>`;
     const rowWrap = mount.querySelector(".plate-row");
     mount.querySelectorAll("[data-digits]").forEach((btn) => {
@@ -2241,7 +2245,10 @@ const Charts = (() => {
         html: () => ({
           head: opts.digitsLabel ? opts.digitsLabel(row.digits) : String(row.digits),
           total: opts.money(saleAvg(row)),
-          sub: `${count(row.n)}${opts.sales ? " " + opts.sales : ""}`.trim(),
+          sub: [
+            opts.range && row.high != null && row.low != null ? String(opts.range(row)).replace(/<br\s*\/?>/gi, " · ") : "",
+            `${count(row.n)}${opts.sales ? " " + opts.sales : ""}`.trim(),
+          ].filter(Boolean).join(" · "),
         }),
         hoverRoot: rowWrap,
         onClick: opts.onClick ? () => opts.onClick(btn.dataset.digits) : null,
@@ -2250,15 +2257,19 @@ const Charts = (() => {
   }
 
   function patternPlates(mount, rows, opts) {
-    mount.innerHTML = `<div class="plate-row pattern-row">${rows.map((row) => `<button type="button" class="plate-stat${opts.on === row.id ? " is-on" : ""}" data-pat="${row.id}"><span class="plate-kicker">${row.label}</span>${opts.face(row)}<b class="lift">${(row.lift || 0) > 0 ? "+" : ""}${opts.money(row.lift)}</b></button>`).join("")}</div>`;
+    mount.innerHTML = `<div class="plate-row pattern-row">${rows.map((row) => {
+      const sales = opts.sales ? ` ${opts.sales}` : "";
+      return `<button type="button" class="plate-stat${opts.on === row.id ? " is-on" : ""}" data-pat="${row.id}"><span class="plate-kicker">${row.label}</span>${opts.face(row)}<b class="lift">${opts.money(row.lift)}</b><em>${Number(row.n || 0).toLocaleString("en-AE")}${sales}</em></button>`;
+    }).join("")}</div>`;
     const rowWrap = mount.querySelector(".plate-row");
     mount.querySelectorAll("[data-pat]").forEach((btn) => {
       const row = rows.find((item) => item.id === btn.dataset.pat);
       liveItem(btn, mount, {
         html: () => ({
           head: row.label,
-          total: `${(row.lift || 0) > 0 ? "+" : ""}${opts.money(row.lift)}`,
-          sub: row.example ? String(row.example) : "",
+          total: opts.money(row.lift),
+          sub: `${count(row.n)}${opts.sales ? " " + opts.sales : ""}`.trim(),
+          hint: opts.hint || "",
         }),
         hoverRoot: rowWrap,
         onClick: opts.onClick ? () => opts.onClick(btn.dataset.pat) : null,

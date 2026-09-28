@@ -190,12 +190,23 @@ html[dir="rtl"] .nav-group.is-open .nav-caret { transform: none; }
   line-height: 1.4;
   text-transform: uppercase;
 }
+.tab-new.is-wip {
+  background: #e8a317;
+  color: #1c1408;
+}
 html[dir="rtl"] .tab-new {
   font-family: "Noto Naskh Arabic", serif;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
+}
+html[dir="rtl"] .tab-new.is-wip {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .app-side .brand-mark { width: 32px; height: 32px; border-radius: 10px; font-size: 15px; }
 .app-side .brand-name { font-size: 16px; }
@@ -262,6 +273,10 @@ html[dir="rtl"] .tab-new {
   gap: 12px;
   align-items: start;
   margin-top: 12px;
+}
+#top-sales {
+  align-self: start;
+  height: auto;
 }
 .dash-bottom #auction-nights[hidden] { display: none; }
 .dash-bottom:has(#auction-nights[hidden]) { grid-template-columns: minmax(0, 1fr); }
@@ -6034,6 +6049,7 @@ html.market-night .ai-panel {
   z-index: 60;
   width: 240px;
   background: var(--paper);
+  color: var(--ink);
   border: 1px solid var(--rule);
   border-radius: 12px;
   box-shadow: var(--shadow);
@@ -6067,7 +6083,7 @@ html.market-night .ai-panel {
   font: inherit;
   font-size: 13px;
   font-weight: 550;
-  color: inherit;
+  color: var(--ink);
   cursor: pointer;
 }
 .user-role-btn:hover,
@@ -6103,11 +6119,11 @@ html.market-night .ai-panel {
 #panel-own .own-desk {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-height: calc(100vh - 168px);
+  gap: 20px;
+  min-height: 0;
 }
 #panel-own .own-panel {
-  flex: 1;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -6161,8 +6177,56 @@ html.market-night .ai-panel {
 }
 .own-panel .table-hint,
 .sheet-card .table-hint {
-  padding: 28px 16px 32px;
+  padding: 10px 0 0;
   margin: 0;
+}
+#panel-own .own-panel.own-lookup {
+  flex: 0 0 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  min-height: 0;
+  height: auto;
+  padding: 16px 20px;
+}
+.own-lookup .own-workline {
+  flex: 1 1 auto;
+  margin: 0;
+  max-width: 54ch;
+}
+.own-lookup .own-field {
+  flex: 0 0 280px;
+  width: 280px;
+  max-width: 100%;
+  margin: 0;
+}
+.own-lookup .table-hint,
+.own-lookup .own-empty {
+  flex: 1 0 100%;
+}
+.own-lookup .own-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.own-empty.is-compact {
+  min-height: 0;
+  padding: 8px 0 0;
+  align-items: flex-start;
+  text-align: start;
+}
+.own-requests .own-h {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.own-lookup-hits {
+  margin: 0;
+}
+.own-requests .sheet-card .table-hint {
+  padding: 14px 16px;
 }
 .own-grid {
   display: grid;
@@ -6371,6 +6435,9 @@ html.market-night .own-ready { color: #3dd68c; }
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
+}
+.own-case-head .own-row-actions {
+  flex-shrink: 0;
 }
 .own-case-title h2 {
   margin: 0;
@@ -6622,6 +6689,15 @@ html.market-night .own-banner {
 html.market-night .user-btn,
 html.market-night .user-pop {
   background: var(--paper);
+  color: var(--ink);
+}
+html.market-night .user-role-btn {
+  color: var(--ink);
+}
+html.market-night .user-role-btn:hover,
+html.market-night .user-role-btn.is-on {
+  background: color-mix(in srgb, var(--brand-3) 16%, var(--paper));
+  color: var(--brand);
 }
 html.market-night .status-pill.is-approved { background: #163224; color: #3dd68c; }
 html.market-night .status-pill.is-rejected { background: #3a1614; color: #f97066; }
@@ -7046,7 +7122,20 @@ body.ai-open .books-insight { grid-template-columns: 1fr; }
   letter-spacing: -0.03em;
   color: var(--ink);
 }
+#panel-market .plate-stat b.lift {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
 #panel-market .plate-stat em { font-size: 12px; color: var(--muted); }
+#panel-market .plate-range {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  text-align: center;
+}
 html.market-night #panel-market .channel-card,
 html.market-night #panel-market .plate-stat,
 html.market-night #panel-market #block-kinds .pie-item {
@@ -8048,10 +8137,44 @@ html.market-night .fvenn-tile span { color: var(--muted); }
 .dash-chips b { font-size: 14px; font-weight: 700; color: var(--dash-ink); }
 .hot-flag { position: absolute; top: 4px; left: 50%; transform: translate(-50%, -10px); font-size: 9px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; background: #7c3aed; color: #fff; padding: 3px 6px; border-radius: 999px; white-space: nowrap; z-index: 1; }
 #panel-books .month-bars, #panel-odesk .dcol { position: relative; }
-#panel-books .month-bars-row { position: relative; z-index: 1; min-height: 0; height: var(--h, 220px); align-items: stretch; grid-template-columns: repeat(var(--cols, 12), minmax(56px, 1fr)); max-width: min(100%, calc(var(--cols, 12) * 92px)); }
-#panel-books .month-bars { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 2px; transition: background .16s ease, opacity .16s ease, transform .18s ease; }
-#panel-books .month-bars-plot { height: calc(var(--h, 220px) - 36px); }
-#panel-books .month-bars-plot i { width: 8px; }
+#panel-books .month-bars-row {
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  height: var(--h, 220px);
+  align-items: stretch;
+  grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr));
+  gap: 6px;
+}
+#panel-books .month-bars {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: center;
+  padding: 0 2px;
+  transition: background .16s ease, opacity .16s ease, transform .18s ease;
+}
+#panel-books .month-bars em {
+  width: 100%;
+  text-align: center;
+  margin-top: 8px;
+}
+#panel-books .month-bars-plot {
+  width: 100%;
+  height: calc(var(--h, 220px) - 36px);
+  justify-content: stretch;
+  gap: 3px;
+  padding: 0 2px;
+}
+#panel-books .month-bars-plot i {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
 #panel-books .dchart-y, #panel-books .dchart-grid { height: calc(var(--h, 220px) - 36px); }
 #panel-books .month-bars.is-pin { background: rgba(124, 58, 237, 0.08); box-shadow: none; }
 #panel-books .month-bars.is-hot, #panel-books .month-bars:hover { background: rgba(13, 148, 136, 0.08); transform: translateY(-2px); }

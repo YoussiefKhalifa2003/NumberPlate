@@ -56,6 +56,18 @@ from src.mulkiya.books import move_line as mulkiya_move_line
 from src.mulkiya.books import move_story as mulkiya_move_story
 from src.mulkiya.books import movers as mulkiya_movers
 from src.mulkiya.books import ownership_desk as mulkiya_ownership_desk
+from src.mulkiya.evaluations import (
+    EvaluationError,
+    create_evaluation as mulkiya_create_eval,
+    decide_evaluation as mulkiya_decide_eval,
+    delete_evaluation as mulkiya_delete_eval,
+    get_evaluation as mulkiya_get_eval,
+    list_catalog as mulkiya_catalog,
+    list_evaluations as mulkiya_list_evals,
+    submit_evaluation as mulkiya_submit_eval,
+    update_evaluation as mulkiya_update_eval,
+    vote_evaluation as mulkiya_vote_eval,
+)
 from src.mulkiya.workflow import (
     MulkiyaError,
     attach_letter,
@@ -73,6 +85,7 @@ from src.mulkiya.workflow import (
     recalculate as mulkiya_recalculate,
     refresh_quote as mulkiya_refresh_quote,
     open_example as mulkiya_open_example,
+    review_docs as mulkiya_review_docs,
     submit_request as mulkiya_submit,
     update_draft as mulkiya_update,
     vote as mulkiya_vote,
@@ -611,7 +624,7 @@ def _mulkiya_http(exc: Exception) -> HTTPException:
 def _mulkiya_role(request: Request) -> str:
     role = (request.headers.get("x-mulkiya-role") or request.query_params.get("role") or "company").strip()
     cfg = mulkiya_load_settings()
-    allowed = {"company", "evaluator", "dg", "admin", *reviewer_ids(cfg)}
+    allowed = {"company", "evaluator", "dg", "admin", "committee", *reviewer_ids(cfg)}
     if role not in allowed:
         raise HTTPException(400, "unknown role")
     return role
@@ -627,6 +640,7 @@ class MulkiyaQuoteIn(BaseModel):
 
 
 class MulkiyaRequestIn(BaseModel):
+    evaluation_id: str = Field(min_length=1, max_length=40)
     plate: str = Field(min_length=1, max_length=6)
     category_id: int
     plate_type: str = "private"
@@ -635,6 +649,16 @@ class MulkiyaRequestIn(BaseModel):
     entity_type: str = "private"
     entity_name: str = Field(min_length=1, max_length=120)
     applicant: str = "company"
+
+
+class MulkiyaEvaluationIn(BaseModel):
+    pattern: str
+    category_from: int
+    category_to: int
+    years: int
+    multiplier_pct: int
+    across_categories: bool = False
+    as_of: str | None = None
 
 
 class MulkiyaDraftIn(BaseModel):
@@ -929,10 +953,15 @@ async def mulkiya_requests_letter(
 
 
 @app.get("/api/mulkiya/requests/{request_id}/letter")
-def mulkiya_requests_letter_get(request_id: str, request: Request):
+def mulkiya_requests_letter_get(
+    request_id: str,
+    request: Request,
+    kind: str = "letter",
+    label: str = "",
+):
     _mulkiya_role(request)
     try:
-        path = mulkiya_letter_path(request_id)
+        path = mulkiya_letter_path(request_id, kind=kind, label=label)
     except MulkiyaError as exc:
         raise HTTPException(404, str(exc)) from exc
     return FileResponse(path, media_type="application/pdf", filename="official-letter.pdf")
@@ -975,6 +1004,92 @@ def mulkiya_requests_itc(request_id: str, body: MulkiyaItcIn, request: Request):
         return mulkiya_mark_itc(request_id, role=role, signed=body.signed, paid=body.paid)
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/requests/{request_id}/review")
+def mulkiya_requests_review(request_id: str, body: MulkiyaVoteIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_review_docs(request_id, role=role, decision=body.decision, remark=body.remark)
+    except MulkiyaError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/evaluations")
+def mulkiya_evaluations_list(request: Request):
+    role = _mulkiya_role(request)
+    return {"rows": mulkiya_list_evals(role)}
+
+
+@app.post("/api/mulkiya/evaluations")
+def mulkiya_evaluations_create(body: MulkiyaEvaluationIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_create_eval(body.model_dump(), role=role)
+    except EvaluationError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/evaluations/{evaluation_id}")
+def mulkiya_evaluations_get(evaluation_id: str, request: Request):
+    _mulkiya_role(request)
+    try:
+        return mulkiya_get_eval(evaluation_id)
+    except EvaluationError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.delete("/api/mulkiya/evaluations/{evaluation_id}")
+def mulkiya_evaluations_delete(evaluation_id: str, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_delete_eval(evaluation_id, role=role)
+    except EvaluationError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.patch("/api/mulkiya/evaluations/{evaluation_id}")
+def mulkiya_evaluations_patch(evaluation_id: str, body: MulkiyaEvaluationIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_update_eval(evaluation_id, body.model_dump(), role=role)
+    except EvaluationError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/evaluations/{evaluation_id}/submit")
+def mulkiya_evaluations_submit(evaluation_id: str, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_submit_eval(evaluation_id, role=role)
+    except EvaluationError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/evaluations/{evaluation_id}/vote")
+def mulkiya_evaluations_vote(evaluation_id: str, body: MulkiyaVoteIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_vote_eval(evaluation_id, role=role, decision=body.decision, remark=body.remark)
+    except EvaluationError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.post("/api/mulkiya/evaluations/{evaluation_id}/decide")
+def mulkiya_evaluations_decide(evaluation_id: str, body: MulkiyaVoteIn, request: Request):
+    role = _mulkiya_role(request)
+    try:
+        return mulkiya_decide_eval(evaluation_id, role=role, decision=body.decision, remark=body.remark)
+    except EvaluationError as exc:
+        raise _mulkiya_http(exc) from exc
+
+
+@app.get("/api/mulkiya/catalog")
+def mulkiya_catalog_route(request: Request, q: str = ""):
+    _mulkiya_role(request)
+    rows = mulkiya_catalog(q=q, limit=13)
+    more = max(0, len(rows) - 12)
+    return {"rows": rows[:12], "more": more}
 
 
 class ManualSaleIn(BaseModel):

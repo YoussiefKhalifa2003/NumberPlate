@@ -22,12 +22,12 @@ ASK = {
         "exact_only": "Search is an exact plate number. 333 finds plate 333, not plates that contain 333.",
         "lot_range": "The list can hold 8 to 200 plates.",
         "offline_ask": "Tell me what you want to do on Auction strategy, or which tab to open.",
-        "hint_market": "You're on Analysis. I can change the year, the month, the kind, the digit length, live or electronic, a pattern, the grouping, or switch between money and number of sales. Try \"show me 2025\", \"live only\", or \"group by category\".",
+        "hint_market": "You're on Auction Dashboard. I can change the year, the month, the kind, the digit length, live or electronic, a pattern, the grouping, or switch between money and number of sales. Try \"show me 2025\", \"live only\", or \"group by category\".",
         "hint_book": "You're on Past sales. I can filter by plate, auction number, year, live or electronic, pattern, and sort by newest or highest price. Try \"electronic sales in 2025\".",
         "hint_available": "You're on Unsold. I can filter by kind, digit length, or an exact plate. Try \"unsold 4 digit plates\" or \"find plate 777\".",
         "hint_value": "You're on Estimate. Tell me the kind, the plate number, and the category if it's private. Try \"estimate plate 500 category 17\" or \"classic 12\".",
         "hint_pattern": "You're on Auction strategy. Tell me the kind, and if that's all kinds, how many private, classic, and motorcycle, then the date and the target. Patterns are optional.",
-        "ambiguous_market": "Do you mean the Analysis view, or Auction strategy?",
+        "ambiguous_market": "Do you mean Auction Dashboard, or Auction strategy?",
         "ambiguous_book": "Do you want that as a Past sales filter, or in Auction strategy?",
         "ambiguous_available": "Do you want that as an Unsold filter, or in Auction strategy?",
         "change_what": "What would you like to change: kind, how many plates, pattern, date, or target sales?",
@@ -36,7 +36,7 @@ ASK = {
         "change_price": "And the target in dirhams: keep it, or set a new amount?",
         "change_lots": "How many plates: keep the current count, or a new number?",
         "hint_compare": "You're on Compare. Name two sides: two years, two auctions, or live vs electronic. Try \"2025 vs 2024\", \"auction 70 vs 71\", or \"live vs electronic\". You can also narrow both sides by kind or digit length.",
-        "hint_own": "You're on Ownership. I can explain the formula, but I cannot vote or submit. Price is the average of sample sales for the same category and pattern over the years you pick, times 25 percent, then the committee and the Director General. Sample history until the client file arrives.",
+        "hint_own": "You're on Ownership. I can explain the formula, but I cannot vote or submit. The evaluator opens a pattern; titled plates are listed and priced (sample mean, or across categories if chosen, times the multiplier). The committee votes once on that pack, then the Director General. A company attaches documents after approval. Sample history until the client file arrives.",
         "compare_need_two": "What should I compare? Two years, two auction numbers, or live vs electronic.",
         "compare_which_year": "Auction {n} ran in more than one year ({years}). Which year?",
         "compare_unknown_auction": "I can't find auction {n} in the sales file.",
@@ -57,12 +57,12 @@ ASK = {
         "exact_only": "البحث رقم لوحة مطابق بالكامل. ٣٣٣ يجد اللوحة ٣٣٣، لا اللوحات التي تحتوي ٣٣٣.",
         "lot_range": "القائمة تتسع من ٨ إلى ٢٠٠ لوحة.",
         "offline_ask": "قل ماذا تريد في استعداد المزاد، أو أي تبويب نفتح.",
-        "hint_market": "أنت في التحليل. أستطيع تغيير السنة أو الشهر أو النوع أو عدد الخانات أو حضوري/إلكتروني أو النمط أو التجميع، أو التبديل بين المال وعدد المبيعات. جرّب «اعرض 2025» أو «الحضوري فقط» أو «اجمع حسب الفئة».",
+        "hint_market": "أنت في لوحة المزاد. أستطيع تغيير السنة أو الشهر أو النوع أو عدد الخانات أو حضوري/إلكتروني أو النمط أو التجميع، أو التبديل بين المال وعدد المبيعات. جرّب «اعرض 2025» أو «الحضوري فقط» أو «اجمع حسب الفئة».",
         "hint_book": "أنت في المبيعات السابقة. أستطيع التصفية بالرقم أو المزاد أو السنة أو حضوري/إلكتروني أو النمط، والترتيب بالأحدث أو الأغلى. جرّب «المبيعات الإلكترونية في 2025».",
         "hint_available": "أنت في غير المباعة. أستطيع التصفية بالنوع أو عدد الخانات أو رقم لوحة محدد. جرّب «غير المباعة رباعية الخانات».",
         "hint_value": "أنت في التقدير. قل لي النوع ورقم اللوحة والفئة إن كانت خصوصي. جرّب «قدّر اللوحة 500 فئة 17» أو «كلاسيك 12».",
         "hint_pattern": "أنت في استعداد المزاد. قل لي النوع، وإن كان الكل، كم خصوصي وكلاسيك ودراجة، ثم التاريخ والمستهدف. الأنماط اختيارية.",
-        "ambiguous_market": "تقصد التحليل أم استعداد المزاد؟",
+        "ambiguous_market": "تقصد لوحة المزاد أم استعداد المزاد؟",
         "ambiguous_book": "تريدها تصفية في المبيعات السابقة أم في استعداد المزاد؟",
         "ambiguous_available": "تريدها تصفية في غير المباعة أم في استعداد المزاد؟",
         "change_what": "ماذا تريد أن تعدّل: النوع، عدد اللوحات، الأنماط، التاريخ، أم المبيعات المستهدفة؟",
@@ -71,7 +71,7 @@ ASK = {
         "change_price": "والمبيعات المستهدفة بالدراهم: نبقيها، أم رقم جديد؟",
         "change_lots": "كم لوحة: نبقي العدد الحالي، أم رقم جديد؟",
         "hint_compare": "أنت في المقارنة. سمّ طرفين: سنتين، أو مزادين، أو حضوري مقابل إلكتروني. جرّب «2025 مقابل 2024» أو «مزاد 70 مقابل 71» أو «حضوري مقابل إلكتروني». ويمكنك تضييق الطرفين بالنوع أو عدد الخانات.",
-        "hint_own": "أنت في الملكية. أشرح المعادلة ولا أصوّت ولا أقدّم الطلب. السعر متوسط مبيعات العيّنة لنفس الفئة والنمط خلال السنوات التي تختارها، ثم × 25٪، ثم اللجنة والمدير العام. السجل عيّنة إلى أن يصل ملف العميل.",
+        "hint_own": "أنت في الملكية. أشرح المعادلة ولا أصوّت ولا أقدّم الطلب. المقيّم يفتح نمطاً وتُسعَّر اللوحات المملوكة (متوسط العيّنة، أو عبر الفئات إن اختير، × المضاعف). تصوّت اللجنة مرة على الحزمة ثم المدير العام. الشركة ترفق المستندات بعد القبول. السجل عيّنة إلى أن يصل ملف العميل.",
         "compare_need_two": "ماذا أقارن؟ سنتين، أو رقمي مزادين، أو حضوري مقابل إلكتروني.",
         "compare_which_year": "المزاد {n} أقيم في أكثر من سنة ({years}). أي سنة تقصد؟",
         "compare_unknown_auction": "لا أجد المزاد {n} في ملف المبيعات.",
@@ -95,7 +95,7 @@ ACK = {
         "prefs_save": "Saved. I'll use that as your default from now on.",
         "prefs_apply": "Applied your preferences.",
         "prefs_clear": "Forgotten. Back to the plain defaults.",
-        "own": "Ownership is mulkiya, not the auction estimate. Average of sample sales for the same category and pattern over the years you pick, times 25 percent. Committee, then the Director General. Sample history until the client file arrives.",
+        "own": "Ownership is mulkiya, not the auction estimate. The evaluator prices a number pattern on titled stock. Evaluation price is the mean of sample sales, ownership price is that mean times the multiplier. The committee votes once on the whole pack, then the Director General. A company attaches documents after approval. Sample history until the client file arrives.",
     },
     "ar": {
         "navigate": "تفضل.",
@@ -110,7 +110,7 @@ ACK = {
         "prefs_save": "حفظتها. سأعتمدها كإعدادك الافتراضي من الآن.",
         "prefs_apply": "طبّقت تفضيلاتك.",
         "prefs_clear": "نسيتها. رجعنا للإعدادات العادية.",
-        "own": "الملكية غير تقدير المزاد. متوسط مبيعات العيّنة لنفس الفئة والنمط خلال السنوات التي تختارها، ثم × 25٪. اللجنة ثم المدير العام. السجل عيّنة إلى أن يصل ملف العميل.",
+        "own": "الملكية غير تقدير المزاد. يسعّر المقيّم نمط رقم على المخزون المملوك. سعر التقييم متوسط مبيعات العيّنة، وسعر التملك ذلك المتوسط × المضاعف. تصوّت اللجنة مرة واحدة على الحزمة ثم المدير العام. الشركة ترفق المستندات بعد القبول. السجل عيّنة إلى أن يصل ملف العميل.",
     },
 }
 
@@ -150,9 +150,9 @@ def screen_playbook(tab: str | None) -> str:
     """Per-screen instructions so follow-ups stay on the view the user is looking at."""
     packs = {
         "market": (
-            "Screen: Analysis. Follow-ups change this chart with market.filter "
+            "Screen: Auction Dashboard. Follow-ups change this chart with market.filter "
             "(year, month, kind, 1–5 digits, live/electronic, pattern, grouping, money vs sales count). "
-            "Keep the other filters. A lone plate number is not an Analysis filter: say so and offer Unsold, Past sales, or Estimate. "
+            "Keep the other filters. A lone plate number is not an Auction Dashboard filter: say so and offer Unsold, Past sales, or Estimate. "
             "A bare kind with no filter words still belongs to Auction strategy (this is the home screen)."
         ),
         "available": (
@@ -179,13 +179,14 @@ def screen_playbook(tab: str | None) -> str:
             "A single new value replaces side b unless they name a side. Kind, digits, and pattern narrow both sides."
         ),
         "books": (
-            "Screen: Ownership books. The three ADTR extracts, read only: titled stock, grants, and transfers. "
+            "Screen: Transfers Dashboard. The three ADTR extracts, read only: titled stock, grants, and transfers. "
             "They hold no amounts, so never quote a price from them. The list shows plate and category pairs that "
             "appear twice or more in transfers. Navigate here with tab books."
         ),
         "own": (
-            "Screen: Ownership (mulkiya). Not Estimate. Explain the formula if asked: sample average for the same category and pattern, "
-            "times 25 percent, then committee then Director General. Navigate here with tab own. Do not vote or submit requests."
+            "Screen: Ownership (mulkiya). Not Estimate. The evaluator opens a number pattern and prices every matching titled plate. "
+            "Evaluation price is the sample mean; ownership price is that mean times the multiplier. The committee votes once on the pack, then the Director General. "
+            "A company attaches documents after approval. Navigate here with tab own. Do not vote or submit requests."
         ),
     }
     extra = packs.get(tab or "")
@@ -299,7 +300,7 @@ Rules:
 - List size is 8 to 200. Target sales 50000 to 500000000 AED.
 - Kind split (strategy.set_kind_mix) only when kind is all.
 - Do not call strategy.build_list or strategy.export_list unless the user clearly confirmed (yes / نعم).
-- For Analysis year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
+- For Auction Dashboard year/month/kind/digits/channel/pattern/grouping, emit market.filter. A year like 2024 or 2025 is `year` as a string.
 - For Estimate, emit estimate.value. Include `number` when they named a plate, `plate_type` when they named a kind, `category_id` (1–50) when they named a private category, and `date` (YYYY-MM-DD) when they named when they want to buy. Number may be omitted to open the tab or set kind/category/date only.
 - For Compare, emit compare.show with sides a and b. For preferences, emit prefs.save / prefs.apply / prefs.clear.
 - Questions about numbers are answered from data tools, never from memory: data.count_unsold / data.count_sold (how many), data.market_summary (average price, total sold for a slice), data.auction_catalog (which auction was biggest), data.estimate (what a plate is worth, optionally by a date), data.compare_summary (two slices as numbers), data.prefs_echo (what did you save). Quote only their results.

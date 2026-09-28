@@ -76,3 +76,35 @@ def test_overview_patterns_include_combination():
     assert combo["n"] >= 25
     assert combo["examples"]
 
+
+def test_pattern_filter_does_not_change_digit_length_cards():
+    from src.dashboard import overview
+
+    base = overview("private")
+    paired = overview("private", pattern="paired")
+    def pack(rows):
+        return {d["n_digits"]: (d["n"], d["mean"], d["low"], d["high"]) for d in rows}
+    assert pack(base["by_digits"]) == pack(paired["by_digits"])
+    assert base["by_digits"]
+    for row in base["by_digits"]:
+        assert row["high"] >= row["low"]
+
+
+def test_digit_filter_does_not_change_pattern_cards():
+    from src.dashboard import overview
+
+    base = overview("private")
+    four = overview("private", digits=4)
+    def pack(rows):
+        return {p["id"]: (p["n"], p["lift"]) for p in rows}
+    assert pack(base["patterns"]) == pack(four["patterns"])
+
+
+def test_overview_top_sales_lists_sixteen_highest():
+    from src.dashboard import overview
+
+    rows = overview("private")["top"]
+    assert len(rows) == 16
+    values = [row["sale_value"] for row in rows]
+    assert values == sorted(values, reverse=True)
+

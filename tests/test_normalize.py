@@ -113,6 +113,7 @@ def test_patterns():
     assert parse_patterns("XYXY") == ["paired"]
     assert parse_patterns("XXXY") == ["run"]
     assert parse_patterns("AABB") == ["paired"]
+    assert parse_patterns("1221") == ["palindrome"]
     assert parse_patterns("XYX") == ["palindrome"]
     assert parse_patterns("no") is None
     assert parse_patterns("no patterns") == ["any"]

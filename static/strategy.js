@@ -1125,7 +1125,7 @@ function createPlanner(cfg) {
         if (r.patterns[p]) out.add(p);
       });
       if (out.size > 1) {
-        const order = ["combination", "repdigit", "round", "sequence", "paired", "palindrome", "year", "run"];
+        const order = ["combination", "repdigit", "round", "palindrome", "sequence", "paired", "year", "run"];
         const primary = order.find((p) => out.has(p));
         return primary ? new Set([primary]) : out;
       }
@@ -1144,7 +1144,7 @@ function createPlanner(cfg) {
     }
     if (s.length === 4) {
       const [a, b, c, d] = s;
-      if ((a === b && c === d && a !== c) || (a === c && b === d && a !== b) || (a === d && b === c && a !== b)) {
+      if ((a === b && c === d && a !== c) || (a === c && b === d && a !== b)) {
         hits.add("paired");
       }
       const year = Number(s);
@@ -1161,7 +1161,7 @@ function createPlanner(cfg) {
       }
     }
     if (s && best >= 3) hits.add("run");
-    const order = ["combination", "repdigit", "round", "sequence", "paired", "palindrome", "year", "run"];
+    const order = ["combination", "repdigit", "round", "palindrome", "sequence", "paired", "year", "run"];
     const primary = order.find((p) => hits.has(p));
     return primary ? new Set([primary]) : hits;
   }

@@ -92,6 +92,27 @@ function aed(n) {
   return "AED " + v.toLocaleString("en-AE");
 }
 
+function aedSigned(n) {
+  const v = Math.round(Number(n) || 0);
+  const sign = v > 0 ? "+" : v < 0 ? "\u2212" : "";
+  const abs = Math.abs(v);
+  const scaled = (value, unit) => {
+    const num = (value >= 10 ? value.toFixed(1) : value.toFixed(2))
+      .replace(/\.0$/, "")
+      .replace(/\.00$/, "");
+    if (I18n.isAr()) return t("money_scale", { n: sign + num, unit: I18n.moneyUnit(unit) });
+    return `AED ${sign}${num} ${unit}`;
+  };
+  let text;
+  if (abs >= 999_950_000) text = scaled(abs / 1_000_000_000, "billion");
+  else if (abs >= 1_000_000) {
+    const millions = abs / 1_000_000;
+    text = millions >= 999.95 ? scaled(abs / 1_000_000_000, "billion") : scaled(millions, "million");
+  } else if (I18n.isAr()) text = t("money_aed", { n: sign + abs.toLocaleString("en-AE") });
+  else text = "AED " + sign + abs.toLocaleString("en-AE");
+  return "\u2066" + text + "\u2069";
+}
+
 function saleAvg(row) {
   if (!row) return 0;
   if (row.mean != null && row.mean !== "") return Number(row.mean) || 0;
@@ -1200,6 +1221,22 @@ async function loadCombos() {
   renderCombos();
 }
 
+function comboGroupLabel(g) {
+  const key = {
+    looks_like: "combos_group_looks_like",
+    Visual: "combos_group_looks_like",
+    UAE: "combos_group_uae",
+    Religious: "combos_group_religious",
+    Love: "combos_group_love",
+    Chinese: "combos_group_chinese",
+    Japanese: "combos_group_japanese",
+    Korean: "combos_group_korean",
+    Thai: "combos_group_thai",
+    Abjad: "combos_group_abjad",
+  }[g];
+  return key ? t(key) : g;
+}
+
 function renderCombos() {
   const list = $("combos-list");
   const chips = $("combos-chips");
@@ -1219,7 +1256,7 @@ function renderCombos() {
     chips.innerHTML = [
       chip("", t("combos_all"), pool.length),
       chip("__sold", t("combos_sold"), soldN),
-      ...groups.map((g) => chip(g, g, pool.filter((row) => row.group === g).length)),
+      ...groups.map((g) => chip(g, comboGroupLabel(g), pool.filter((row) => row.group === g).length)),
     ].join("");
   }
   if (stat) stat.textContent = t("combos_sold_of", { sold: soldN.toLocaleString("en-AE"), n: pool.length.toLocaleString("en-AE") });
@@ -1240,7 +1277,7 @@ function renderCombos() {
         : `<em>${t("books_words_missing")}</em>`;
       return `<div class="combo-item${value ? " is-sold" : ""}">
         <span class="combo-tag" dir="ltr">${row.plate}</span>
-        <span class="combo-copy"><b>${row.word}</b><small>${row.group || ""}</small></span>
+        <span class="combo-copy"><b>${row.word}</b><small>${comboGroupLabel(row.group || "")}</small></span>
         <span class="combo-price">${price}</span>
       </div>`;
     })
@@ -1277,6 +1314,8 @@ function renderDigitCliff(ov) {
       label: I18n.digitsLabel(d.n_digits),
       value: saleAvg(d),
       n: d.n,
+      low: d.low,
+      high: d.high,
       digits: d.n_digits,
       weak: d.n < 25,
       color: Charts.PALETTE[i % Charts.PALETTE.length],
@@ -1289,6 +1328,7 @@ function renderDigitCliff(ov) {
     money: aed,
     digitsLabel: (n) => I18n.digitsLabel(n),
     sales: t("sales_word"),
+    range: (row) => `${t("digit_high", { price: aed(row.high) })}<br>${t("digit_low", { price: aed(row.low) })}`,
     face: (row) => plateFace({ plate_number: "1".repeat(Math.max(1, row.digits)), category_id: 1, plate_type: "private" }, "nano"),
     onClick: (digits) => {
       const next = String(digits);
@@ -1349,10 +1389,13 @@ function renderPatterns(ov) {
     id: p.id,
     label: I18n.pattern(p.id) || I18n.locLabel(p.label),
     lift: p.lift,
-    example: (p.examples || [])[0] || "1001",
+    n: p.n,
+    example: (p.examples || [])[0] || ({ paired: "1122", palindrome: "1221", round: "1000", repdigit: "111" }[p.id] || "1234"),
   })), {
     on: picked,
-    money: aed,
+    money: aedSigned,
+    sales: t("sales_word"),
+    hint: t("pattern_lead"),
     face: (row) => plateFace({ plate_number: row.example, category_id: 1, plate_type: "private" }, "nano"),
     onClick: onPatternClick,
   });
@@ -1883,7 +1926,7 @@ function refreshLang() {
 }
 
 /* Ownership books: the three ADTR extracts, read only. No amounts in those files. */
-const booksUi = { seeded: false, offset: 0, limit: 25, total: 0, open: null, activity: null, facets: null, rows: null, lineYear: null, lineMonth: null, lineSeq: 0, storySeq: 0, seq: 0, story: null, checks: { digits: [], categories: [], patterns: [] }, storyMonth: "", yearA: "", yearB: "", kpiOpen: null, mixYear: "" };
+const booksUi = { seeded: false, offset: 0, limit: 10, total: 0, open: null, activity: null, facets: null, rows: null, lineYear: null, lineMonth: null, lineSeq: 0, storySeq: 0, seq: 0, story: null, checks: { digits: [], categories: [], patterns: [] }, storyMonth: "", yearA: "", yearB: "", kpiOpen: null, mixYear: "" };
 const odeskUi = { data: null, kpiOpen: null, mixYear: "", mixFile: "stock", mixHooks: null, refreshInsights: null };
 
 function booksRole() {
@@ -2079,6 +2122,14 @@ function mixVisible(rows, minShare) {
   return list.filter((row) => Number(row.n) >= floor);
 }
 
+function mixCatLabel(row) {
+  return Number(row.id) === 0 ? t("cat_red") : String(row.id);
+}
+
+function mixCatHead(row) {
+  return I18n.categoryTitle(row.id);
+}
+
 function mixKpiItems(src, year, withType) {
   const items = [
     {
@@ -2087,7 +2138,7 @@ function mixKpiItems(src, year, withType) {
       mark: "compare",
       tone: "nights",
       go: t("mix_kpi_go_cat"),
-      top: mixTop(src.categories, year, (row) => String(row.id), (row) => t("category_n", { n: row.id })),
+      top: mixTop(src.categories, year, mixCatLabel, mixCatHead),
     },
     {
       key: "pat",
@@ -2188,7 +2239,7 @@ function drawMixCharts(prefix, src, year, unit, extra) {
     : opts;
   Charts.comboCols(
     $(prefix + "-cat"),
-    mixRows(src.categories, year, (row) => String(row.id), (row) => t("category_n", { n: row.id })),
+    mixRows(src.categories, year, mixCatLabel, mixCatHead),
     catOpts
   );
   const typeBox = $(prefix + "-type");
@@ -2312,8 +2363,8 @@ function odeskNamedCats(data) {
   return mixRows(
     view.src.categories,
     view.year,
-    (row) => t("category_n", { n: row.id }),
-    (row) => t("category_n", { n: row.id })
+    mixCatHead,
+    mixCatHead
   );
 }
 
@@ -2548,7 +2599,7 @@ async function loadBooks() {
           note.className = "file-cite books-price-note";
           cite.insertAdjacentElement("afterend", note);
         }
-        const bits = ((prices && prices.rows) || []).slice(0, 3).map((r) => `${I18n.pattern(r.pattern)} · ${t("category_n", { n: r.category_id })}: ${aed(saleAvg(r))}`);
+        const bits = ((prices && prices.rows) || []).slice(0, 3).map((r) => `${I18n.pattern(r.pattern)} · ${I18n.categoryTitle(r.category_id, "")}: ${aed(saleAvg(r))}`);
         note.textContent = bits.length ? t("books_auction_prices") + " " + bits.join("  ·  ") : "";
       }
     } catch (e) {

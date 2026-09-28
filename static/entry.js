@@ -318,39 +318,15 @@ const Entry = (() => {
     }
   }
 
-  async function fillSeats() {
-    const sel = document.getElementById("in-seat");
-    if (!sel) return;
-    let ids = ["reviewer-1", "reviewer-2", "reviewer-3"];
-    let names = [];
-    try {
-      const data = await fetch("/api/mulkiya/meta").then((r) => r.json());
-      if (Array.isArray(data.reviewer_ids) && data.reviewer_ids.length) ids = data.reviewer_ids;
-      names = (data.settings && data.settings.reviewer_names) || [];
-    } catch (e) {
-      /* keep */
-    }
-    sel.innerHTML = ids
-      .map((id, i) => `<option value="${id}">${names[i] || t("own_role_reviewer", { n: i + 1 })}</option>`)
-      .join("");
-  }
-
   function bindSignin() {
     paintFan("in-fan");
-    fillSeats();
     document.querySelectorAll("[data-demo-role]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
-        if (e.target.closest("select")) return;
         let role = btn.getAttribute("data-demo-role");
-        if (role === "reviewer") {
-          const sel = document.getElementById("in-seat");
-          role = sel && sel.value ? sel.value : "reviewer-1";
-        }
+        if (role === "reviewer") role = "committee";
         goApp({ name: Session.demoName(role), role, method: "demo" });
       });
     });
-    const seat = document.getElementById("in-seat");
-    if (seat) seat.addEventListener("click", (e) => e.stopPropagation());
     const uae = document.getElementById("in-uae");
     const overlay = document.getElementById("uae-overlay");
     if (uae && overlay) {

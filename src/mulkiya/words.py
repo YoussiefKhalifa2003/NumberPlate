@@ -6,7 +6,7 @@ Each entry is one plate number and the meaning given in that list.
 from __future__ import annotations
 
 COMBOS = (
-    ("8055", "BOSS", "Visual"),
+    ("8055", "BOSS", "looks_like"),
     ("1", "First, leader", "UAE"),
     ("212", "2 December, UAE National Day", "UAE"),
     ("7", "The seven Emirates", "UAE"),

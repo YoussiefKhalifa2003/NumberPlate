@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app122" />
-  <link rel="stylesheet" href="/static/theme.css?v=t3" />
+  <link rel="stylesheet" href="/static/styles.css?v=app133" />
+  <link rel="stylesheet" href="/static/theme.css?v=t10" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -36,14 +36,14 @@
           </button>
           <div class="nav-sub" id="dash-sub">
             <button class="tab tab-child is-on" data-tab="market" type="button">
-              <span data-i18n="tab_market">Analysis</span>
+              <span data-i18n="tab_market">Auction Dashboard</span>
             </button>
             <button class="tab tab-child" data-tab="odesk" type="button">
-              <span data-i18n="tab_odesk">Ownership dashboard</span>
+              <span data-i18n="tab_odesk">Ownership Dashboard</span>
               <span class="tab-new" data-i18n="nav_new">New</span>
             </button>
             <button class="tab tab-child" data-tab="books" type="button">
-              <span data-i18n="tab_books">Transfer</span>
+              <span data-i18n="tab_books">Transfers Dashboard</span>
               <span class="tab-new" data-i18n="nav_new">New</span>
             </button>
           </div>
@@ -74,7 +74,7 @@
         <button class="tab" data-tab="own" type="button">
           <span class="tab-ico" data-mark="own"></span>
           <span data-i18n="tab_own">Ownership</span>
-          <span class="tab-new" data-i18n="nav_new">New</span>
+          <span class="tab-new is-wip" data-i18n="nav_wip">WIP</span>
         </button>
       </nav>
       <div class="app-side-foot">
@@ -103,7 +103,7 @@
         </button>
         <div class="app-heading">
           <p class="app-crumb" id="app-crumb"><span data-i18n="brand">Plates</span></p>
-          <h1 class="app-title" id="app-title" data-i18n="tab_market">Analysis</h1>
+          <h1 class="app-title" id="app-title" data-i18n="tab_market">Auction Dashboard</h1>
         </div>
         <div class="chrome-end">
         <div class="prefs-wrap">
@@ -178,7 +178,7 @@
     <section id="panel-market" class="panel is-on">
       <div class="market-head">
         <div>
-          <h1 class="page-title" data-i18n="market_title">Analysis</h1>
+          <h1 class="page-title" data-i18n="market_title">Auction Dashboard</h1>
           <p class="lede" data-i18n="lede_market">Premium auction sales only.</p>
         </div>
       </div>
@@ -302,12 +302,12 @@
         </div>
         <div class="chart-block" id="block-digits">
           <h2 data-i18n="digit_length">Digit length</h2>
-          <p class="chart-lead" data-i18n="digits_lead">Average sale by how many digits.</p>
+          <p class="chart-lead" data-i18n="digits_lead">Average sale by how many digits. Click a length for the highest and lowest sale.</p>
           <div id="chart-digits" class="chart-mount"></div>
         </div>
         <div class="chart-block" id="block-patterns">
           <h2 data-i18n="patterns_add">What patterns add</h2>
-          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">Extra over plates of the same length without the pattern.</p>
+          <p class="chart-lead" id="pattern-lead" data-i18n="pattern_lead">About how much extra this look sold for, versus the same length without it.</p>
           <div id="chart-patterns" class="chart-mount"></div>
         </div>
       </div>
@@ -1024,7 +1024,7 @@
       <div class="dash-banner">
         <div>
           <p class="dash-kicker" data-i18n="nav_dashboard">Dashboard</p>
-          <h1 class="page-title" data-i18n="odesk_title">Ownership dashboard</h1>
+          <h1 class="page-title" data-i18n="odesk_title">Ownership Dashboard</h1>
           <p class="lede" data-i18n="odesk_lede">Two ADTR files, no prices. Switch titled list or grant records. Do not add those two counts together.</p>
         </div>
         <p class="dash-updated" id="odesk-updated"></p>
@@ -1063,7 +1063,7 @@
             <div class="dash-card-head">
               <div>
                 <h2 data-i18n="mix_pat">By pattern</h2>
-                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Combinations sit on Analysis. Plates with no special pattern are counted under the chart.</p>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Combinations sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
               </div>
             </div>
             <div id="odesk-mix-pat" class="chart-fill"></div>
@@ -1097,7 +1097,7 @@
       <div class="dash-banner">
         <div>
           <p class="dash-kicker" data-i18n="nav_dashboard">Dashboard</p>
-          <h1 class="page-title" data-i18n="books_title">Transfer</h1>
+          <h1 class="page-title" data-i18n="books_title">Transfers Dashboard</h1>
           <p class="lede" data-i18n="books_lede">
             Overview of transfers (moves). One row is one move. The transfer file has no prices.
           </p>
@@ -1163,7 +1163,7 @@
             <div class="dash-card-head">
               <div>
                 <h2 data-i18n="mix_pat">By pattern</h2>
-                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Combinations sit on Analysis. Plates with no special pattern are counted under the chart.</p>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Combinations sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
               </div>
             </div>
             <div id="books-mix-pat" class="chart-fill"></div>
@@ -1283,12 +1283,12 @@
         <div>
           <h1 class="page-title" data-i18n="own_title">Ownership</h1>
           <p class="lede" data-i18n="own_lede">
-            A request for one plate and category. The 25% price is the sample average. The extract counts are on Ownership books.
+            The evaluator prices a number pattern across titled stock. The committee votes once on that list, then the Director General. A company then attaches documents to a priced plate. Payment stays out of this POC.
           </p>
           <p class="file-cite" data-i18n="own_cite">ADTR extracts: titled stock, grants, and transfers. No prices in those files.</p>
         </div>
       </div>
-      <p class="own-banner" data-i18n="own_banner">The 25% figure is the sample average times 25%. The ADTR files do not contain amounts. Committee first, then the Director General. Payment is out of this POC.</p>
+      <p class="own-banner" data-i18n="own_banner">Evaluation price is the sample average. Ownership price is that average times the multiplier. Committee first, then the Director General. Company documents come after approval. Payment is out of this POC.</p>
       <div id="own-desk" class="own-desk"></div>
     </section>
 
@@ -1377,15 +1377,15 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/session.js?v=app13"></script>
+  <script src="/static/session.js?v=app14"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai158"></script>
+  <script src="/static/i18n.js?v=ai170"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/charts.js?v=ai136"></script>
+  <script src="/static/charts.js?v=ai138"></script>
   <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai174"></script>
-  <script src="/static/strategy.js?v=ai73"></script>
-  <script src="/static/mulkiya.js?v=ai107"></script>
+  <script src="/static/app.js?v=ai181"></script>
+  <script src="/static/strategy.js?v=ai74"></script>
+  <script src="/static/mulkiya.js?v=ai112"></script>
   <script src="/static/assistant.js?v=ai79"></script>
   <script src="/static/ui.js?v=ui1"></script>
 </body>

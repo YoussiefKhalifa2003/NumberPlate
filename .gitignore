@@ -25,6 +25,7 @@ translated_files/
 data/uncovered_turns.jsonl
 data/mulkiya/letters/
 data/mulkiya/requests.json
+data/mulkiya/evaluations.json
 data/mulkiya/adtr.json
 data/mulkiya/sms.json
 data/mulkiya/events.json

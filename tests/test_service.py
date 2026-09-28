@@ -1473,7 +1473,7 @@ def test_open_market_from_preview_always_navigates():
         plan = chat(_req(text, ui, lang="ar"), llm=FakeLLM([]))
         assert any(a.name == "navigate" and a.tab == "market" for a in plan.actions), text
         assert not any(str(a.name).startswith("strategy.") for a in plan.actions), text
-        assert "التحليل" in (plan.reply or "")
+        assert "لوحة المزاد" in (plan.reply or "")
         assert "ماشي" not in (plan.reply or "")
 
 

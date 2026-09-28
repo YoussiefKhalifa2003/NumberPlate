@@ -214,6 +214,12 @@ html[dir="rtl"] .app-nav .tab.tab-child { padding: 7px 16px 7px 10px; }
   border-radius: 6px;
   padding: 2px 6px;
 }
+.tab-new.is-wip {
+  background: linear-gradient(135deg, #f5c542, #d97706);
+  color: #1c1408;
+  box-shadow: none;
+  animation: none;
+}
 .app-side-foot {
   border-top: 1px solid var(--side-rule);
   padding: 12px;
@@ -233,6 +239,17 @@ html[dir="rtl"] .app-nav .tab.tab-child { padding: 7px 16px 7px 10px; }
   background: linear-gradient(145deg, #f1dfb3, var(--sand));
   color: #0b2f2a;
   font-weight: 800;
+}
+.app-side .user-pop {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow-lift);
+}
+.app-side .user-role-btn { color: var(--ink); }
+.app-side .user-role-btn:hover,
+.app-side .user-role-btn.is-on {
+  background: color-mix(in srgb, var(--brand-3) 14%, var(--paper));
+  color: var(--brand);
 }
 html.market-night .app-side-foot .user-btn { background: rgba(255, 255, 255, 0.04); }
 
@@ -728,7 +745,7 @@ html.market-night .insight-item { background: #141c26; border-color: var(--rule)
   box-shadow: var(--shadow);
   overflow: auto;
 }
-.books-table-card .books-scroll { box-shadow: none; }
+.books-table-card .books-scroll { box-shadow: none; max-height: min(36vh, 320px); }
 table.plain th,
 table.ledger th {
   position: sticky;
@@ -811,7 +828,11 @@ html.market-night .combo-key i.is-line { background: #f4c26b; }
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 14px;
   margin-top: 14px;
-  align-items: stretch;
+  align-items: start;
+}
+#top-sales {
+  align-self: start;
+  height: auto;
 }
 .top-row {
   border-radius: 12px;
@@ -918,6 +939,11 @@ html.market-night .combos-chip.is-on i { color: #06110e; background: rgba(0, 0, 
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+html[dir="rtl"] .combo-copy small {
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 650;
 }
 .combo-price { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; text-align: end; }
 .combo-price strong { font-family: var(--display); font-size: 13.5px; font-weight: 800; letter-spacing: -0.02em; color: var(--brand); white-space: nowrap; }
@@ -1039,6 +1065,7 @@ html.market-night #panel-books #books-filters.dash-filterbar { background: var(-
 
 .own-panel,
 .own-case { padding: 20px 22px; }
+.own-lookup.own-panel { padding: 16px 20px; }
 .own-h,
 .own-panel h2,
 .own-case-title { font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; }

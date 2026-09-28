@@ -51,12 +51,17 @@ def matching_sales(
     pattern: str,
     years: int,
     as_of: date | None = None,
+    categories: list[int] | None = None,
 ) -> list[dict]:
     today = as_of or date.today()
     start = today - timedelta(days=int(years) * 365)
+    if categories is not None:
+        allowed = {int(c) for c in categories}
+    else:
+        allowed = {int(category_id)}
     hit = []
     for row in load_sales():
-        if int(row["category_id"]) != int(category_id):
+        if int(row["category_id"]) not in allowed:
             continue
         if str(row["pattern"]) != str(pattern):
             continue

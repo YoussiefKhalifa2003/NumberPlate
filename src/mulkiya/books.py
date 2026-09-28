@@ -83,6 +83,49 @@ def lookup(plate: str | int, category_id: int) -> dict:
     }
 
 
+def titled_matching(
+    *,
+    pattern: str,
+    category_from: int,
+    category_to: int,
+    allowed: list[int] | None = None,
+) -> list[dict]:
+    """Titled stock keys whose exclusive pattern matches. One row per plate + category."""
+    from src.mulkiya.patterns import PATTERNS, suggest_pattern
+
+    pat = str(pattern or "").strip()
+    if pat not in PATTERNS:
+        return []
+    try:
+        lo = int(category_from)
+        hi = int(category_to)
+    except (TypeError, ValueError):
+        return []
+    if lo > hi:
+        lo, hi = hi, lo
+    allowed_set = {int(c) for c in allowed} if allowed is not None else None
+    hits = []
+    for (plate, cid), row in _books()["stock"].items():
+        if cid < lo or cid > hi:
+            continue
+        if allowed_set is not None and cid not in allowed_set:
+            continue
+        text = str(int(plate))
+        if suggest_pattern(text) != pat:
+            continue
+        hits.append(
+            {
+                "plate": text,
+                "category_id": int(cid),
+                "plate_type": row.get("plate_type") or "private",
+                "digit_class": row.get("digit_class") or "",
+                "n_digits": len(text),
+            }
+        )
+    hits.sort(key=lambda r: (r["category_id"], r["n_digits"], r["plate"]))
+    return hits
+
+
 def activity() -> dict:
     return dict(_books()["activity"])
 

@@ -27,15 +27,13 @@ def default_settings() -> dict:
         "percent_options": [25],
         "include_category_10": True,
         "reviewer_count": n,
-        "reviewer_names": [f"Reviewer {i}" for i in range(1, n + 1)],
+        "reviewer_names": ["Committee"] * n,
         "support_contact": "",
         "extra_docs": [],
         "users": [
             {"name": "Company", "role": "company"},
             {"name": "Evaluator", "role": "evaluator"},
-            {"name": "Reviewer 1", "role": "reviewer-1"},
-            {"name": "Reviewer 2", "role": "reviewer-2"},
-            {"name": "Reviewer 3", "role": "reviewer-3"},
+            {"name": "Committee", "role": "committee"},
             {"name": "Director General", "role": "dg"},
             {"name": "ITC admin", "role": "admin"},
         ],
@@ -92,9 +90,9 @@ def _clamp_settings(raw: dict) -> dict:
     names = raw.get("reviewer_names")
     if not isinstance(names, list):
         names = []
-    clean = [str(x).strip() or f"Reviewer {i}" for i, x in enumerate(names, start=1)]
+    clean = [str(x).strip() or "Committee" for i, x in enumerate(names, start=1)]
     while len(clean) < n:
-        clean.append(f"Reviewer {len(clean) + 1}")
+        clean.append("Committee")
     out.update(
         {
             "multiplier_pct": pct,
@@ -157,4 +155,4 @@ def reviewer_label(role: str, settings: dict | None = None) -> str:
     names = cfg.get("reviewer_names") or []
     if idx < len(names) and names[idx]:
         return str(names[idx])
-    return f"Reviewer {idx + 1}"
+    return "Committee"

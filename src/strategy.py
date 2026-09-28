@@ -27,7 +27,7 @@ MIN_LOTS = 8
 MAX_LOTS = 200
 MAX_SEED = 2_147_483_646
 VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "combination")
-_PATTERN_RANK = ("combination", "repdigit", "round", "sequence", "paired", "palindrome", "year", "run")
+_PATTERN_RANK = ("combination", "repdigit", "round", "palindrome", "sequence", "paired", "year", "run")
 
 _TYPICAL: dict[tuple, int] | None = None
 _TYPICAL_DIGITS: dict[tuple, int] | None = None
@@ -239,7 +239,7 @@ def _pattern_hits(plate_s: str) -> set[str]:
             hits.add("sequence")
     if len(s) == 4:
         a, b, c, d = s[0], s[1], s[2], s[3]
-        if (a == b and c == d and a != c) or (a == c and b == d and a != b) or (a == d and b == c and a != b):
+        if (a == b and c == d and a != c) or (a == c and b == d and a != b):
             hits.add("paired")
         if s.isdigit() and 1950 <= int(s) <= 2030:
             hits.add("year")
@@ -589,8 +589,8 @@ def _pattern_tag(feats: dict, ar: bool) -> str | None:
         return f"يُقرأ طرداً وعكساً ({mask})" if ar else f"Reads the same both ways ({mask})"
     if int(feats.get("trailing_zeros") or 0) >= 3:
         return f"رقم دائري ({sig or 'X000'})" if ar else f"Round number ({sig or 'X000'})"
-    if feats.get("is_aabb") or feats.get("is_abab") or feats.get("is_abba"):
-        mask = sig or "XXYY"
+    if feats.get("is_aabb") or feats.get("is_abab"):
+        mask = sig or ("XYXY" if feats.get("is_abab") else "XXYY")
         return f"أزواج ({mask})" if ar else f"Paired ({mask})"
     if feats.get("is_ascending") or feats.get("is_descending"):
         return "تسلسل (1234)" if ar else "Sequence (1234)"
@@ -797,7 +797,7 @@ _PAT_LABEL_EN = {
     "repdigit": "Same digits (XXX)",
     "round": "Round (X000)",
     "sequence": "Sequence (1234)",
-    "paired": "Paired (XXYY)",
+    "paired": "Paired (XXYY / XYXY)",
     "year": "Year",
     "run": "Run (XXXY)",
     "combination": "Combination",
@@ -807,7 +807,7 @@ _PAT_LABEL_AR = {
     "repdigit": "متماثل (XXX)",
     "round": "دائري (X000)",
     "sequence": "تسلسل (1234)",
-    "paired": "أزواج (XXYY)",
+    "paired": "أزواج (XXYY / XYXY)",
     "year": "سنة",
     "run": "تكرار (XXXY)",
     "combination": "تركيبة",

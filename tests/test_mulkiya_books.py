@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import inspect
-from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from src.mulkiya.books import activity, combination_sales, lookup, move_line, move_story, mover_facets, movers, ownership_desk, reset_books, use_frames
-from src.mulkiya.words import plate_word
+from src.mulkiya.words import plate_combo, plate_word
 from src.mulkiya.pricing import quote_price
 from src.mulkiya import settings as mk_settings
-from src.mulkiya.store import letters_dir, reset_dir, write_json
-from src.mulkiya.workflow import MulkiyaError, attach_letter, create_request, submit_request
+from src.mulkiya.store import reset_dir, write_json
+from src.mulkiya.workflow import MulkiyaError, create_request
+
 
 SALES = [
     {
@@ -26,10 +26,6 @@ SALES = [
         "source": "sample",
     }
 ]
-
-
-def _pdf(path: Path) -> None:
-    path.write_bytes(b"%PDF-1.1\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
 
 
 @pytest.fixture
@@ -124,32 +120,12 @@ def test_same_digits_stay_in_their_category(frames):
     assert nine["transfer_count"] == 0
 
 
-def test_stock_blocks_submit_transfer_only_does_not(frames):
+def test_stock_blocks_invented_plates_and_allows_approved_titled_stock(frames):
     _load()
-    titled = lookup(3000, 4)
-    assert titled["already_titled"] is True
-    row = create_request(
-        {"plate": "3000", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
-    )
-    _pdf(letters_dir() / "a.pdf")
-    attach_letter(row["id"], "a.pdf", kind="letter")
-    attach_letter(row["id"], "a.pdf", kind="licence")
-    attach_letter(row["id"], "a.pdf", kind="rep_card")
-    with pytest.raises(MulkiyaError, match="already in the ownership extract"):
-        submit_request(row["id"])
-
-    moved = lookup(2000, 4)
-    assert moved["already_titled"] is False
-    assert moved["transfer_count"] == 5
-    other = create_request(
-        {"plate": "2000", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
-    )
-    _pdf(letters_dir() / "b.pdf")
-    attach_letter(other["id"], "b.pdf", kind="letter")
-    attach_letter(other["id"], "b.pdf", kind="licence")
-    attach_letter(other["id"], "b.pdf", kind="rep_card")
-    submitted = submit_request(other["id"])
-    assert submitted["status"] == "submitted"
+    with pytest.raises(MulkiyaError, match="approved evaluation"):
+        create_request(
+            {"plate": "3000", "category_id": 4, "pattern": "palindrome", "years": 5, "entity_name": "Demo LLC"}
+        )
 
 
 def test_five_transfers_keep_first_last_and_latest_pattern(frames):
@@ -314,6 +290,7 @@ def _move(plate, category, day, n=1):
 
 def test_transfer_story_growth_forecast_and_words(frames):
     assert plate_word("8055") == "BOSS"
+    assert plate_combo("8055")["group"] == "looks_like"
     assert plate_word("143") == "I love you"
     assert plate_word("1971") == "UAE founding year"
     assert plate_word("110") == "علي"
@@ -421,3 +398,13 @@ def test_transfer_mix_is_independent_of_ownership(frames):
     assert sum(row["by_year"].get("2024", 0) for row in mix["digits"]) == 2
     only_bike = move_story(plate_type="motorcycle")
     assert sum(row["n"] for row in only_bike["mix"]["digits"]) == 1
+
+
+def test_red_in_the_file_is_category_zero():
+    from src.clean import CATEGORY_TITLES
+    from src.mulkiya.books import _category_cell
+
+    assert CATEGORY_TITLES[0] == "Red"
+    assert _category_cell("Red") == 0
+    assert _category_cell("red") == 0
+

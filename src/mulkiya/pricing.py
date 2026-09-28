@@ -30,6 +30,8 @@ def quote_price(
     multiplier_pct: int | None = None,
     as_of: str | date | None = None,
     settings: dict | None = None,
+    categories: list[int] | None = None,
+    include_rows: bool = True,
 ) -> dict:
     cfg = settings if settings is not None else load_settings()
     cats = allowed_categories(cfg)
@@ -64,7 +66,18 @@ def quote_price(
     if percent_options and pct not in percent_options:
         raise QuoteError("percentage is not in the admin list")
     day = _as_of(as_of)
-    rows = matching_sales(category_id=cid, pattern=pat, years=lookback, as_of=day)
+    window = None
+    if categories is not None:
+        window = sorted({int(c) for c in categories})
+        if not window:
+            raise QuoteError("category is required")
+    rows = matching_sales(
+        category_id=cid,
+        pattern=pat,
+        years=lookback,
+        as_of=day,
+        categories=window,
+    )
     n_sales = len(rows)
     if n_sales == 0:
         return {
@@ -80,6 +93,7 @@ def quote_price(
             "multiplier_pct": pct,
             "price": None,
             "rows": [],
+            "categories": window,
             "source": "sample",
         }
     total = sum(int(r["sale_price"]) for r in rows)
@@ -97,6 +111,7 @@ def quote_price(
         "average": average,
         "multiplier_pct": pct,
         "price": price,
-        "rows": rows,
+        "rows": rows if include_rows else [],
+        "categories": window,
         "source": "sample",
     }

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .books import lookup as book_lookup
+from .evaluations import EvaluationError, find_approved_line
 from .patterns import PATTERNS, suggest_pattern
 from .pricing import QuoteError, quote_price
 from .settings import (
@@ -20,6 +21,7 @@ from .settings import (
 )
 from .store import (
     ADTR_NAME,
+    EVALUATIONS_NAME,
     REQUESTS_NAME,
     SMS_NAME,
     letters_dir,
@@ -57,7 +59,7 @@ _OPEN_PLATES = (
     ("5000", "round"),
     ("1122", "paired"),
     ("1212", "paired"),
-    ("2112", "paired"),
+    ("2112", "palindrome"),
     ("1112", "run"),
     ("1222", "run"),
     ("1396", "other"),
@@ -172,11 +174,11 @@ def list_requests(role: str) -> list[dict]:
     with locked():
         rows = _load_all()
     if role == "evaluator":
-        visible = [r for r in rows if r.get("status") in ("submitted", "needs_reeval", "in_review", "awaiting_dg", "approved")]
-    elif role in revs:
-        visible = [r for r in rows if r.get("status") in ("in_review", "awaiting_dg", "approved", "needs_reeval")]
+        visible = []
+    elif role == "committee" or role in revs:
+        visible = []
     elif role == "dg":
-        visible = [r for r in rows if r.get("status") in ("awaiting_dg", "approved", "needs_reeval")]
+        visible = [r for r in rows if r.get("status") in ("submitted", "approved")]
     else:
         visible = rows
     visible.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
@@ -186,15 +188,19 @@ def list_requests(role: str) -> list[dict]:
 def create_request(body: dict, *, role: str = "company") -> dict:
     if role not in ("company", "admin"):
         raise MulkiyaError("only a company can open a request")
-    cfg = load_settings()
+    evaluation_id = str(body.get("evaluation_id") or "").strip()
+    if not evaluation_id:
+        raise MulkiyaError("pick a plate from an approved evaluation")
     plate = str(body.get("plate") or "").strip()
     try:
         cid = int(body.get("category_id"))
     except (TypeError, ValueError) as exc:
         raise MulkiyaError("category is required") from exc
-    if cid not in allowed_categories(cfg):
-        raise MulkiyaError("this category is not in the ownership service")
-    kind = str(body.get("plate_type") or "private")
+    try:
+        pack, line = find_approved_line(evaluation_id, plate, cid)
+    except EvaluationError as exc:
+        raise MulkiyaError(str(exc)) from exc
+    kind = str(body.get("plate_type") or line.get("plate_type") or "private")
     if kind not in KINDS:
         raise MulkiyaError("unknown plate kind")
     entity_type = str(body.get("entity_type") or "private")
@@ -203,51 +209,68 @@ def create_request(body: dict, *, role: str = "company") -> dict:
     entity_name = str(body.get("entity_name") or "").strip()
     if not entity_name:
         raise MulkiyaError("company name is required")
-    if not plate.isdigit() or not (1 <= len(plate) <= 6):
-        raise MulkiyaError("plate must be 1 to 6 digits")
-    pat = str(body.get("pattern") or "").strip() or suggest_pattern(plate)
-    if pat not in PATTERNS:
-        raise MulkiyaError("unknown pattern")
-    try:
-        years = int(body.get("years") if body.get("years") is not None else cfg["default_years"])
-    except (TypeError, ValueError) as exc:
-        raise MulkiyaError("years must be a number") from exc
-    now = _now()
-    row = {
-        "id": _new_id(),
-        "status": "draft",
-        "created_at": now,
-        "updated_at": now,
-        "entity_type": entity_type,
-        "entity_name": entity_name,
-        "applicant": "individual" if str(body.get("applicant") or "company") == "individual" else "company",
-        "plate": plate,
-        "plate_type": kind,
-        "category_id": cid,
-        "pattern": pat,
-        "years": years,
-        "letter_name": None,
-        "licence_name": None,
-        "rep_card_name": None,
-        "history": None,
-        "itc": None,
-        "rejection": None,
-        "previous_snapshot": None,
-        "multiplier_pct": None,
-        "suggested_pattern": suggest_pattern(plate),
-        "quote": None,
-        "snapshot": None,
-        "votes": {},
-        "dg": None,
-        "parent_id": None,
-        "events": [],
+    applicant = "individual" if str(body.get("applicant") or "company") == "individual" else "company"
+    snapshot = {
+        "average": line["evaluation_price"],
+        "n": line.get("n_sales") or 0,
+        "multiplier_pct": pack["multiplier_pct"],
+        "price": line["ownership_price"],
+        "years": pack["years"],
+        "pattern": pack["pattern"],
+        "category_id": line["category_id"],
+        "plate": line["plate"],
+        "source": "sample",
+        "evaluation_id": pack["id"],
     }
-    _event(row, "created", role, {"plate": plate, "category_id": cid})
+    now = _now()
     with locked():
         rows = _load_all()
+        for existing in rows:
+            if (
+                existing.get("evaluation_id") == pack["id"]
+                and str(existing.get("plate")) == str(line["plate"])
+                and int(existing.get("category_id")) == int(line["category_id"])
+            ):
+                return _public(existing)
+        row = {
+            "id": _new_id(),
+            "status": "draft",
+            "created_at": now,
+            "updated_at": now,
+            "entity_type": entity_type,
+            "entity_name": entity_name,
+            "applicant": applicant,
+            "evaluation_id": pack["id"],
+            "plate": str(line["plate"]),
+            "plate_type": kind,
+            "category_id": int(line["category_id"]),
+            "pattern": pack["pattern"],
+            "years": int(pack["years"]),
+            "letter_name": None,
+            "licence_name": None,
+            "rep_card_name": None,
+            "history": None,
+            "itc": None,
+            "rejection": None,
+            "previous_snapshot": None,
+            "multiplier_pct": int(pack["multiplier_pct"]),
+            "suggested_pattern": suggest_pattern(line["plate"]),
+            "quote": None,
+            "snapshot": snapshot,
+            "votes": {},
+            "dg": None,
+            "parent_id": None,
+            "events": [],
+        }
+        _event(
+            row,
+            "created",
+            role,
+            {"plate": row["plate"], "category_id": row["category_id"], "evaluation_id": pack["id"]},
+        )
         rows.append(row)
         _save_all(rows)
-    return _public(row)
+        return _public(row)
 
 
 def update_draft(request_id: str, body: dict, *, role: str = "company") -> dict:
@@ -271,37 +294,39 @@ def update_draft(request_id: str, body: dict, *, role: str = "company") -> dict:
             if entity_type not in ENTITY_TYPES:
                 raise MulkiyaError("unknown entity type")
             row["entity_type"] = entity_type
-        if "plate" in body:
-            plate = str(body.get("plate") or "").strip()
-            if not plate.isdigit() or not (1 <= len(plate) <= 6):
-                raise MulkiyaError("plate must be 1 to 6 digits")
-            row["plate"] = plate
-            row["suggested_pattern"] = suggest_pattern(plate)
-        if "plate_type" in body:
-            kind = str(body.get("plate_type") or "")
-            if kind not in KINDS:
-                raise MulkiyaError("unknown plate kind")
-            row["plate_type"] = kind
-        if "category_id" in body:
-            try:
-                cid = int(body.get("category_id"))
-            except (TypeError, ValueError) as exc:
-                raise MulkiyaError("category is required") from exc
-            if cid not in allowed_categories(cfg):
-                raise MulkiyaError("this category is not in the ownership service")
-            row["category_id"] = cid
-        if "pattern" in body:
-            pat = str(body.get("pattern") or "").strip()
-            if pat not in PATTERNS:
-                raise MulkiyaError("unknown pattern")
-            row["pattern"] = pat
-        if "years" in body:
-            try:
-                years = int(body.get("years"))
-            except (TypeError, ValueError) as exc:
-                raise MulkiyaError("years must be a number") from exc
-            row["years"] = years
-        row["quote"] = None
+        locked_plate = bool(row.get("evaluation_id"))
+        if not locked_plate:
+            if "plate" in body:
+                plate = str(body.get("plate") or "").strip()
+                if not plate.isdigit() or not (1 <= len(plate) <= 6):
+                    raise MulkiyaError("plate must be 1 to 6 digits")
+                row["plate"] = plate
+                row["suggested_pattern"] = suggest_pattern(plate)
+            if "plate_type" in body:
+                kind = str(body.get("plate_type") or "")
+                if kind not in KINDS:
+                    raise MulkiyaError("unknown plate kind")
+                row["plate_type"] = kind
+            if "category_id" in body:
+                try:
+                    cid = int(body.get("category_id"))
+                except (TypeError, ValueError) as exc:
+                    raise MulkiyaError("category is required") from exc
+                if cid not in allowed_categories(cfg):
+                    raise MulkiyaError("this category is not in the ownership service")
+                row["category_id"] = cid
+            if "pattern" in body:
+                pat = str(body.get("pattern") or "").strip()
+                if pat not in PATTERNS:
+                    raise MulkiyaError("unknown pattern")
+                row["pattern"] = pat
+            if "years" in body:
+                try:
+                    years = int(body.get("years"))
+                except (TypeError, ValueError) as exc:
+                    raise MulkiyaError("years must be a number") from exc
+                row["years"] = years
+            row["quote"] = None
         row["updated_at"] = _now()
         _event(row, "updated", role, {})
         _save_all(rows)
@@ -368,10 +393,20 @@ def attach_letter(
         return _public(row)
 
 
-def letter_path(request_id: str) -> Path:
+def letter_path(request_id: str, *, kind: str = "letter", label: str = "") -> Path:
     with locked():
         row = _find(_load_all(), request_id)
-    name = row.get("letter_name")
+    doc_kind = kind or "letter"
+    name = None
+    if doc_kind == "extra":
+        title = str(label or "").strip()
+        for item in row.get("extra_files") or []:
+            if str(item.get("label") or "") == title:
+                name = item.get("name")
+                break
+    else:
+        field = _DOC_FIELDS.get(doc_kind, "letter_name")
+        name = row.get(field)
     if not name:
         raise MulkiyaError("no letter on this request")
     path = letters_dir() / str(name)
@@ -424,7 +459,7 @@ def submit_request(request_id: str, *, role: str = "company") -> dict:
                 raise MulkiyaError("upload the official letter first")
             if not row.get("licence_name"):
                 raise MulkiyaError("upload the trade licence first")
-            if not row.get("rep_card_name"):
+            if not row.get("evaluation_id") and not row.get("rep_card_name"):
                 raise MulkiyaError("upload the representative card first")
         needed = [
             str(item.get("label") or "").strip()
@@ -435,17 +470,29 @@ def submit_request(request_id: str, *, role: str = "company") -> dict:
         missing = [label for label in needed if label and label not in have]
         if missing and not individual:
             raise MulkiyaError("upload the extra document: " + missing[0])
-        hit = book_lookup(row["plate"], int(row["category_id"]))
-        if hit["already_titled"]:
-            raise MulkiyaError(
-                "this plate is already in the ownership extract, so a new grant is not opened from here"
-            )
-        row["history"] = {
-            "on_stock": bool(hit.get("on_stock")),
-            "grant_count": int(hit.get("grant_count") or 0),
-            "transfer_count": int(hit.get("transfer_count") or 0),
-        }
-        row["status"] = "submitted"
+        priced = bool(row.get("evaluation_id") and row.get("snapshot") and row["snapshot"].get("price"))
+        if not priced:
+            hit = book_lookup(row["plate"], int(row["category_id"]))
+            if hit["already_titled"]:
+                raise MulkiyaError(
+                    "this plate is already in the ownership extract, so a new grant is not opened from here"
+                )
+            row["history"] = {
+                "on_stock": bool(hit.get("on_stock")),
+                "grant_count": int(hit.get("grant_count") or 0),
+                "transfer_count": int(hit.get("transfer_count") or 0),
+            }
+        else:
+            hit = book_lookup(row["plate"], int(row["category_id"]))
+            row["history"] = {
+                "on_stock": bool(hit.get("on_stock")),
+                "grant_count": int(hit.get("grant_count") or 0),
+                "transfer_count": int(hit.get("transfer_count") or 0),
+            }
+        if individual:
+            row["status"] = "approved"
+        else:
+            row["status"] = "submitted"
         row["updated_at"] = _now()
         _event(row, "submitted", role, {"plate": row["plate"]})
         _save_all(rows)
@@ -526,8 +573,6 @@ def evaluate_request(
 def vote(request_id: str, *, role: str, decision: str, remark: str) -> dict:
     cfg = load_settings()
     ids = reviewer_ids(cfg)
-    if role not in ids:
-        raise MulkiyaError("only a reviewer can vote")
     choice = str(decision or "").strip().lower()
     if choice not in ("accept", "reject"):
         raise MulkiyaError("vote must be accept or reject")
@@ -540,18 +585,25 @@ def vote(request_id: str, *, role: str, decision: str, remark: str) -> dict:
         if row["status"] != "in_review":
             raise MulkiyaError("this request is not with the committee")
         votes = row.setdefault("votes", {})
-        if role in votes:
+        seat = role
+        if role == "committee":
+            seat = next((r for r in ids if r not in votes), None)
+            if not seat:
+                raise MulkiyaError("the committee has already voted")
+        elif role not in ids:
+            raise MulkiyaError("only the committee can vote")
+        elif seat in votes:
             raise MulkiyaError("this reviewer already voted")
-        votes[role] = {
+        votes[seat] = {
             "decision": choice,
             "remark": note,
             "at": _now(),
-            "label": reviewer_label(role, cfg),
+            "label": reviewer_label(seat, cfg),
         }
-        _event(row, "voted", role, {"decision": choice})
+        _event(row, "voted", seat, {"decision": choice})
         if all(r in votes for r in ids):
             row["status"] = "awaiting_dg"
-            _event(row, "committee_done", role, {"n": len(ids)})
+            _event(row, "committee_done", seat, {"n": len(ids)})
         row["updated_at"] = _now()
         _save_all(rows)
         return _public(row)
@@ -689,6 +741,36 @@ def recalculate(request_id: str, *, role: str = "admin") -> dict:
         return _public(child)
 
 
+def review_docs(request_id: str, *, role: str, decision: str, remark: str) -> dict:
+    if role not in ("admin", "dg"):
+        raise MulkiyaError("only ITC admin can review documents")
+    choice = str(decision or "").strip().lower()
+    if choice not in ("accept", "reject"):
+        raise MulkiyaError("decision must be accept or reject")
+    note = str(remark or "").strip()
+    if not note:
+        raise MulkiyaError("a remark is required")
+    with locked():
+        rows = _load_all()
+        row = _find(rows, request_id)
+        if row["status"] != "submitted":
+            raise MulkiyaError("this request is not waiting for document review")
+        if row.get("applicant") == "individual":
+            raise MulkiyaError("an individual finishes on TAMM")
+        row["itc"] = {"decision": choice, "remark": note, "at": _now()}
+        if choice == "accept":
+            row["status"] = "approved"
+            row["rejection"] = None
+            _event(row, "docs_accepted", role, {"remark": note})
+        else:
+            row["status"] = "draft"
+            row["rejection"] = {"flag": True, "remark": note, "at": _now(), "kind": "docs"}
+            _event(row, "docs_rejected", role, {"remark": note})
+        row["updated_at"] = _now()
+        _save_all(rows)
+        return _public(row)
+
+
 def _save_ownership(row: dict, role: str) -> None:
     """Second ADTR write: the ownership itself, after TAMM or the service centre."""
     snap = row.get("snapshot") or {}
@@ -761,13 +843,20 @@ def tamm_step(request_id: str, step: str, *, role: str = "company") -> dict:
 def ownership_counts() -> dict:
     with locked():
         rows = _load_all()
-    def n(status: str) -> int:
-        return sum(1 for row in rows if row.get("status") == status)
+        packs = read_json(EVALUATIONS_NAME, [])
+    if not isinstance(packs, list):
+        packs = []
+
+    def n(items: list[dict], status: str) -> int:
+        return sum(1 for row in items if row.get("status") == status)
+
     return {
-        "submitted": n("submitted"),
-        "in_review": n("in_review"),
-        "needs_reeval": n("needs_reeval"),
-        "approved": n("approved"),
+        "submitted": n(rows, "submitted"),
+        "in_review": n(packs, "in_review"),
+        "needs_reeval": n(packs, "needs_reeval"),
+        "approved": n(packs, "approved"),
+        "awaiting_dg": n(packs, "awaiting_dg"),
+        "draft_packs": n(packs, "draft"),
     }
 
 

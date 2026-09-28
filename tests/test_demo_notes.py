@@ -22,11 +22,15 @@ def test_combination_is_the_primary_pattern():
 def test_overlapping_patterns_collapse_to_one():
     hits = _pattern_hits("1221")
     assert "palindrome" in hits
-    assert "paired" in hits
-    primary = _primary_pattern(hits)
+    assert "paired" not in hits
     flags = _pattern_flags("1221")
-    assert flags[primary] is True
+    assert flags["palindrome"] is True
+    assert flags["paired"] is False
     assert sum(1 for v in flags.values() if v) == 1
+    assert "paired" in _pattern_hits("1122")
+    assert "paired" in _pattern_hits("1212")
+    assert "palindrome" in _pattern_hits("1001")
+    assert "paired" not in _pattern_hits("1001")
 
 
 def test_official_file_masks():

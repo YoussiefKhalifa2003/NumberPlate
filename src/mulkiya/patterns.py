@@ -39,7 +39,7 @@ def suggest_pattern(number) -> str:
         return "year"
     if feats["is_palindrome"] and int(feats["n_digits"] or 0) >= 3:
         return "palindrome"
-    if feats["is_aabb"] or feats["is_abab"] or feats["is_abba"]:
+    if feats["is_aabb"] or feats["is_abab"]:
         return "paired"
     if feats["is_ascending"] or feats["is_descending"]:
         return "sequence"
@@ -101,7 +101,6 @@ def pattern_family_series(plates: pd.Series) -> pd.Series:
     paired = n4 & (
         (a.eq(b) & c.eq(d) & a.ne(c))
         | (a.eq(c) & b.eq(d) & a.ne(b))
-        | (a.eq(d) & b.eq(c) & a.ne(b))
     )
     seq = pd.Series(
         [_monotonic(s, 1) or _monotonic(s, -1) for s in raw],

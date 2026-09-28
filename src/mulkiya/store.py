@@ -15,6 +15,7 @@ _dir: Path | None = None
 SETTINGS_NAME = "settings.json"
 SALES_NAME = "sample_sales.json"
 REQUESTS_NAME = "requests.json"
+EVALUATIONS_NAME = "evaluations.json"
 ADTR_NAME = "adtr.json"
 SMS_NAME = "sms.json"
 LETTERS_NAME = "letters"

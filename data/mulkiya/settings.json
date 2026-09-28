@@ -14,9 +14,9 @@
   "include_category_10": true,
   "reviewer_count": 3,
   "reviewer_names": [
-    "Reviewer 1",
-    "Reviewer 2",
-    "Reviewer 3"
+    "Committee",
+    "Committee",
+    "Committee"
   ],
   "support_contact": "",
   "extra_docs": [],
@@ -30,16 +30,8 @@
       "role": "evaluator"
     },
     {
-      "name": "Reviewer 1",
-      "role": "reviewer-1"
-    },
-    {
-      "name": "Reviewer 2",
-      "role": "reviewer-2"
-    },
-    {
-      "name": "Reviewer 3",
-      "role": "reviewer-3"
+      "name": "Committee",
+      "role": "committee"
     },
     {
       "name": "Director General",

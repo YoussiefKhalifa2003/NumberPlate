@@ -42,13 +42,13 @@ def _is_electronic(series: pd.Series) -> pd.Series:
 
 
 def _paired_4(s: pd.Series) -> pd.Series:
+    """True 4-digit pairs: XXYY (1122) or XYXY (1212). XYYX like 1001 is a palindrome."""
     p = s.astype(str)
     n4 = p.str.len().eq(4)
     a, b, c, d = p.str[0], p.str[1], p.str[2], p.str[3]
     aabb = n4 & a.eq(b) & c.eq(d) & a.ne(c)
     abab = n4 & a.eq(c) & b.eq(d) & a.ne(b)
-    abba = n4 & a.eq(d) & b.eq(c) & a.ne(b)
-    return aabb | abab | abba
+    return aabb | abab
 
 
 def _display(df: pd.DataFrame) -> pd.Series:
@@ -67,7 +67,7 @@ def _combo_mask(disp: pd.Series) -> pd.Series:
 MIN_N = 25
 
 
-def _examples(disp: pd.Series, mask: pd.Series, want: int = 3) -> list[str]:
+def _examples(disp: pd.Series, mask: pd.Series, want: int = 3, prefer_sig: tuple[str, ...] | None = None) -> list[str]:
     """Real plates that match the pattern, one per digit length so the
     examples show the shape rather than three near-identical numbers."""
     hit = disp[mask]
@@ -79,22 +79,36 @@ def _examples(disp: pd.Series, mask: pd.Series, want: int = 3) -> list[str]:
     frame = frame.dropna(subset=["val"])
     if frame.empty:
         return []
+    sort_cols = ["val"]
+    if prefer_sig:
+        from src.features import pattern_signature
+
+        rank = {sig: i for i, sig in enumerate(prefer_sig)}
+        frame["pref"] = frame["p"].map(lambda p: rank.get(pattern_signature(str(p)), len(rank)))
+        sort_cols = ["pref", "val"]
     # Prefer the lengths this pattern actually shows up in most often.
     common = frame["len"].value_counts().index.tolist()[:want]
     picks = []
     for ln in sorted(common):
-        chunk = frame[frame["len"] == ln].sort_values("val")
+        chunk = frame[frame["len"] == ln].sort_values(sort_cols)
         picks.append(str(chunk.iloc[0]["p"]))
     if len(picks) < want:
         used = set(picks)
-        extra = frame.sort_values("val")["p"].tolist()
+        extra = frame.sort_values(sort_cols)["p"].tolist()
         for p in extra:
             if p not in used:
                 picks.append(p)
                 used.add(p)
             if len(picks) >= want:
                 break
-    return sorted(picks, key=lambda s: (len(s), s))[:want]
+    if prefer_sig:
+        from src.features import pattern_signature
+
+        rank = {sig: i for i, sig in enumerate(prefer_sig)}
+        picks.sort(key=lambda p: (len(p), rank.get(pattern_signature(str(p)), len(rank)), int(p) if str(p).isdigit() else str(p)))
+    else:
+        picks.sort(key=lambda p: (len(p), str(p)))
+    return picks[:want]
 
 
 def _pattern_lift(view: pd.DataFrame) -> list[dict]:
@@ -106,7 +120,7 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
         "repdigit": ("All same digits (XXX)", view["is_repdigit"] == 1),
         "palindrome": ("Palindrome (XYYX)", (view["is_palindrome"] == 1) & (view["is_repdigit"] == 0)),
         "round": ("Round (X000)", view["trailing_zeros"] >= 3),
-        "paired": ("Paired 4-digit (XXYY)", _paired_4(disp)),
+        "paired": ("Paired 4-digit (XXYY / XYXY)", _paired_4(disp)),
     }
     rows = []
     for pid, (label, mask) in masks.items():
@@ -135,13 +149,14 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
         n = sum(x["n"] for x in lifts)
         if n < MIN_N:
             continue
+        prefer = ("XXYY", "XYXY") if pid == "paired" else None
         wlift = int(round(sum(x["lift"] * x["n"] for x in lifts) / n))
         wavg = int(round(sum(x["mean"] * x["n"] for x in lifts) / n))
         rows.append(
             {
                 "id": pid,
                 "label": label,
-                "examples": _examples(disp, mask),
+                "examples": _examples(disp, mask, prefer_sig=prefer),
                 "n": n,
                 "mean": wavg,
                 "median": wavg,
@@ -164,6 +179,8 @@ def _digit_cliff(view: pd.DataFrame) -> list[dict]:
                 "n": int(len(g)),
                 "mean": _avg(g["sale_value"]),
                 "median": _money(g["sale_value"].median()),
+                "low": _money(g["sale_value"].min()),
+                "high": _money(g["sale_value"].max()),
                 "p10": _money(g["sale_value"].quantile(0.10)),
                 "p90": _money(g["sale_value"].quantile(0.90)),
                 "total": _money(g["sale_value"].sum()),
@@ -286,7 +303,7 @@ def _record(view: pd.DataFrame) -> dict | None:
     }
 
 
-def _top_sales(view: pd.DataFrame, n: int = 8) -> list[dict]:
+def _top_sales(view: pd.DataFrame, n: int = 16) -> list[dict]:
     if view.empty:
         return []
     top = view.sort_values(["sale_value", "sale_date"], ascending=[False, False]).head(n)
@@ -388,10 +405,12 @@ def overview(
         view = view[view["sale_date"] >= pd.Timestamp(date_from)]
     if date_to:
         view = view[view["sale_date"] <= pd.Timestamp(date_to) + pd.Timedelta(days=1)]
-    # Channel / pattern / digit / kind charts keep all rows so a click can toggle.
+    # Channel / pattern / digit charts keep their own rows so a click on one
+    # does not empty another. Digit length ignores pattern; patterns ignore digits.
+    year_all_digits = _in_year(_filter(sold, plate_type, None, category_id), year_i)
     channel_src = filter_sales(scoped, None, pattern)
-    pattern_src = filter_sales(scoped, channel, None)
-    digit_src = filter_sales(_in_year(_filter(sold, plate_type, None, category_id), year_i), channel, pattern)
+    pattern_src = filter_sales(year_all_digits, channel, None)
+    digit_src = filter_sales(year_all_digits, channel, None)
     kinds_src = filter_sales(_in_year(_filter(sold, "all", digits, category_id), year_i), channel, pattern)
     holdout = {}
     path = DATA_DIR / "market.json"
@@ -577,9 +596,9 @@ def _pattern_bucket(view: pd.DataFrame) -> pd.Series:
     pal = (view["is_palindrome"] == 1).to_numpy() if "is_palindrome" in view.columns else np.zeros(len(view), dtype=bool)
     zeros = (view["trailing_zeros"] >= 3).to_numpy() if "trailing_zeros" in view.columns else np.zeros(len(view), dtype=bool)
     same = (view["is_repdigit"] == 1).to_numpy() if "is_repdigit" in view.columns else np.zeros(len(view), dtype=bool)
+    out[np.asarray(paired)] = "paired"
     out[pal] = "palindrome"
     out[zeros] = "round"
-    out[np.asarray(paired)] = "paired"
     out[same] = "repdigit"
     out[np.asarray(is_786)] = "786"
     return pd.Series(out, index=view.index)
@@ -588,7 +607,7 @@ def _pattern_bucket(view: pd.DataFrame) -> pd.Series:
 PATTERN_LABELS = {
     "786": "786",
     "repdigit": "All same digits (XXX)",
-    "paired": "Paired 4-digit (XXYY)",
+    "paired": "Paired 4-digit (XXYY / XYXY)",
     "round": "Round (X000)",
     "palindrome": "Palindrome (XYYX)",
     "other": "No special pattern",

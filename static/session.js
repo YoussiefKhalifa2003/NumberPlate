@@ -93,7 +93,7 @@ const Session = (() => {
     if (id === "evaluator") return "Evaluator";
     if (id === "dg") return "Director General";
     if (id === "admin") return "ITC Admin";
-    if (id.startsWith("reviewer-")) return "Reviewer " + id.slice("reviewer-".length);
+    if (id === "committee" || id.startsWith("reviewer-")) return "Committee";
     if (id === "uaepass") return "Yousef Khalifa";
     return "Al Ain Motors";
   }
@@ -105,7 +105,7 @@ const Session = (() => {
     if (id === "evaluator") return t("own_role_evaluator");
     if (id === "dg") return t("own_role_dg");
     if (id === "admin") return t("own_role_admin");
-    if (id.startsWith("reviewer-")) return t("own_role_reviewer", { n: id.slice("reviewer-".length) });
+    if (id === "committee" || id.startsWith("reviewer-")) return t("own_committee");
     return id;
   }
 
@@ -141,14 +141,10 @@ const Session = (() => {
   async function fillSwitchList() {
     const list = document.getElementById("user-roles");
     if (!list || typeof I18n === "undefined") return;
-    let ids = ["reviewer-1", "reviewer-2", "reviewer-3"];
-    let names = [];
     let users = [];
     try {
       const res = await fetch("/api/mulkiya/meta");
       const data = await res.json();
-      if (Array.isArray(data.reviewer_ids) && data.reviewer_ids.length) ids = data.reviewer_ids;
-      names = (data.settings && data.settings.reviewer_names) || [];
       users = (data.settings && data.settings.users) || [];
     } catch (e) {
       /* keep defaults */
@@ -159,7 +155,7 @@ const Session = (() => {
       : [
           ["company", I18n.t("own_role_company")],
           ["evaluator", I18n.t("own_role_evaluator")],
-          ...ids.map((id, i) => [id, names[i] || I18n.t("own_role_reviewer", { n: i + 1 })]),
+          ["committee", I18n.t("own_committee")],
           ["dg", I18n.t("own_role_dg")],
           ["admin", I18n.t("own_role_admin")],
         ];

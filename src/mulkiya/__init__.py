@@ -1,5 +1,17 @@
 """Mulkiya (plate ownership) workflow. Sample history only — never the auction sold book."""
 
+from .evaluations import (
+    EvaluationError,
+    create_evaluation,
+    decide_evaluation,
+    delete_evaluation,
+    get_evaluation,
+    list_catalog,
+    list_evaluations,
+    submit_evaluation,
+    update_evaluation,
+    vote_evaluation,
+)
 from .patterns import PATTERNS, suggest_pattern
 from .pricing import quote_price
 from .settings import allowed_categories, default_settings, load_settings, save_settings
@@ -15,21 +27,29 @@ from .workflow import (
     list_requests,
     recalculate,
     refresh_quote,
+    review_docs,
     submit_request,
     update_draft,
     vote,
 )
 
 __all__ = [
+    "EvaluationError",
     "MulkiyaError",
     "PATTERNS",
     "allowed_categories",
     "attach_letter",
+    "create_evaluation",
     "create_request",
     "decide",
+    "decide_evaluation",
+    "delete_evaluation",
     "default_settings",
+    "get_evaluation",
     "get_request",
     "letter_path",
+    "list_catalog",
+    "list_evaluations",
     "list_feed",
     "list_requests",
     "load_settings",
@@ -38,9 +58,13 @@ __all__ = [
     "recalculate",
     "refresh_quote",
     "reset_dir",
+    "review_docs",
     "save_settings",
+    "submit_evaluation",
     "submit_request",
     "suggest_pattern",
     "update_draft",
+    "update_evaluation",
     "vote",
+    "vote_evaluation",
 ]

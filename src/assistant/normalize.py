@@ -9,6 +9,9 @@ from typing import Any
 from src.assistant.schema import MAX_LOTS, MIN_LOTS, SOLD_PATTERNS
 
 EASTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+# Letters/digits only. Arabic punctuation (؟،) must not count as a word character,
+# or "في أكتوبر؟" fails to see the month.
+_WB = r"a-z0-9\u0621-\u063a\u0641-\u064a"
 
 KIND_WORDS: dict[str, str] = {
     "private": "private",
@@ -498,7 +501,7 @@ _NUM_WORDS: dict[str, int] = {
 # "then", "after that", "بعدين", "ثم": one message, several steps.
 _TURN_SPLIT = re.compile(
     r"\s*(?:,\s*)?(?:\band then\b|\bthen\b|\bafter that\b|\bafterwards\b|;|"
-    r"(?<![\u0600-\u06ff])(?:بعدين|وبعدين|ثم|وبعدها|بعدها|وبعد ذلك)(?![\u0600-\u06ff]))\s*"
+    r"(?<![" + _WB + r"])(?:بعدين|وبعدين|ثم|وبعدها|بعدها|وبعد ذلك)(?![" + _WB + r"]))\s*"
 )
 
 TAB_WORDS = {
@@ -522,6 +525,8 @@ TAB_WORDS = {
     "تقدير": "value",
     "التقدير": "value",
     "التسعير": "value",
+    "قدر": "value",
+    "قدّر": "value",
     "auction strategy": "pattern",
     "strategy": "pattern",
     "استراتيجية": "pattern",
@@ -568,7 +573,9 @@ TAB_WORDS = {
     "لوحة التنازل": "books",
     "ownership dashboard": "odesk",
     "grants and titled": "odesk",
+    "titled stock": "odesk",
     "لوحة الملكية": "odesk",
+    "التمليك والمخزون المملوك": "odesk",
     "التمليك والمخزون": "odesk",
     "ownership": "own",
     "mulkiya": "own",
@@ -734,9 +741,9 @@ def _fold(text: str) -> str:
 
 
 _WORD_RE = re.compile(
-    r"(?<![a-z0-9\u0600-\u06ff])(و?)("
+    r"(?<![" + _WB + r"])(و?)("
     + "|".join(sorted(map(re.escape, _NUM_WORDS), key=len, reverse=True))
-    + r")(?![a-z0-9\u0600-\u06ff])"
+    + r")(?![" + _WB + r"])"
 )
 
 
@@ -933,7 +940,7 @@ def parse_date(text: str, limits: dict | None = None, *, relative: bool = False)
         if name not in fold:
             continue
         # Short names ("اب", "mar") only as whole words, so "ابحث" is not August.
-        if len(name) <= 3 and not re.search(rf"(?<![a-z\u0600-\u06ff]){re.escape(name)}(?![a-z\u0600-\u06ff])", fold):
+        if len(name) <= 3 and not re.search(rf"(?<![a-z\u0621-\u063a\u0641-\u064a]){re.escape(name)}(?![a-z\u0621-\u063a\u0641-\u064a])", fold):
             continue
         # The day must be a 1-2 digit token: "july 2025" names a month and a year, not day 20.
         m = re.search(
@@ -1008,16 +1015,16 @@ def parse_kind(text: str) -> str | None:
 def wants_start_strategy(text: str) -> bool:
     """User wants to open Auction strategy, without naming a kind."""
     fold = _fold(text)
-    if re.search(r"\bauction\s*#?\s*\d", fold) or re.search(r"(?<![a-z0-9\u0600-\u06ff])(?:ال)?مزاد\s*#?\s*\d", fold):
+    if re.search(r"\bauction\s*#?\s*\d", fold) or re.search(rf"(?<![{_WB}])(?:ال)?مزاد\s*#?\s*\d", fold):
         return False
     token = re.sub(r"[!?.،,]+$", "", fold).strip()
     if token in {_fold(p) for p in ("المزاد", "مزاد", "auction", "the auction", "auctions")}:
         return True
     if any(_fold(p) in fold for p in START_STRATEGY_PHRASES):
         return True
-    sell = r"(?<![a-z0-9\u0600-\u06ff])(?:ال)?(?:بيع|ابيع|نبيع|sell|selling)(?![a-z0-9\u0600-\u06ff])"
-    auc = r"(?<![a-z0-9\u0600-\u06ff])(?:ال)?(?:مزاد|مزادات|auction|auctions)(?![a-z0-9\u0600-\u06ff])"
-    want = r"(?<![a-z0-9\u0600-\u06ff])(?:ارغب|اود|احب|ابغى|ابي|اريد|نريد|نود|want)(?![a-z0-9\u0600-\u06ff])"
+    sell = rf"(?<![{_WB}])(?:ال)?(?:بيع|ابيع|نبيع|sell|selling)(?![{_WB}])"
+    auc = rf"(?<![{_WB}])(?:ال)?(?:مزاد|مزادات|auction|auctions)(?![{_WB}])"
+    want = rf"(?<![{_WB}])(?:ارغب|اود|احب|ابغى|ابي|اريد|نريد|نود|want)(?![{_WB}])"
     if re.search(rf"{want}.{{0,32}}{sell}", fold):
         return True
     if re.search(rf"{sell}.{{0,40}}{auc}", fold) or re.search(rf"{auc}.{{0,40}}{sell}", fold):
@@ -1157,7 +1164,7 @@ def parse_auction_no(text: str) -> str | None:
     m = re.search(r"\bauction\s*#?\s*(\d{1,4})\b", fold)
     if m:
         return m.group(1)
-    m = re.search(r"\bمزاد\s*#?\s*(\d{1,4})\b", fold)
+    m = re.search(rf"(?<![{_WB}])(?:ال)?مزاد\s*#?\s*(\d{{1,4}})(?!\d)", fold)
     if m:
         return m.group(1)
     return None
@@ -1203,7 +1210,7 @@ def parse_mix_count(text: str) -> int | None:
 
 def parse_plate_q(text: str) -> str | None:
     fold = _fold(text)
-    m = re.search(r"\b(?:plate|لوحة|لوحه)\s*(\d{1,5})\b", fold)
+    m = re.search(rf"(?<![{_WB}])(?:ال)?(?:plate|لوحة|لوحه)\s*(\d{{1,5}})(?!\d)", fold)
     if m:
         return m.group(1)
     # isolated 1-5 digit token not part of a money/date
@@ -1211,13 +1218,25 @@ def parse_plate_q(text: str) -> str | None:
     cat = parse_category(text)
     if cat is not None:
         candidates = [c for c in candidates if int(c) != cat]
+    mo = parse_month_no(text)
+    if mo is not None:
+        month_names = [_fold(name) for name, n in MONTHS.items() if n == mo]
+        cleaned = []
+        for c in candidates:
+            dayish = len(c) <= 2 and any(
+                re.search(rf"(?<!\d){re.escape(c)}(?!\d)\s*(?:st|nd|rd|th)?\s*{re.escape(mn)}", fold) for mn in month_names
+            )
+            if dayish:
+                continue
+            cleaned.append(c)
+        candidates = cleaned
     if len(candidates) > 1:
         # "estimate 500 by march 2027": a year next to a month name or a time cue is not a plate.
-        has_month = parse_month_no(text) is not None
+        has_month = mo is not None
         kept = []
         for c in candidates:
             if len(c) == 4 and 1950 <= int(c) <= 2035:
-                cue = re.search(rf"(?:in|by|for|during|year|until|سنة|سنه|عام|في|خلال|حتى|لغاية)\s+{c}\b", fold)
+                cue = re.search(rf"(?:in|by|for|during|year|until|سنة|سنه|عام|في|خلال|حتى|لغاية|اعتبارا)\s+{c}\b", fold)
                 if has_month or cue:
                     continue
             kept.append(c)
@@ -1277,8 +1296,8 @@ _SHRUG_EXACT = {
 }
 
 _SHRUG_NEG_IMPORTANT = re.compile(
-    r"(?<![a-z0-9\u0600-\u06ff])(?:ليس(?:ت)?|مو|مش|ولا|غير)\s+(?:ب)?(?:مهما?|مهمه|يهم|فارقه?)"
-    r"(?![a-z0-9\u0600-\u06ff])"
+    rf"(?<![{_WB}])(?:ليس(?:ت)?|مو|مش|ولا|غير)\s+(?:ب)?(?:مهما?|مهمه|يهم|فارقه?)"
+    rf"(?![{_WB}])"
 )
 _SHRUG_EN = re.compile(
     r"(?:\b(?:it'?s|thats|that's|this is)\s+)?(?:not|isnt|isn't)\s+(?:that\s+|really\s+)?(?:important|bothered)\b"
@@ -1451,16 +1470,62 @@ def is_proceed(text: str) -> bool:
     return any(_fold(p) in fold for p in PROCEED_PHRASES)
 
 
+_OWN_TOPIC_COMMITTEE = (
+    "committee",
+    "after the committee",
+    "committee votes",
+    "the chairman",
+    "director general",
+    "تصويت اللجنه",
+    "تصويت اللجنة",
+    "ماذا يحدث بعد",
+    "بعد تصويت",
+    "المدير العام",
+    "الرئيس يعتمد",
+)
+_OWN_TOPIC_MULTIPLIER = (
+    "ownership multiplier",
+    "the multiplier",
+    "مضاعف التملك",
+    "مضاعف الملكيه",
+    "مضاعف الملكية",
+)
+_OWN_TOPIC_FORMULA = (
+    "ownership price",
+    "how is the ownership",
+    "how is the ownership price",
+    "سعر التملك",
+    "كيف يحسب",
+    "كيف يُحسب",
+    "معادلة التملك",
+    "معادله التملك",
+)
+
+
+def parse_own_topic(text: str) -> str | None:
+    """Mulkiya workflow help — not Ownership Dashboard (grants / titled stock)."""
+    fold = _fold(text)
+    if any(_fold(p) in fold for p in _OWN_TOPIC_COMMITTEE):
+        return "committee"
+    if any(_fold(p) in fold for p in _OWN_TOPIC_MULTIPLIER):
+        return "multiplier"
+    if any(_fold(p) in fold for p in _OWN_TOPIC_FORMULA):
+        return "formula"
+    return None
+
+
 def parse_tab(text: str) -> str | None:
     fold = re.sub(r"[?!؟،,.;:]+", " ", _fold(text))
     for phrase, tab in sorted(TAB_WORDS.items(), key=lambda kv: -len(kv[0])):
         if phrase == "valuat":
             # Prefix of valuate/valuation, not a substring of evaluator/evaluation.
-            if re.search(r"(?<![a-z\u0600-\u06ff])valuat(?!or|ion)", fold):
+            if re.search(rf"(?<![a-z\u0621-\u063a\u0641-\u064a])valuat(?!or|ion)", fold):
                 return tab
             continue
         if _phrase_in(fold, phrase):
             return tab
+    if parse_own_topic(text):
+        return "own"
     return None
 
 
@@ -1742,7 +1807,10 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
         any(_fold(p) in fold for p in ("past sales", "sold", "البيوع", "المبيعات", "past sale"))
         or ("المباع" in fold and "غير" not in fold)
     ) and not unsoldish and not targetish
-    estimateish = any(p in fold for p in ("estimate", "value this", "value ", "قدّر", "قدر ", "قدر السعر", "سعر اللوح"))
+    estimateish = any(
+        _fold(p) in fold
+        for p in ("estimate", "value this", "value ", "قدّر", "قدر ", "قدر السعر", "سعر اللوح", "تقدر")
+    )
     valuing = any(
         p in fold
         for p in (
@@ -1772,7 +1840,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
             "تخمين",
         )
     )
-    auction_hit = bool(re.search(r"\bauction\s*#?\s*\d", fold) or re.search(r"\bمزاد\s*#?\s*\d", fold))
+    auction_hit = bool(re.search(r"\bauction\s*#?\s*\d", fold) or re.search(rf"(?<![{_WB}])(?:ال)?مزاد\s*#?\s*\d", fold))
     wantish = any(
         p in fold
         for p in (
@@ -2003,7 +2071,7 @@ def parse_month_no(text: str) -> int | None:
     fold = _fold(text)
     for name, mo in sorted(MONTHS.items(), key=lambda kv: -len(kv[0])):
         nf = _fold(name)
-        if not re.search(rf"(?<![a-z\u0600-\u06ff]){re.escape(nf)}(?![a-z\u0600-\u06ff])", fold):
+        if not re.search(rf"(?<![{_WB}]){re.escape(nf)}(?![{_WB}])", fold):
             continue
         if nf == "may" and not re.search(r"\d|month|شهر", fold):
             continue  # "may" is usually the verb
@@ -2029,6 +2097,12 @@ def parse_sort(text: str) -> str | None:
         "اعلى سعر",
         "من الاغلى",
         "من الأغلى",
+        "من الاعلي",
+        "الاعلي سعرا",
+        "الاعلى سعرا",
+        "الاعلي سعرا",
+        "مرتبه من الاعلي",
+        "مرتبة من الأعلى",
     )
     newest = ("newest", "most recent", "الاحدث", "احدث", "الاخيره", "من الاحدث", "من الأحدث")
     if any(_fold(p) in fold for p in price):
@@ -2069,7 +2143,11 @@ _MARKET_GROUPS = {
 
 def parse_market_group(text: str) -> str | None:
     fold = _fold(text)
-    if not any(p in fold for p in ("group", "break down", "breakdown", "split by", "by ", "حسب", "تجميع", "categories", "الفئات")):
+    if not (
+        any(p in fold for p in ("group", "break down", "breakdown", "split by", "by ", "حسب", "تجميع", "categories", "الفئات"))
+        or _phrase_in(fold, "جمع")
+    ):
+        return None
         return None
     for group, words in _MARKET_GROUPS.items():
         if any(w in fold for w in words):
@@ -2135,7 +2213,7 @@ def _phrase_in(fold: str, phrase: str) -> bool:
     nf = _fold(phrase)
     if not nf:
         return False
-    return bool(re.search(rf"(?<![a-z0-9\u0600-\u06ff])(?:ال)?{re.escape(nf)}(?![a-z0-9\u0600-\u06ff])", fold))
+    return bool(re.search(rf"(?<![{_WB}])(?:ال)?{re.escape(nf)}(?![{_WB}])", fold))
 
 
 def wants_reset(text: str) -> bool:
@@ -2552,6 +2630,7 @@ def extract_entities(text: str, ui_state: dict[str, Any] | None = None) -> dict[
         "proceed": is_proceed(raw),
         "smalltalk": is_smalltalk(raw),
         "wizard_step": wizard_step,
+        "own_topic": parse_own_topic(raw),
         "normalized_text": ascii_digits(raw),
     }
     bind_screen_intent(out, raw)

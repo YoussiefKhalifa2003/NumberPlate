@@ -20,6 +20,7 @@ from .normalize import (
     is_shrug,
     looks_like_question,
     parse_mix_count,
+    parse_own_topic,
     parse_tab,
     split_turns,
     wants_export,
@@ -652,8 +653,8 @@ _EXPORT_WORDS = ("export", "download", "excel", "xlsx", "تصدير", "صدر", 
 
 def _says_build(text: str) -> bool:
     """An explicit build request, as opposed to a bare 'yes' or 'ok'."""
-    low = (text or "").strip().lower()
-    return any(w in low for w in _BUILD_WORDS)
+    fold = _fold(text)
+    return any(_fold(w) in fold for w in _BUILD_WORDS)
 
 
 def _says_export(text: str) -> bool:
@@ -878,12 +879,66 @@ _TAB_LABEL = {
 }
 
 
-def _nav_reply(lang: str, dest: str) -> str:
+_OWN_HELP = {
+    "en": {
+        "formula": (
+            "You're on Ownership — the mulkiya workflow, not Ownership Dashboard. "
+            "With Across categories off, a plate is priced only from previous sales in that category; if there are none, there is no price. "
+            "Turn Across categories on to fill from other categories or the auction model. Ownership price is that times the multiplier."
+        ),
+        "multiplier": (
+            "The multiplier is the share applied to the evaluation price. "
+            "ITC admin sets the allowed percentages. Ownership price = evaluation × that percent. "
+            "This is on Ownership, not Ownership Dashboard."
+        ),
+        "committee": (
+            "The committee votes once on the pack. Every pack still goes to the Director General, even if they decline. "
+            "The chairman's accept is what approves it. A decline does not return it to the evaluator. "
+            "This is Ownership (mulkiya), not Ownership Dashboard."
+        ),
+    },
+    "ar": {
+        "formula": (
+            "أنت في الملكية — سير التملك، وليست لوحة الملكية. "
+            "مع إيقاف عبر الفئات يُسعَّر السطر فقط من مبيعات هذه الفئة، وإن لم توجد فلا سعر. "
+            "فعّل عبر الفئات لتعبئة السعر من فئات أخرى أو من نموذج المزاد. سعر التملك هو التقييم × المضاعف."
+        ),
+        "multiplier": (
+            "مضاعف التملك هو الحصة التي تُضرب في سعر التقييم. "
+            "مشرف المركز يحدد النسب المسموحة. سعر التملك = التقييم × هذه النسبة. "
+            "هذا في شاشة الملكية، وليس لوحة الملكية."
+        ),
+        "committee": (
+            "تصوّت اللجنة مرة واحدة على الحزمة. كل حزمة تذهب بعد ذلك إلى المدير العام حتى لو رفضوا. "
+            "موافقة الرئيس هي التي تعتمدها. الرفض لا يُرجعها إلى المقيّم. "
+            "هذه شاشة الملكية (التملك)، وليست لوحة الملكية."
+        ),
+    },
+}
+
+
+def _own_help_reply(lang: str, text: str) -> str:
+    pack = _OWN_HELP["ar" if lang == "ar" else "en"]
+    topic = parse_own_topic(text)
+    if topic and topic in pack:
+        return pack[topic]
+    return ack_text(lang, "own")
+
+
+def _nav_reply(lang: str, dest: str, text: str = "") -> str:
     if dest == "own":
-        return ack_text(lang, "own")
+        return _own_help_reply(lang, text)
     name = _TAB_LABEL["ar" if lang == "ar" else "en"].get(dest, dest)
+    if dest == "odesk":
+        if lang == "ar":
+            return f"تفضل، هذه {name}: التمليك والمخزون المملوك حسب الشهر، بلا أسعار. سير المقيّم واللجنة في شاشة الملكية."
+        return f"Here you go — {name}: grants and titled stock by month, no prices. The evaluator and committee sit on Ownership."
+    if dest == "books":
+        if lang == "ar":
+            return f"تفضل، هذه {name}: المخزون المملوك والتمليك والتنازل — بلا أسعار."
+        return f"Here you go — {name}: titled stock, grants, and transfers — no prices."
     if lang == "ar":
-        this = "هذا" if dest in ("market", "value", "pattern") else "هذه"
+        this = "هذا" if dest in ("value", "pattern") else "هذه"
         return f"تفضل، {this} {name}."
     return f"Here you go — {name}."
 
@@ -2097,8 +2152,8 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     if dest_nav and dest_nav != "pattern":
         confirm = False
         dead = {ack_text(lang, "done"), ack_text(lang, "strategy"), "ماشي.", "ماشي", "تم.", "تم"}
-        if not reply or str(reply).strip() in dead or reply in wizard_questions:
-            reply = _nav_reply(lang, dest_nav)
+        if dest_nav == "own" or not reply or str(reply).strip() in dead or reply in wizard_questions:
+            reply = _nav_reply(lang, dest_nav, user_text)
         ask = None
 
     plan = PlanOut(
@@ -2167,14 +2222,15 @@ def _finalize(
         if plan.reply in wizard_asks(lang):
             plan.reply = raw_reply if raw_reply not in wizard_asks(lang) else ""
     dest = next((getattr(a, "tab", None) for a in plan.actions if a.name == "navigate"), None)
-    if dest and dest != "pattern" and (not plan.reply or _is_dead_ack(plan.reply, lang)):
-        plan.reply = _nav_reply(lang, dest)
+    if dest == "own" or (dest and dest != "pattern" and (not plan.reply or _is_dead_ack(plan.reply, lang))):
+        if dest:
+            plan.reply = _nav_reply(lang, dest, user_text)
     if not plan.reply:
         if entities.get("smalltalk"):
             plan.reply = raw_reply
         else:
             plan.reply = plan.ask or _ack(lang, plan.actions, str(ui_state.get("tab") or ""))
-    _ban_dead_ack(plan, lang, ui_state, entities, missing, last_ask)
+    _ban_dead_ack(plan, lang, ui_state, entities, missing, last_ask, user_text)
     return _stamp_ask_key(plan, lang)
 
 
@@ -2194,15 +2250,17 @@ def _ban_dead_ack(
     entities: dict[str, Any],
     missing: list[str],
     last_ask: str | None,
+    user_text: str = "",
 ) -> None:
     """Never leave a lone ماشي/تم with nothing for the page to do."""
     if entities.get("smalltalk"):
         return
     dest = next((getattr(a, "tab", None) for a in plan.actions if a.name == "navigate"), None)
-    if dest and dest != "pattern" and (not plan.reply or _is_dead_ack(plan.reply, lang)):
-        plan.reply = _nav_reply(lang, dest)
-        plan.ask = None
-        return
+    if dest == "own" or (dest and dest != "pattern" and (not plan.reply or _is_dead_ack(plan.reply, lang))):
+        if dest:
+            plan.reply = _nav_reply(lang, dest, user_text)
+            plan.ask = None
+            return
     if plan.actions:
         return
     if plan.reply and not _is_dead_ack(plan.reply, lang):

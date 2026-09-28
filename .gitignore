@@ -16,19 +16,8 @@ env/
 # Office lock files
 ~$*
 
-# Client data. Kept on the machine that runs the desk, never in git.
-translated_files/
-*.xlsx
-*.docx
-
-# Runtime ownership files (sample settings and sales stay in the repo)
+# Chat debug and local sales overrides. Workbooks and ownership JSON ship with the desk.
 data/uncovered_turns.jsonl
-data/mulkiya/letters/
-data/mulkiya/requests.json
-data/mulkiya/evaluations.json
-data/mulkiya/adtr.json
-data/mulkiya/sms.json
-data/mulkiya/events.json
 data/mulkiya/*.tmp
 data/manual_sales.json
 

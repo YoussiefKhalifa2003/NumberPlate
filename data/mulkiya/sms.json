@@ -1,0 +1,173 @@
+[
+  {
+    "at": "2026-09-16T11:24:39Z",
+    "request_id": "mk-f77db0e97a",
+    "plate": "1221",
+    "category_id": 4,
+    "price": 33000,
+    "message": "Ownership of plate 1221 category 4 is approved at AED 33,000. (POC SMS stub)",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-16T11:44:12Z",
+    "request_id": "mk-a5f4e6023f",
+    "plate": "1221",
+    "category_id": 4,
+    "price": 33000,
+    "message": "Ownership of plate 1221 category 4 is approved at AED 33,000. (POC SMS stub)",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-23T05:49:52Z",
+    "request_id": "mk-185d9e438f",
+    "plate": "2003",
+    "category_id": 8,
+    "price": 28375,
+    "message": "Ownership of plate 2003 category 8 is approved at AED 28,375. (POC SMS stub)",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-23T06:57:43Z",
+    "request_id": "mk-d0b655a08d",
+    "plate": "1221",
+    "category_id": 4,
+    "price": 33000,
+    "message": "Ownership of plate 1221 category 4 is approved at AED 33,000. (POC SMS stub)",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T08:38:56Z",
+    "evaluation_id": "ev-8a3bebbacc",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "message": "Pattern palindrome evaluation approved for 1628 plates at AED 44,208,750. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T09:06:02Z",
+    "evaluation_id": "ev-0ab49c77f7",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "message": "Pattern palindrome evaluation approved for 1628 plates at AED 44,208,750. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T17:23:16Z",
+    "evaluation_id": "ev-10c0894c06",
+    "pattern": "year",
+    "n": 86,
+    "price": 3242500,
+    "message": "Pattern year evaluation approved for 86 plates at AED 3,242,500. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T17:40:30Z",
+    "evaluation_id": "ev-812f2ffcc8",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "message": "Pattern palindrome evaluation approved for 1628 plates at AED 44,208,750. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T18:09:01Z",
+    "evaluation_id": "ev-362988d8fe",
+    "pattern": "round",
+    "n": 5,
+    "price": 300000,
+    "message": "Pattern round evaluation approved for 5 plates at AED 300,000. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T05:19:28Z",
+    "evaluation_id": "ev-5077721927",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "message": "Pattern palindrome evaluation approved for 1628 plates at AED 44,208,750. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T05:39:56Z",
+    "evaluation_id": "ev-9aca63d7c0",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "message": "Pattern palindrome evaluation approved for 1628 plates at AED 44,208,750. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T06:42:19Z",
+    "evaluation_id": "ev-68fe705bae",
+    "pattern": "palindrome",
+    "n": 92,
+    "price": 3220000,
+    "message": "Pattern palindrome evaluation approved for 92 plates at AED 3,220,000. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:17:50Z",
+    "evaluation_id": "ev-ae4691f1d2",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "message": "Pattern palindrome evaluation approved for 989 plates at AED 18,483,758. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:21:50Z",
+    "evaluation_id": "ev-3a3b104d86",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "message": "Pattern palindrome evaluation approved for 989 plates at AED 18,483,758. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:29:53Z",
+    "evaluation_id": "ev-90855e543c",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "message": "Pattern palindrome evaluation approved for 989 plates at AED 18,483,758. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:33:03Z",
+    "evaluation_id": "ev-8afecd5117",
+    "pattern": "palindrome",
+    "n": 1464,
+    "price": 54764823,
+    "message": "Pattern palindrome evaluation approved for 1464 plates at AED 54,764,823. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:38:27Z",
+    "evaluation_id": "ev-03ad99e95c",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "message": "Pattern palindrome evaluation approved for 989 plates at AED 18,483,758. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:49:50Z",
+    "evaluation_id": "ev-bbc49c33b0",
+    "pattern": "palindrome",
+    "n": 92,
+    "price": 3481900,
+    "message": "Pattern palindrome evaluation approved for 92 plates at AED 3,481,900. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T08:12:33Z",
+    "evaluation_id": "ev-19d43d8c0e",
+    "pattern": "palindrome",
+    "n": 92,
+    "price": 3481900,
+    "message": "Pattern palindrome evaluation approved for 92 plates at AED 3,481,900. Recorded here, not yet sent to ADTR.",
+    "source": "poc_stub"
+  }
+]

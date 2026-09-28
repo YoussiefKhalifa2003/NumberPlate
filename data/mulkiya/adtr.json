@@ -1,0 +1,211 @@
+[
+  {
+    "at": "2026-09-16T11:24:39Z",
+    "request_id": "mk-f77db0e97a",
+    "plate": "1221",
+    "category_id": 4,
+    "pattern": "palindrome",
+    "price": 33000,
+    "years": 5,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-16T11:44:12Z",
+    "request_id": "mk-a5f4e6023f",
+    "plate": "1221",
+    "category_id": 4,
+    "pattern": "palindrome",
+    "price": 33000,
+    "years": 5,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-23T05:49:52Z",
+    "request_id": "mk-185d9e438f",
+    "plate": "2003",
+    "category_id": 8,
+    "pattern": "year",
+    "price": 28375,
+    "years": 5,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-23T06:57:43Z",
+    "request_id": "mk-d0b655a08d",
+    "plate": "1221",
+    "category_id": 4,
+    "pattern": "palindrome",
+    "price": 33000,
+    "years": 5,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T08:38:56Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-8a3bebbacc",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T09:06:02Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-0ab49c77f7",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T17:23:16Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-10c0894c06",
+    "pattern": "year",
+    "n": 86,
+    "price": 3242500,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T17:40:30Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-812f2ffcc8",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-27T18:09:01Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-362988d8fe",
+    "pattern": "round",
+    "n": 5,
+    "price": 300000,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T05:19:28Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-5077721927",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T05:39:56Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-9aca63d7c0",
+    "pattern": "palindrome",
+    "n": 1628,
+    "price": 44208750,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T06:42:19Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-68fe705bae",
+    "pattern": "palindrome",
+    "n": 92,
+    "price": 3220000,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:17:50Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-ae4691f1d2",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:21:50Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-3a3b104d86",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:29:53Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-90855e543c",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:33:03Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-8afecd5117",
+    "pattern": "palindrome",
+    "n": 1464,
+    "price": 54764823,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:38:27Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-03ad99e95c",
+    "pattern": "palindrome",
+    "n": 989,
+    "price": 18483758,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T07:49:50Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-bbc49c33b0",
+    "pattern": "palindrome",
+    "n": 92,
+    "price": 3481900,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  },
+  {
+    "at": "2026-09-28T08:12:33Z",
+    "kind": "evaluation",
+    "evaluation_id": "ev-19d43d8c0e",
+    "pattern": "palindrome",
+    "n": 92,
+    "price": 3481900,
+    "years": 3,
+    "multiplier_pct": 25,
+    "source": "poc_stub"
+  }
+]

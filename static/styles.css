@@ -6202,6 +6202,36 @@ html.market-night .ai-panel {
   max-width: 100%;
   margin: 0;
 }
+.own-lookup-go {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.own-lookup-go .own-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 160px;
+  max-width: 280px;
+}
+.own-lookup-go .stamp {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  height: 38px;
+  padding: 0 16px;
+}
+.own-catalog-filters {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 12px;
+}
+.own-catalog-filters .own-field {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+}
 .own-lookup .table-hint,
 .own-lookup .own-empty {
   flex: 1 0 100%;
@@ -6243,6 +6273,56 @@ html.market-night .ai-panel {
   font-weight: 600;
   color: var(--muted);
 }
+.own-checks { min-width: 0; }
+.own-check-drop { position: relative; }
+.own-check-drop summary {
+  cursor: pointer;
+  list-style: none;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 8px 32px 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background-color: var(--field);
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237b8a86' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 12px;
+}
+html[dir="rtl"] .own-check-drop summary { background-position: left 11px center; padding: 8px 12px 8px 32px; }
+.own-check-drop summary::-webkit-details-marker { display: none; }
+.own-check-drop .check-pop {
+  position: absolute;
+  z-index: 8;
+  inset-inline-start: 0;
+  top: 100%;
+  margin-top: 4px;
+  min-width: 100%;
+  max-height: 260px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.own-check-drop .check-opt {
+  font-weight: 500;
+  color: var(--ink);
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.own-check-drop .check-opt:hover { background: color-mix(in srgb, var(--red) 8%, var(--paper)); }
+html.market-night .own-check-drop .check-pop { background: var(--paper-2, var(--paper)); }
 .own-field input,
 .own-field select,
 .own-field textarea,
@@ -6269,7 +6349,15 @@ table.ledger.own-table td.own-plate-cell {
   min-width: 148px;
 }
 table.ledger.own-table tbody tr { cursor: pointer; }
-table.ledger.own-table td { vertical-align: middle; }
+table.ledger.own-table td.paid .own-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--muted);
+  white-space: normal;
+}
 table.ledger.own-table th:nth-child(2),
 table.ledger.own-table td:nth-child(2) {
   width: 18%;
@@ -7229,9 +7317,50 @@ html.market-night #panel-market #block-kinds .pie-item.is-hot {
 .month-bars.is-hot, .month-bars:hover { background: rgba(31, 111, 91, 0.1); transform: translateY(-4px); }
 @keyframes rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 .pair-stock { background: #1f6f5b; }
-.odesk-month-layout { display: grid; grid-template-columns: 1fr 220px; gap: 16px; align-items: start; }
-.odesk-callout { min-height: 160px; display: flex; flex-direction: column; justify-content: center; }
-.odesk-callout strong { font-size: 2rem; }
+.odesk-month-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 240px);
+  gap: 18px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.odesk-callout {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: color-mix(in srgb, #0d9488 8%, var(--paper, #fff));
+  border: 1px solid color-mix(in srgb, #0d9488 18%, var(--rule, #e5e7eb));
+}
+.odesk-callout b {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--dash-ink, var(--ink));
+}
+.odesk-callout strong {
+  font-family: var(--display, Manrope, "IBM Plex Sans", sans-serif);
+  font-size: 1.85rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  margin: 4px 0 2px;
+}
+.odesk-callout p {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted, #64748b);
+}
+@media (max-width: 900px) {
+  .odesk-month-layout { grid-template-columns: 1fr; }
+}
 .odesk-kpis { grid-template-columns: repeat(3, 1fr); }
 .split-visual { display: grid; grid-template-columns: 180px 1fr; gap: 12px; align-items: center; }
 .fact-row, .month-bars { border: 0; background: transparent; text-align: start; cursor: pointer; }
@@ -7581,30 +7710,7 @@ html[lang="ar"] .insight-kicker { letter-spacing: 0; }
   min-height: 0;
   padding: 16px 18px 16px;
 }
-#panel-odesk #odesk-months { flex: 1; min-height: 220px; }
-.odesk-keys-card {
-  margin: 0 0 12px;
-  padding: 16px 18px 14px;
-}
-.odesk-keys-card > h2 { margin: 0 0 10px; }
-#panel-odesk #odesk-insights {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  min-height: 0;
-}
-#panel-odesk #odesk-insights .insight-item {
-  height: auto;
-  min-height: 0;
-  padding: 12px 14px;
-}
-#panel-odesk #odesk-insights .insight-item p {
-  font-size: 12.5px;
-  line-height: 1.4;
-}
-@media (max-width: 1100px) {
-  #panel-odesk #odesk-insights { grid-template-columns: 1fr 1fr; }
-}
+#panel-odesk #odesk-months { min-height: 220px; }
 #panel-odesk .combo-svg { max-height: none; }
 .mix-kpis {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -8187,13 +8293,13 @@ html.market-night .fvenn-tile span { color: var(--muted); }
 .dash-page .hbar b { height: 10px; background: var(--dash-teal); border-radius: 99px; display: block; transform-origin: left; animation: grow-x .7s cubic-bezier(.22,.8,.2,1); }
 .dash-page .hbar em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--dash-ink); text-align: end; }
 .dash-page .hbar small { display: block; font-size: 10px; font-weight: 500; color: var(--dash-muted); }
-.dash-page .hbar.is-on { background: #ecfdf5; }
-.dash-page .hbar:hover, .dash-page .hbar.is-hot { background: #f8fafc; transform: none; }
+.dash-page .hbar.is-on { background: color-mix(in srgb, var(--brand-3) 14%, var(--paper)); }
+.dash-page .hbar:hover, .dash-page .hbar.is-hot { background: color-mix(in srgb, var(--brand-3) 10%, var(--paper)); transform: none; }
 .hbar-list.is-hovering .hbar:not(.is-hot) { opacity: 0.42; }
 html[dir="rtl"] .dash-page .hbar b { transform-origin: right; }
 @keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .dash-page .combo-row { padding: 8px 10px; border-radius: 10px; border-bottom: 0; }
-.dash-page .combo-row:hover { background: #f8fafc; }
+.dash-page .combo-row:hover { background: color-mix(in srgb, var(--brand-3) 10%, var(--paper)); }
 .dash-page .combo-group h3 { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
 .dash-page .combo-list { max-height: 280px; }
 .dash-page .books-line-card {
@@ -8245,16 +8351,33 @@ html[dir="rtl"] .dash-page .hbar b { transform-origin: right; }
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--dash-muted);
-  background: #f8fafc;
+  background: var(--paper-2);
 }
 .dash-page table.books-table td { padding: 12px 14px; }
-.dash-page .book-row:hover { background: #f8fafc; }
+.dash-page .book-row:hover,
+.dash-page .book-row.is-open {
+  background: color-mix(in srgb, var(--brand-3) 12%, var(--paper));
+  color: var(--ink);
+}
 .dash-page .file-cite { color: var(--dash-muted); font-size: 12px; }
 
 html.market-night .dash-page {
   --dash-line: var(--rule);
   --dash-muted: var(--muted);
   --dash-ink: var(--ink);
+}
+html.market-night .dash-page .book-row:hover,
+html.market-night .dash-page .book-row.is-open,
+html.market-night .dash-page .hbar:hover,
+html.market-night .dash-page .hbar.is-hot,
+html.market-night .dash-page .hbar.is-on,
+html.market-night .dash-page .combo-row:hover {
+  background: color-mix(in srgb, var(--brand-3) 16%, var(--paper));
+  color: var(--ink);
+}
+html.market-night .dash-page table.books-table th {
+  background: var(--paper-2);
+  color: var(--muted);
 }
 html.market-night #panel-odesk.dash-page,
 html.market-night #panel-books.dash-page { background: var(--bg); }
@@ -8280,6 +8403,10 @@ html.market-night .dash-page .story-controls select {
   color: var(--ink);
 }
 html.market-night .garea-year { color: var(--muted); border-bottom-color: color-mix(in srgb, #2dd4bf 32%, transparent); }
+html.market-night .odesk-callout {
+  background: color-mix(in srgb, #0d9488 14%, var(--paper));
+  border-color: var(--rule);
+}
 html.market-night .kpi-fact,
 html.market-night .kpi-expand-close { background: var(--field); border-color: var(--rule); color: var(--ink); }
 html.market-night .kpi-act { background: var(--paper); border-color: var(--rule); color: var(--ink); }

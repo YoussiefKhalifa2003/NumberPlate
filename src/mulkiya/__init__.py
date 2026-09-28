@@ -1,4 +1,4 @@
-"""Mulkiya (plate ownership) workflow. Sample history only — never the auction sold book."""
+"""Mulkiya (plate ownership) workflow."""
 
 from .evaluations import (
     EvaluationError,

@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app133" />
-  <link rel="stylesheet" href="/static/theme.css?v=t10" />
+  <link rel="stylesheet" href="/static/styles.css?v=app139" />
+  <link rel="stylesheet" href="/static/theme.css?v=t16" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -23,8 +23,17 @@
   <div class="app-shell">
     <aside class="app-side" id="app-side">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">P</span>
-        <span class="brand-name" data-i18n="brand">Plates</span>
+        <img
+          class="brand-logo"
+          src="/static/brand/tatweer-logo.png"
+          alt="Tatweer"
+          width="480"
+          height="289"
+        />
+        <span class="brand-app">
+          <span class="brand-mark" aria-hidden="true">P</span>
+          <span class="brand-name" data-i18n="brand">Plates</span>
+        </span>
       </div>
       <nav class="app-nav" role="tablist">
         <p class="nav-label" data-i18n="nav_sec_insights">Insights</p>
@@ -218,10 +227,11 @@
             <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYYX)</option>
             <option value="round" data-i18n="pat_round">Round (X000)</option>
             <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
-            <option value="paired" data-i18n="pat_paired">Paired 4-digit (XXYY)</option>
+            <option value="paired" data-i18n="pat_paired">Paired (XXYY)</option>
+            <option value="alternating" data-i18n="pat_alternating">Alternating (XYXY)</option>
             <option value="year" data-i18n="pat_year">Looks like a year</option>
             <option value="run" data-i18n="pat_run">Run of identical digits (XXXY)</option>
-            <option value="combination" data-i18n="pat_combination">Combination</option>
+            <option value="combination" data-i18n="pat_combination">Meaningful numbers</option>
             <option value="other" data-i18n="pat_other">No special pattern</option>
           </select>
         </label>
@@ -320,8 +330,8 @@
         <div class="chart-block combos-card" id="combos-card">
           <div class="combos-head">
             <div>
-              <h2 data-i18n="combos_title">Known combinations</h2>
-              <p class="chart-lead" data-i18n="books_words_lead">These are the combinations from the client list. If the number sold at auction, the price is the highest sale. If it never sold, it is not in the sold file.</p>
+              <h2 data-i18n="combos_title">Meaningful numbers</h2>
+              <p class="chart-lead" data-i18n="books_words_lead">These are numbers from the client list that have a meaning. If the number sold at auction, the price is the highest sale. If it never sold, it is not in the sold file.</p>
             </div>
             <p class="combos-stat" id="combos-stat"></p>
           </div>
@@ -392,10 +402,11 @@
             <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYYX)</option>
             <option value="round" data-i18n="pat_round">Round (X000)</option>
             <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
-            <option value="paired" data-i18n="pat_paired">Paired 4-digit (XXYY)</option>
+            <option value="paired" data-i18n="pat_paired">Paired (XXYY)</option>
+            <option value="alternating" data-i18n="pat_alternating">Alternating (XYXY)</option>
             <option value="year" data-i18n="pat_year">Looks like a year</option>
             <option value="run" data-i18n="pat_run">Run of identical digits (XXXY)</option>
-            <option value="combination" data-i18n="pat_combination">Combination</option>
+            <option value="combination" data-i18n="pat_combination">Meaningful numbers</option>
             <option value="other" data-i18n="pat_other">No special pattern</option>
           </select>
         </label>
@@ -482,10 +493,11 @@
               <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYYX)</option>
               <option value="round" data-i18n="pat_round">Round (X000)</option>
               <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
-              <option value="paired" data-i18n="pat_paired">Paired 4-digit (XXYY)</option>
+              <option value="paired" data-i18n="pat_paired">Paired (XXYY)</option>
+              <option value="alternating" data-i18n="pat_alternating">Alternating (XYXY)</option>
               <option value="year" data-i18n="pat_year">Looks like a year</option>
               <option value="run" data-i18n="pat_run">Run of identical digits (XXXY)</option>
-              <option value="combination" data-i18n="pat_combination">Combination</option>
+              <option value="combination" data-i18n="pat_combination">Meaningful numbers</option>
               <option value="other" data-i18n="pat_other">No special pattern</option>
             </select>
           </label>
@@ -629,7 +641,7 @@
                 <span class="sk-idx">02</span>
                 <div>
                   <h2 class="sk-card-title" data-i18n="pattern_step1">Which numbers</h2>
-                  <p class="sk-lead" data-i18n="pattern_step1_lead">Palindrome (XYYX), all same digits, round (X000), sequence (1234), paired (XXYY, XYXY, XYYX), a year, a run (XXXY), a known combination, or any distinctive.</p>
+                  <p class="sk-lead" data-i18n="pattern_step1_lead">Palindrome (XYYX), all same digits, round (X000), sequence (1234), paired (XXYY), alternating (XYXY), a year, a run (XXXY), a meaningful number, or any distinctive.</p>
                 </div>
               </header>
               <div class="sk-pats" id="pattern-prefer" role="group" data-i18n-aria="strategy_prefer">
@@ -655,8 +667,13 @@
                 </button>
                 <button type="button" class="sk-pat" data-pat="paired" aria-pressed="false">
                   <span class="sk-pat-num">1 1 2 2</span>
-                  <strong data-i18n="pat_paired">Paired 4-digit (XXYY)</strong>
-                  <em data-i18n="pat_pair_lead">XXYY, XYXY, or XYYX</em>
+                  <strong data-i18n="pat_paired">Paired (XXYY)</strong>
+                  <em data-i18n="pat_pair_lead">Two pairs of digits, like 1122.</em>
+                </button>
+                <button type="button" class="sk-pat" data-pat="alternating" aria-pressed="false">
+                  <span class="sk-pat-num">1 2 1 2</span>
+                  <strong data-i18n="pat_alternating">Alternating (XYXY)</strong>
+                  <em data-i18n="pat_alt_lead">Repeating pair, like 1212.</em>
                 </button>
                 <button type="button" class="sk-pat" data-pat="year" aria-pressed="false">
                   <span class="sk-pat-num">2 0 0 3</span>
@@ -670,7 +687,7 @@
                 </button>
                 <button type="button" class="sk-pat" data-pat="combination" aria-pressed="false">
                   <span class="sk-pat-num">8 0 5 5</span>
-                  <strong data-i18n="pat_combination">Combination</strong>
+                  <strong data-i18n="pat_combination">Meaningful numbers</strong>
                   <em data-i18n="pat_combo_lead">Known number with a meaning</em>
                 </button>
                 <button type="button" class="sk-pat sk-pat-any" data-pat="any" aria-pressed="false">
@@ -956,11 +973,12 @@
             <option value="repdigit" data-i18n="pat_repdigit">All same digits (XXX)</option>
             <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYYX)</option>
             <option value="round" data-i18n="pat_round">Round (X000)</option>
-            <option value="paired" data-i18n="pat_paired">Paired 4-digit (XXYY)</option>
+            <option value="paired" data-i18n="pat_paired">Paired (XXYY)</option>
+            <option value="alternating" data-i18n="pat_alternating">Alternating (XYXY)</option>
             <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
             <option value="year" data-i18n="pat_year">Looks like a year</option>
             <option value="run" data-i18n="pat_run">Run of identical digits (XXXY)</option>
-            <option value="combination" data-i18n="pat_combination">Combination</option>
+            <option value="combination" data-i18n="pat_combination">Meaningful numbers</option>
             <option value="other" data-i18n="pat_other">No special pattern</option>
           </select>
         </label>
@@ -1030,10 +1048,6 @@
         <p class="dash-updated" id="odesk-updated"></p>
       </div>
       <div class="kpi-strip" id="odesk-kpis"></div>
-      <aside class="dash-card odesk-keys-card">
-        <h2 data-i18n="odesk_keys">Key insights</h2>
-        <div id="odesk-insights" class="insight-list"></div>
-      </aside>
       <section class="mix-block" id="odesk-mix">
         <div class="mix-head">
           <div>
@@ -1063,7 +1077,7 @@
             <div class="dash-card-head">
               <div>
                 <h2 data-i18n="mix_pat">By pattern</h2>
-                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Combinations sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Meaningful numbers sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
               </div>
             </div>
             <div id="odesk-mix-pat" class="chart-fill"></div>
@@ -1088,7 +1102,10 @@
               <p class="chart-lead" data-i18n="odesk_months_lead">Every chip is a month and a year. Click to pin it.</p>
             </div>
           </div>
-          <div id="odesk-months" class="chart-fill"></div>
+          <div class="odesk-month-layout">
+            <div id="odesk-months" class="chart-fill"></div>
+            <aside id="odesk-month-note" class="odesk-callout" aria-live="polite"></aside>
+          </div>
         </section>
       </div>
     </section>
@@ -1163,7 +1180,7 @@
             <div class="dash-card-head">
               <div>
                 <h2 data-i18n="mix_pat">By pattern</h2>
-                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Combinations sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Meaningful numbers sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
               </div>
             </div>
             <div id="books-mix-pat" class="chart-fill"></div>
@@ -1283,12 +1300,12 @@
         <div>
           <h1 class="page-title" data-i18n="own_title">Ownership</h1>
           <p class="lede" data-i18n="own_lede">
-            The evaluator prices a number pattern across titled stock. The committee votes once on that list, then the Director General. A company then attaches documents to a priced plate. Payment stays out of this POC.
+            The evaluator prices a number pattern across titled stock. The committee votes once on that list, then every pack goes to the Director General (chairman), even if the committee declines. The chairman's accept is what approves it. A company then attaches documents for ITC. Payment stays out of this POC.
           </p>
           <p class="file-cite" data-i18n="own_cite">ADTR extracts: titled stock, grants, and transfers. No prices in those files.</p>
         </div>
       </div>
-      <p class="own-banner" data-i18n="own_banner">Evaluation price is the sample average. Ownership price is that average times the multiplier. Committee first, then the Director General. Company documents come after approval. Payment is out of this POC.</p>
+      <p class="own-banner" data-i18n="own_banner">With Across categories off, a plate is priced only from previous sales in that category. If there are none, there is no price. Turn Across categories on to fill from other categories or the auction model. Ownership price is that times the multiplier. Committee votes always go to the chairman. Payment is out of this POC.</p>
       <div id="own-desk" class="own-desk"></div>
     </section>
 
@@ -1379,14 +1396,14 @@
   </div>
   <script src="/static/session.js?v=app14"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai170"></script>
+  <script src="/static/i18n.js?v=ai180"></script>
   <script src="/static/marks.js?v=app14"></script>
   <script src="/static/charts.js?v=ai138"></script>
-  <script src="/static/prefs.js?v=ai67"></script>
-  <script src="/static/app.js?v=ai181"></script>
-  <script src="/static/strategy.js?v=ai74"></script>
-  <script src="/static/mulkiya.js?v=ai112"></script>
-  <script src="/static/assistant.js?v=ai79"></script>
+  <script src="/static/prefs.js?v=ai68"></script>
+  <script src="/static/app.js?v=ai184"></script>
+  <script src="/static/strategy.js?v=ai75"></script>
+  <script src="/static/mulkiya.js?v=ai120"></script>
+  <script src="/static/assistant.js?v=ai80"></script>
   <script src="/static/ui.js?v=ui1"></script>
 </body>
 </html>

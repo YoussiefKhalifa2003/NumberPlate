@@ -8,6 +8,8 @@
   let packs = [];
   let catalog = [];
   let catalogQ = "";
+  let catalogFilt = blankCatFilt();
+  let lookupNeedPick = false;
   let catalogMore = 0;
   let lookupGen = 0;
   let view = "home";
@@ -25,13 +27,16 @@
 
   function blankEval() {
     return {
-      pattern: "palindrome",
-      category_from: 4,
-      category_to: 10,
+      patterns: ["palindrome"],
+      categories: [4, 5, 6, 7, 8, 9, 10],
       years: 5,
       multiplier_pct: 25,
       across_categories: "no",
     };
+  }
+
+  function blankCatFilt() {
+    return { pattern: "", category_id: "", n_digits: "", plate_type: "" };
   }
 
   function blankDraft() {
@@ -135,7 +140,9 @@
   }
 
   function canDeleteReq(r) {
-    return Boolean(r && r.id && (role === "company" || role === "admin") && r.status === "draft");
+    if (!r || !r.id) return false;
+    if (role === "admin") return true;
+    return role === "company" && (r.status === "draft" || r.status === "approved");
   }
 
   function deleteBtn(id, kind) {
@@ -187,11 +194,82 @@
         .join("")}</select></label>`;
   }
 
+  function catFilterSelect(id, label, value, pairs) {
+    return `<label class="own-field"><span>${esc(label)}</span>
+      <select data-own-cat-filter="${esc(id)}">${pairs
+        .map(([v, lab]) => `<option value="${esc(v)}" ${String(v) === String(value) ? "selected" : ""}>${esc(lab)}</option>`)
+        .join("")}</select></label>`;
+  }
+
+  function asCheckList(val) {
+    if (Array.isArray(val)) return val.map(String);
+    if (val == null || val === "") return [];
+    return [String(val)];
+  }
+
+  function fieldChecks(id, label, selected, pairs, allLab, emptyLab) {
+    const picked = new Set(asCheckList(selected));
+    const allOn = pairs.length > 0 && pairs.every(([v]) => picked.has(String(v)));
+    const names = pairs.filter(([v]) => picked.has(String(v))).map(([, lab]) => lab);
+    const summary = allOn ? allLab : names.length ? names.join(", ") : emptyLab;
+    const boxes = [
+      `<label class="check-opt"><input type="checkbox" data-own-all="${esc(id)}" ${allOn ? "checked" : ""} /> ${esc(allLab)}</label>`,
+      ...pairs.map(
+        ([v, lab]) =>
+          `<label class="check-opt"><input type="checkbox" data-own-check="${esc(id)}" value="${esc(v)}" ${
+            picked.has(String(v)) ? "checked" : ""
+          } /> ${esc(lab)}</label>`
+      ),
+    ].join("");
+    return `<div class="own-field own-checks" data-own-checks="${esc(id)}">
+      <span>${esc(label)}</span>
+      <details class="check-drop own-check-drop">
+        <summary>${esc(summary)}</summary>
+        <div class="check-pop">${boxes}</div>
+      </details>
+    </div>`;
+  }
+
+  function readChecks(id) {
+    const root = document.querySelector("#panel-own [data-own-checks='" + id + "']");
+    if (!root) return asCheckList(id === "patterns" ? evalForm.patterns : evalForm.categories);
+    return [...root.querySelectorAll("[data-own-check]:checked")].map((el) => el.value);
+  }
+
+  function paintCheckSummary(id) {
+    const root = document.querySelector("#panel-own [data-own-checks='" + id + "']");
+    if (!root) return;
+    const boxes = [...root.querySelectorAll("[data-own-check]")];
+    const on = boxes.filter((el) => el.checked);
+    const all = root.querySelector("[data-own-all]");
+    if (all) all.checked = boxes.length > 0 && on.length === boxes.length;
+    const summary = root.querySelector("summary");
+    if (!summary) return;
+    const allLab = id === "patterns" ? t("own_all_patterns") : t("own_all_categories");
+    const emptyLab = id === "patterns" ? t("own_pick_patterns") : t("own_pick_categories");
+    if (all && all.checked) summary.textContent = allLab;
+    else if (!on.length) summary.textContent = emptyLab;
+    else summary.textContent = on.map((el) => el.parentElement.textContent.trim()).join(", ");
+  }
+
+  function syncChecks(id, allOn) {
+    const root = document.querySelector("#panel-own [data-own-checks='" + id + "']");
+    if (!root) return;
+    if (allOn != null) {
+      root.querySelectorAll("[data-own-check]").forEach((el) => {
+        el.checked = allOn;
+      });
+    }
+    const values = readChecks(id);
+    if (id === "patterns") evalForm.patterns = values;
+    else evalForm.categories = values.map((v) => Number(v)).filter((n) => Number.isFinite(n));
+    paintCheckSummary(id);
+  }
+
   function packPayload() {
     return {
-      pattern: evalForm.pattern,
-      category_from: Number(evalForm.category_from),
-      category_to: Number(evalForm.category_to),
+      patterns: asCheckList(evalForm.patterns),
+      categories: asCheckList(evalForm.categories).map((v) => Number(v)),
       years: Number(evalForm.years),
       multiplier_pct: Number(evalForm.multiplier_pct),
       across_categories: evalForm.across_categories === "yes" || evalForm.across_categories === true,
@@ -199,10 +277,18 @@
   }
 
   function fillEval(row) {
+    const pats = row.patterns && row.patterns.length ? row.patterns.slice() : row.pattern ? [row.pattern] : ["palindrome"];
+    let cats = row.categories && row.categories.length ? row.categories.slice() : [];
+    if (!cats.length && row.category_from != null && row.category_to != null) {
+      const lo = Number(row.category_from);
+      const hi = Number(row.category_to);
+      const a = Math.min(lo, hi);
+      const b = Math.max(lo, hi);
+      for (let n = a; n <= b; n += 1) cats.push(n);
+    }
     evalForm = {
-      pattern: row.pattern || "palindrome",
-      category_from: row.category_from || 4,
-      category_to: row.category_to || 10,
+      patterns: pats,
+      categories: cats,
       years: row.years || 5,
       multiplier_pct: row.multiplier_pct || 25,
       across_categories: row.across_categories ? "yes" : "no",
@@ -214,11 +300,14 @@
     const waiting = source.filter((r) => {
       if (isReviewer()) return r.status === "in_review" && !(r.votes && r.votes[role]);
       if (role === "dg") return r.status === "awaiting_dg";
-      if (role === "evaluator") return r.status === "draft" || r.status === "needs_reeval";
-      if (role === "admin") return r.status === "submitted";
+      if (role === "evaluator") return r.status === "draft";
+      if (role === "admin") return r.status === "submitted" && r.applicant !== "individual";
       return r.status === "draft";
     }).length;
-    const review = source.filter((r) => r.status === "in_review" || r.status === "awaiting_dg" || r.status === "submitted").length;
+    const review = source.filter((r) => {
+      if (role === "admin") return r.status === "in_review" || r.status === "awaiting_dg";
+      return r.status === "in_review" || r.status === "awaiting_dg" || r.status === "submitted";
+    }).length;
     const approved = source.filter((r) => r.status === "approved").length;
     const waitingLab =
       role === "admin" ? t("own_itc_queue") : role === "evaluator" ? t("own_eval_queue") : t("own_kpi_waiting");
@@ -242,9 +331,10 @@
     }
     const cats = meta.categories || [];
     if (cats.length) {
-      const ids = cats.map((c) => c.category_id);
-      if (!ids.includes(Number(evalForm.category_from))) evalForm.category_from = ids[0];
-      if (!ids.includes(Number(evalForm.category_to))) evalForm.category_to = ids[ids.length - 1];
+      const ids = cats.map((c) => Number(c.category_id));
+      const picked = asCheckList(evalForm.categories).map(Number);
+      const keep = picked.filter((n) => ids.includes(n));
+      evalForm.categories = keep.length ? keep : ids.slice();
     }
   }
 
@@ -258,17 +348,23 @@
     packs = data.rows || [];
   }
 
-  async function loadCatalog() {
+  function catalogQuery() {
+    const params = new URLSearchParams();
     const q = String(catalogQ || "")
       .replace(/\D/g, "")
       .slice(0, 6);
     catalogQ = q;
-    if (q.length < 3) {
-      catalog = [];
-      catalogMore = 0;
-      return;
-    }
-    const data = await api("/api/mulkiya/catalog?q=" + encodeURIComponent(q));
+    if (q) params.set("q", q);
+    Object.keys(catalogFilt).forEach((key) => {
+      const val = String(catalogFilt[key] || "").trim();
+      if (val) params.set(key, val);
+    });
+    const qs = params.toString();
+    return "/api/mulkiya/catalog" + (qs ? "?" + qs : "");
+  }
+
+  async function loadCatalog() {
+    const data = await api(catalogQuery());
     catalog = data.rows || [];
     catalogMore = Number(data.more || 0);
   }
@@ -359,6 +455,14 @@
     </section>`;
   }
 
+  function lineRemark(ln) {
+    if (!ln) return "";
+    if (ln.remark === "across") return `<small class="own-note">${esc(t("own_note_across"))}</small>`;
+    if (ln.remark === "model" || ln.source === "model") return `<small class="own-note">${esc(t("own_note_model"))}</small>`;
+    if (ln.empty || ln.remark === "no_sale") return `<small class="own-note">${esc(t("own_note_no_sale"))}</small>`;
+    return "";
+  }
+
   function packTable(r, foot) {
     const lines = r.lines || [];
     if (!lines.length) return emptyState(t("own_no_plates"));
@@ -370,14 +474,15 @@
         return `<tr>
           <td>${esc(t("category_n", { n: ln.category_id }))}</td>
           ${plateCell(ln)}
-          <td class="paid">${esc(evalP)}</td>
+          <td>${esc(patLabel(ln.pattern || r.pattern))}</td>
+          <td class="paid">${esc(evalP)}${lineRemark(ln)}</td>
           <td class="paid">${esc(ownP)}</td>
         </tr>`;
       })
       .join("");
     const totals = foot
       ? `<tfoot><tr>
-          <td colspan="2">${esc(t("own_n_plates", { n: tot.n_plates || 0 }))}${
+          <td colspan="3">${esc(t("own_n_plates", { n: tot.n_plates || 0 }))}${
             tot.n_empty ? " · " + esc(t("own_n_empty", { n: tot.n_empty })) : ""
           }</td>
           <td class="paid">${esc(money(tot.sum_evaluation))}</td>
@@ -387,6 +492,7 @@
     return `<table class="ledger own-table"><thead><tr>
       <th>${esc(t("category"))}</th>
       <th>${esc(t("col_plate"))}</th>
+      <th>${esc(t("pattern"))}</th>
       <th>${esc(t("own_eval_col"))}</th>
       <th>${esc(t("own_price"))}</th>
     </tr></thead><tbody>${body}</tbody>${totals}</table>`;
@@ -398,9 +504,8 @@
     const cats = (meta.categories || []).map((c) => [c.category_id, t("category_n", { n: c.category_id })]);
     const pats = (meta.patterns || []).map((p) => [p, patLabel(p)]);
     return `<div class="own-grid">
-      ${fieldSelect("pattern", t("pattern"), evalForm.pattern, pats)}
-      ${fieldSelect("category_from", t("own_cat_from"), evalForm.category_from, cats)}
-      ${fieldSelect("category_to", t("own_cat_to"), evalForm.category_to, cats)}
+      ${fieldChecks("patterns", t("pattern"), evalForm.patterns, pats, t("own_all_patterns"), t("own_pick_patterns"))}
+      ${fieldChecks("categories", t("category"), evalForm.categories, cats, t("own_all_categories"), t("own_pick_categories"))}
       ${fieldSelect("years", t("own_years"), evalForm.years, years.map((n) => [n, String(n)]))}
       ${fieldSelect("multiplier_pct", t("own_multiplier"), evalForm.multiplier_pct, pcts.map((n) => [n, n + "%"]))}
       ${fieldSelect("across_categories", t("own_across"), evalForm.across_categories, [
@@ -410,11 +515,29 @@
     </div>`;
   }
 
+  function packPatLabel(r) {
+    const pats = r.patterns && r.patterns.length ? r.patterns : r.pattern ? [r.pattern] : [];
+    const all = (meta.patterns || []).map(String);
+    if (all.length && pats.length === all.length && all.every((p) => pats.map(String).includes(p))) return t("own_all_patterns");
+    return pats.map(patLabel).join(" · ") || t("dash");
+  }
+
+  function packCatLabel(r) {
+    let cats = r.categories && r.categories.length ? r.categories.map(Number) : [];
+    if (!cats.length && r.category_from != null && r.category_to != null) {
+      const a = Math.min(Number(r.category_from), Number(r.category_to));
+      const b = Math.max(Number(r.category_from), Number(r.category_to));
+      for (let n = a; n <= b; n += 1) cats.push(n);
+    }
+    const all = (meta.categories || []).map((c) => Number(c.category_id));
+    if (all.length && cats.length === all.length && all.every((id) => cats.includes(id))) return t("own_all_categories");
+    return cats.map((id) => t("category_n", { n: id })).join(" · ") || t("dash");
+  }
+
   function packFacts(r) {
     return `<ul class="own-formula">
-      <li><span>${esc(t("pattern"))}</span><strong>${esc(patLabel(r.pattern))}</strong></li>
-      <li><span>${esc(t("own_cat_from"))}</span><strong>${esc(t("category_n", { n: r.category_from }))}</strong></li>
-      <li><span>${esc(t("own_cat_to"))}</span><strong>${esc(t("category_n", { n: r.category_to }))}</strong></li>
+      <li><span>${esc(t("pattern"))}</span><strong>${esc(packPatLabel(r))}</strong></li>
+      <li><span>${esc(t("category"))}</span><strong>${esc(packCatLabel(r))}</strong></li>
       <li><span>${esc(t("own_years"))}</span><strong>${esc(t("own_years_n", { n: r.years }))}</strong></li>
       <li><span>${esc(t("own_share"))}</span><strong>${esc(r.multiplier_pct)}%</strong></li>
       <li><span>${esc(t("own_across"))}</span><strong>${esc(r.across_categories ? t("own_across_yes") : t("own_across_no"))}</strong></li>
@@ -433,8 +556,8 @@
   }
 
   function evaluatorHome() {
-    const mine = packs.filter((r) => r.status === "draft" || r.status === "needs_reeval");
-    const extra = packs.filter((r) => r.status !== "draft" && r.status !== "needs_reeval");
+    const mine = packs.filter((r) => r.status === "draft");
+    const extra = packs.filter((r) => r.status !== "draft");
     const table = (list) =>
       list.length
         ? `<table class="ledger own-table"><thead><tr>
@@ -448,10 +571,9 @@
           ${list
             .map((r) => {
               const tot = r.totals || {};
-              const span = t("own_span", { min: r.category_from, max: r.category_to });
               return `<tr data-own-open-pack="${esc(r.id)}">
-                <td>${esc(patLabel(r.pattern))}</td>
-                <td>${esc(span)}</td>
+                <td>${esc(packPatLabel(r))}</td>
+                <td>${esc(packCatLabel(r))}</td>
                 <td>${esc(tot.n_plates || 0)}</td>
                 <td class="paid">${esc(money(tot.sum_ownership))}</td>
                 <td>${statusChip(r.status)}</td>
@@ -479,7 +601,15 @@
     const prev = pack && pack.previous_totals && pack.previous_totals.sum_ownership != null
       ? `<p class="table-hint">${esc(t("own_prev_price", { n: money(pack.previous_totals.sum_ownership) }))}</p>`
       : "";
-    const canSubmit = pack && pack.totals && pack.totals.n_priced > 0 && (pack.status === "draft" || pack.status === "needs_reeval");
+    const tot = (pack && pack.totals) || {};
+    const canSubmit = pack && tot.n_priced > 0 && pack.status === "draft";
+    const nonePriced = pack && (tot.n_plates || 0) > 0 && !(tot.n_priced > 0);
+    const someEmpty = pack && !pack.across_categories && tot.n_empty > 0;
+    const emptyHint = nonePriced
+      ? `<p class="honest">${esc(t("own_empty_window"))}</p>`
+      : someEmpty
+        ? `<p class="honest">${esc(t("own_across_hint"))}</p>`
+        : "";
     return `<article class="own-case">
       <header class="own-case-head">
         <button type="button" class="paper-btn" data-own-home>${esc(t("own_back_list"))}</button>
@@ -490,6 +620,7 @@
       </header>
       ${rejected}
       ${prev}
+      ${emptyHint}
       <h2 class="own-h">${esc(t("own_new_eval"))}</h2>
       <p class="chart-lead">${esc(t("own_eval_form_lead"))}</p>
       ${evalFields()}
@@ -503,7 +634,7 @@
   }
 
   function packCase(r, mode) {
-    const editable = mode === "eval" && (r.status === "draft" || r.status === "needs_reeval");
+    const editable = mode === "eval" && r.status === "draft";
     if (editable) return evaluatorForm(r);
     let actions = "";
     if (mode === "review" && r.status === "in_review" && (role === "committee" || !(r.votes && r.votes[role]))) {
@@ -532,10 +663,11 @@
           ${canDeletePack(r) ? deleteBtn(r.id, "pack") : ""}
         </span>
       </header>
+      ${r.rejection && r.rejection.flag ? `<p class="honest">${esc(t("own_rejected_flag"))} ${esc(r.rejection.remark || "")}</p>` : ""}
       <div class="own-case-id">
         <div class="own-case-title">
-          <h2>${esc(patLabel(r.pattern))}</h2>
-          <p>${esc(t("own_span", { min: r.category_from, max: r.category_to }))}</p>
+          <h2>${esc(packPatLabel(r))}</h2>
+          <p>${esc(packCatLabel(r))}</p>
         </div>
         ${packFacts(r)}
       </div>
@@ -563,7 +695,7 @@
             .map((r) => {
               const tot = r.totals || {};
               return `<tr data-own-open-pack="${esc(r.id)}">
-                <td>${esc(patLabel(r.pattern))}</td>
+                <td>${esc(packPatLabel(r))}</td>
                 <td>${esc(tot.n_plates || 0)}</td>
                 <td class="paid">${esc(money(tot.sum_ownership))}</td>
                 <td>${statusChip(r.status)}</td>
@@ -605,13 +737,20 @@
   function companyHome() {
     const mine = rows.filter((r) => r.evaluation_id);
     const q = catalogQ;
+    const filtered = Boolean(q || Object.values(catalogFilt).some((v) => String(v || "").trim()));
     let found = "";
-    if (q.length && q.length < 3) found = `<p class="table-hint">${esc(t("own_lookup_hint"))}</p>`;
-    else if (q.length >= 3 && !catalog.length) found = emptyState(t("own_lookup_none"), true);
+    if (!catalog.length && filtered) found = emptyState(t("own_lookup_none"), true);
+    else if (!catalog.length) found = emptyState(t("own_catalog_empty"), true);
+    else if (lookupNeedPick && catalog.length > 1) found = `<p class="table-hint">${esc(t("own_lookup_pick"))}</p>`;
+    const cats = (meta.categories || []).map((c) => [c.category_id, t("category_n", { n: c.category_id })]);
+    const pats = (meta.patterns || []).map((p) => [p, patLabel(p)]);
+    const kinds = (meta.kinds || ["private", "classic", "motorcycle"]).map((k) => [k, kindLabel(k)]);
+    const digitOpts = [1, 2, 3, 4, 5, 6].map((n) => [n, t("n_digits_pl", { n })]);
     const hits = catalog.length
       ? `<div class="sheet-card own-lookup-hits"><table class="ledger own-table"><thead><tr>
           <th>${esc(t("col_plate"))}</th>
           <th>${esc(t("category"))}</th>
+          <th>${esc(t("pattern"))}</th>
           <th>${esc(t("own_eval_col"))}</th>
           <th>${esc(t("own_price"))}</th>
           <th>${esc(t("own_col_status"))}</th>
@@ -623,13 +762,14 @@
             return `<tr data-own-catalog="${esc(line.evaluation_id)}|${esc(line.plate)}|${esc(line.category_id)}">
               ${plateCell(line)}
               <td>${esc(t("category_n", { n: line.category_id }))}</td>
-              <td class="paid">${esc(money(line.evaluation_price))}</td>
+              <td>${esc(patLabel(line.pattern))}</td>
+              <td class="paid">${esc(money(line.evaluation_price))}${lineRemark(line)}</td>
               <td class="paid">${esc(money(line.ownership_price))}</td>
               <td>${st}</td>
             </tr>`;
           })
           .join("")}
-      </tbody></table></div>${catalogMore ? `<p class="table-hint">${esc(t("own_lookup_more"))}</p>` : ""}`
+      </tbody></table></div>`
       : "";
     const mineTable = `<section class="own-requests">
       <h2 class="own-h">${esc(t("own_my_requests"))}</h2>
@@ -657,9 +797,19 @@
     </section>`;
     return `<div class="own-panel own-lookup">
       <p class="own-workline">${esc(t("own_catalog_lead"))}</p>
-      <label class="own-field"><span>${esc(t("own_lookup_plate"))}</span>
-        <input data-own-lookup type="text" inputmode="numeric" maxlength="6" dir="ltr" autocomplete="off" value="${esc(q)}" placeholder="${esc(t("own_lookup_ph"))}" />
-      </label>
+      <div class="own-catalog-filters">
+        ${catFilterSelect("pattern", t("pattern"), catalogFilt.pattern, [["", t("own_all_patterns")], ...pats])}
+        ${catFilterSelect("category_id", t("category"), catalogFilt.category_id, [["", t("own_all_categories")], ...cats])}
+        ${catFilterSelect("n_digits", t("digits"), catalogFilt.n_digits, [["", t("own_all_digits")], ...digitOpts])}
+        ${catFilterSelect("plate_type", t("kind"), catalogFilt.plate_type, [["", t("kind_all")], ...kinds])}
+      </div>
+      <form class="own-lookup-go" data-own-lookup-form>
+        <label class="own-field"><span>${esc(t("own_lookup_plate"))}</span>
+          <input data-own-lookup type="text" inputmode="numeric" maxlength="6" dir="ltr" autocomplete="off" value="${esc(q)}" placeholder="${esc(t("own_lookup_ph"))}" />
+        </label>
+        <button type="submit" class="stamp" data-own-start-req>${esc(t("own_start_request"))}</button>
+      </form>
+      ${catalog.length ? `<p class="table-hint">${esc(t("own_catalog_n", { n: catalog.length }))}</p>` : ""}
       ${found}
     </div>${hits}${mineTable}`;
   }
@@ -731,6 +881,8 @@
             <li><span>${esc(t("own_share"))}</span><strong>${esc(snap.multiplier_pct)}%</strong></li>
             <li><span>${esc(t("own_years"))}</span><strong>${esc(t("own_years_n", { n: snap.years }))}</strong></li>
           </ul>
+          ${snap.remark === "across" ? `<p class="own-note">${esc(t("own_note_across"))}</p>` : ""}
+          ${snap.remark === "model" || snap.source === "model" ? `<p class="own-note">${esc(t("own_note_model"))}</p>` : ""}
           <p class="chart-lead">${esc(t("own_docs_lead"))}</p>
         </div>
       </div>
@@ -803,13 +955,15 @@
     const serviceTable = waiting.length
       ? `<table class="ledger own-table"><thead><tr>
           <th>${esc(t("col_plate"))}</th><th>${esc(t("own_price"))}</th><th>${esc(t("own_col_status"))}</th>
+          <th class="own-act-cell"></th>
         </tr></thead><tbody>
         ${waiting
           .map(
             (r) =>
               `<tr data-own-open-req="${esc(r.id)}">${plateCell(r)}
               <td class="paid">${esc(money(r.snapshot && r.snapshot.price))}</td>
-              <td>${statusChip(r.status)}</td></tr>`
+              <td>${statusChip(r.status)}</td>
+              <td class="own-act-cell">${canDeleteReq(r) ? `<span class="own-row-actions">${deleteBtn(r.id, "req")}</span>` : ""}</td></tr>`
           )
           .join("")}
       </tbody></table>`
@@ -932,20 +1086,32 @@
       const key = field.getAttribute("data-own-field");
       if (!key) return;
       let val = field.value;
-      if (key === "category_from" || key === "category_to" || key === "years" || key === "multiplier_pct") val = Number(val);
+      if (key === "years" || key === "multiplier_pct") val = Number(val);
       if (key === "entity_name" || key === "entity_type") draft[key] = val;
       else evalForm[key] = val;
     });
+    syncChecks("patterns");
+    syncChecks("categories");
   }
 
   async function generatePack() {
     readEvalFields();
+    if (!asCheckList(evalForm.patterns).length) {
+      err = t("own_need_patterns");
+      paint();
+      return;
+    }
+    if (!asCheckList(evalForm.categories).length) {
+      err = t("own_need_categories");
+      paint();
+      return;
+    }
     busy = true;
     err = "";
     paint();
     try {
       const body = packPayload();
-      if (caseRow && caseRow.id && (caseRow.status === "draft" || caseRow.status === "needs_reeval")) {
+      if (caseRow && caseRow.id && caseRow.status === "draft") {
         caseRow = await api("/api/mulkiya/evaluations/" + encodeURIComponent(caseRow.id), { method: "PATCH", json: body });
       } else {
         caseRow = await api("/api/mulkiya/evaluations", { method: "POST", json: body });
@@ -997,10 +1163,13 @@
         caseRow = null;
         view = "home";
       }
-      if (kind === "pack") await loadPacks();
-      else {
+      if (kind === "pack") {
+        await loadPacks();
         await loadRows();
-        if (role === "company") await loadCatalog();
+        await loadCatalog();
+      } else {
+        await loadRows();
+        if (role === "company" || role === "admin") await loadCatalog();
       }
     } catch (e) {
       err = e.message;
@@ -1009,7 +1178,41 @@
     paint();
   }
 
+  async function startRequestFromLookup() {
+    const box = document.querySelector("[data-own-lookup]");
+    catalogQ = String((box && box.value) || catalogQ || "")
+      .replace(/\D/g, "")
+      .slice(0, 6);
+    if (box) box.value = catalogQ;
+    lookupNeedPick = false;
+    lookupGen += 1;
+    try {
+      await loadCatalog();
+      if (catalog.length === 1) {
+        const line = catalog[0];
+        await openCatalog(`${line.evaluation_id}|${line.plate}|${line.category_id}`);
+        return;
+      }
+      lookupNeedPick = catalog.length > 1;
+    } catch (e) {
+      err = e.message;
+    }
+    paint();
+    const next = document.querySelector("[data-own-lookup]");
+    if (next) {
+      next.focus();
+      const n = next.value.length;
+      try {
+        next.setSelectionRange(n, n);
+      } catch (ex) {
+        /* ignore */
+      }
+    }
+  }
+
   async function openCatalog(raw) {
+    lookupGen += 1;
+    lookupNeedPick = false;
     const bits = String(raw || "").split("|");
     const evaluationId = bits[0];
     const plate = bits[1];
@@ -1197,6 +1400,9 @@
           evalForm.years = meta.settings.default_years;
           evalForm.multiplier_pct = meta.settings.multiplier_pct;
         }
+        if (meta && meta.categories && meta.categories.length) {
+          evalForm.categories = meta.categories.map((c) => c.category_id);
+        }
         err = "";
         paint();
         return;
@@ -1238,7 +1444,7 @@
       if (openPack && $("panel-own") && $("panel-own").contains(openPack)) {
         try {
           await loadPack(openPack.getAttribute("data-own-open-pack"));
-          view = role === "evaluator" && (caseRow.status === "draft" || caseRow.status === "needs_reeval") ? "form" : "case";
+          view = role === "evaluator" && caseRow.status === "draft" ? "form" : "case";
           remark = "";
         } catch (ex) {
           err = ex.message;
@@ -1289,11 +1495,38 @@
         paint();
         return;
       }
+      const all = e.target.closest("[data-own-all]");
+      if (all) {
+        syncChecks(all.getAttribute("data-own-all"), all.checked);
+        return;
+      }
+      const chk = e.target.closest("[data-own-check]");
+      if (chk) {
+        syncChecks(chk.getAttribute("data-own-check"));
+        return;
+      }
+      const catFilt = e.target.closest("[data-own-cat-filter]");
+      if (catFilt) {
+        catalogFilt[catFilt.getAttribute("data-own-cat-filter")] = catFilt.value;
+        lookupNeedPick = false;
+        lookupGen += 1;
+        const gen = lookupGen;
+        loadCatalog()
+          .then(() => {
+            if (gen !== lookupGen) return;
+            paint();
+          })
+          .catch((ex) => {
+            err = ex.message;
+            paint();
+          });
+        return;
+      }
       const field = e.target.closest("[data-own-field]");
       if (!field) return;
       const key = field.getAttribute("data-own-field");
       let val = field.value;
-      if (key === "category_from" || key === "category_to" || key === "years" || key === "multiplier_pct") val = Number(val);
+      if (key === "years" || key === "multiplier_pct") val = Number(val);
       if (key === "entity_name" || key === "entity_type") draft[key] = val;
       else evalForm[key] = val;
     });
@@ -1302,6 +1535,7 @@
       if (rem) remark = rem.value;
       const look = e.target.closest("[data-own-lookup]");
       if (!look) return;
+      lookupNeedPick = false;
       catalogQ = String(look.value || "")
         .replace(/\D/g, "")
         .slice(0, 6);
@@ -1329,6 +1563,12 @@
       }, 80);
     });
     document.addEventListener("submit", async (e) => {
+      const lookupForm = e.target.closest("[data-own-lookup-form]");
+      if (lookupForm) {
+        e.preventDefault();
+        await startRequestFromLookup();
+        return;
+      }
       const sale = e.target.closest("[data-manual-sale]");
       if (sale) {
         e.preventDefault();

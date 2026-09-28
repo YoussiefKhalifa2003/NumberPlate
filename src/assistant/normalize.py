@@ -182,17 +182,20 @@ PATTERN_WORDS: dict[str, str] = {
     "paired": "paired",
     "pairs": "paired",
     "1122": "paired",
-    "1212": "paired",
+    "1212": "alternating",
     "1221": "palindrome",
     "أزواج": "paired",
     "ازواج": "paired",
     "ازواج رباعيه": "paired",
     "أزواج رباعية": "paired",
     "aabb": "paired",
-    "abab": "paired",
+    "abab": "alternating",
     "abba": "palindrome",
     "xxyy": "paired",
-    "xyxy": "paired",
+    "xyxy": "alternating",
+    "alternating": "alternating",
+    "alternate": "alternating",
+    "تبادل": "alternating",
     "looks like a year": "year",
     "like a year": "year",
     "year plate": "year",
@@ -220,6 +223,10 @@ PATTERN_WORDS: dict[str, str] = {
     "تركيبة": "combination",
     "تركيبات": "combination",
     "تركيبه": "combination",
+    "meaningful": "combination",
+    "meaningful numbers": "combination",
+    "أرقام ذات معنى": "combination",
+    "ارقام ذات معنى": "combination",
 }
 
 ANY_PHRASES = (
@@ -551,12 +558,18 @@ TAB_WORDS = {
     "transfers dashboard": "books",
     "transfer dashboard": "books",
     "moved more than once": "books",
+    "اللوحات التي انتقلت اكثر من مره": "books",
+    "انتقلت اكثر من مره": "books",
     "سجلات الملكية": "books",
     "سجلات الملكيه": "books",
     "معاملات الملكية": "books",
     "معاملات الملكيه": "books",
     "بيانات الملكية": "books",
     "لوحة التنازل": "books",
+    "ownership dashboard": "odesk",
+    "grants and titled": "odesk",
+    "لوحة الملكية": "odesk",
+    "التمليك والمخزون": "odesk",
     "ownership": "own",
     "mulkiya": "own",
     "mulkia": "own",
@@ -1442,7 +1455,8 @@ def parse_tab(text: str) -> str | None:
     fold = re.sub(r"[?!؟،,.;:]+", " ", _fold(text))
     for phrase, tab in sorted(TAB_WORDS.items(), key=lambda kv: -len(kv[0])):
         if phrase == "valuat":
-            if _fold(phrase) in fold:
+            # Prefix of valuate/valuation, not a substring of evaluator/evaluation.
+            if re.search(r"(?<![a-z\u0600-\u06ff])valuat(?!or|ion)", fold):
                 return tab
             continue
         if _phrase_in(fold, phrase):
@@ -1698,7 +1712,7 @@ def parse_intent(text: str, tab: str | None = None) -> str | None:
     if data_q:
         return data_q
     # Ownership is a workflow tab, not Estimate and not a sold-book lookup.
-    if parse_tab(text) == "own":
+    if parse_tab(text) in ("own", "books", "odesk"):
         return None
     if tab == "compare" and parse_compare(text):
         return "compare"

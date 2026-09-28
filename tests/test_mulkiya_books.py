@@ -10,6 +10,7 @@ import pytest
 from src.mulkiya.books import activity, combination_sales, lookup, move_line, move_story, mover_facets, movers, ownership_desk, reset_books, use_frames
 from src.mulkiya.words import plate_combo, plate_word
 from src.mulkiya.pricing import quote_price
+from src.mulkiya.history import reset_sales, use_sales
 from src.mulkiya import settings as mk_settings
 from src.mulkiya.store import reset_dir, write_json
 from src.mulkiya.workflow import MulkiyaError, create_request
@@ -23,7 +24,7 @@ SALES = [
         "plate_type": "private",
         "sale_price": 100000,
         "sale_date": "2024-01-01",
-        "source": "sample",
+        "source": "auction",
     }
 ]
 
@@ -31,10 +32,11 @@ SALES = [
 @pytest.fixture
 def frames(tmp_path):
     reset_dir(tmp_path)
-    write_json("sample_sales.json", SALES)
+    use_sales(SALES)
     mk_settings.save_settings(mk_settings.default_settings())
     yield
     reset_books()
+    reset_sales()
     reset_dir(None)
 
 
@@ -160,15 +162,16 @@ def test_partial_year_when_max_date_is_not_year_end(frames):
     assert years[2025]["partial"] is False
 
 
-def test_quote_stays_on_sample(frames):
+def test_quote_uses_injected_auction_rows(frames):
     import src.mulkiya.pricing as pricing
 
     src = inspect.getsource(pricing)
     assert "books" not in src
     assert "sold.parquet" not in src
     q = quote_price(plate="2000", category_id=4, pattern="palindrome", years=5, as_of="2026-09-16")
-    assert q["source"] == "sample"
+    assert q["source"] == "auction"
     assert q["price"] == 25000
+    assert q["remark"] is None
 
 
 def test_red_maps_and_unparsed_category_is_dropped(frames):

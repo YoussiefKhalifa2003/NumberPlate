@@ -6,11 +6,11 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TABS = ("market", "books", "book", "available", "pattern", "value", "compare", "own")
+TABS = ("market", "odesk", "books", "book", "available", "pattern", "value", "compare", "own")
 KINDS = ("all", "private", "classic", "motorcycle")
 SEARCH_KINDS = ("private", "classic", "motorcycle")
-PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "combination", "any")
-SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired", "sequence", "year", "run", "combination", "other")
+PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "combination", "any")
+SOLD_PATTERNS = ("repdigit", "palindrome", "round", "paired", "alternating", "sequence", "year", "run", "combination", "other")
 CHANNELS = ("live", "electronic")
 SORTS = ("date", "price")
 MIN_LOTS = 8
@@ -35,7 +35,7 @@ def _iso_date(v: str) -> str:
 
 class Navigate(Frozen):
     name: Literal["navigate"] = "navigate"
-    tab: Literal["market", "books", "book", "available", "pattern", "value", "compare", "own"]
+    tab: Literal["market", "odesk", "books", "book", "available", "pattern", "value", "compare", "own"]
 
 
 class SetLanguage(Frozen):
@@ -175,6 +175,7 @@ class SoldSearch(Frozen):
         "palindrome",
         "round",
         "paired",
+        "alternating",
         "sequence",
         "year",
         "run",
@@ -197,6 +198,7 @@ class MarketFilter(Frozen):
         "palindrome",
         "round",
         "paired",
+        "alternating",
         "sequence",
         "year",
         "run",
@@ -274,6 +276,7 @@ class CompareShow(Frozen):
         "palindrome",
         "round",
         "paired",
+        "alternating",
         "sequence",
         "year",
         "run",
@@ -377,6 +380,7 @@ class DataCountSold(Frozen):
         "palindrome",
         "round",
         "paired",
+        "alternating",
         "sequence",
         "year",
         "run",
@@ -402,6 +406,7 @@ class DataMarketSummary(Frozen):
         "palindrome",
         "round",
         "paired",
+        "alternating",
         "sequence",
         "year",
         "run",
@@ -431,6 +436,7 @@ class DataCompareSummary(Frozen):
         "palindrome",
         "round",
         "paired",
+        "alternating",
         "sequence",
         "year",
         "run",

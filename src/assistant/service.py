@@ -109,7 +109,7 @@ def rules_cover_turn(
         return True
     if entities.get("last_ask"):
         return True
-    if entities.get("tab") in {"market", "pattern", "value", "book", "available", "compare"}:
+    if entities.get("tab") in {"market", "pattern", "value", "book", "available", "compare", "own", "books", "odesk"}:
         return True
     if not rule_actions:
         return False
@@ -131,22 +131,24 @@ _PATTERN_NAMES = {
         "repdigit": "all same digits (XXX)",
         "palindrome": "palindrome (XYYX)",
         "round": "round (X000)",
-        "paired": "paired 4-digit (XXYY / XYXY)",
+        "paired": "paired (XXYY)",
+        "alternating": "alternating (XYXY)",
         "sequence": "sequence (1234)",
         "year": "looks like a year",
         "run": "run of identical digits (XXXY)",
-        "combination": "combination",
+        "combination": "meaningful numbers",
         "any": "any distinctive",
     },
     "ar": {
         "repdigit": "كل الأرقام واحدة (XXX)",
         "palindrome": "يُقرأ من الجهتين (XYYX)",
         "round": "رقم مستدير (X000)",
-        "paired": "أزواج رباعية (XXYY / XYXY)",
+        "paired": "أزواج (XXYY)",
+        "alternating": "تبادل (XYXY)",
         "sequence": "تسلسل (1234)",
         "year": "يشبه سنة",
         "run": "تكرار متتالٍ (XXXY)",
-        "combination": "تركيبة",
+        "combination": "أرقام ذات معنى",
         "any": "أي مميّز",
     },
 }
@@ -859,6 +861,7 @@ _TAB_LABEL = {
         "value": "Estimate",
         "compare": "Compare",
         "books": "Transfers Dashboard",
+        "odesk": "Ownership Dashboard",
         "own": "Ownership",
     },
     "ar": {
@@ -869,6 +872,7 @@ _TAB_LABEL = {
         "value": "التقدير",
         "compare": "المقارنة",
         "books": "لوحة التنازل",
+        "odesk": "لوحة الملكية",
         "own": "الملكية",
     },
 }
@@ -1283,8 +1287,8 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     kind = entities.get("kind")
     q = entities.get("q")
     tab = entities.get("tab")
-    if tab == "own":
-        actions.append({"name": "navigate", "tab": "own"})
+    if tab in ("own", "books", "odesk"):
+        actions.append({"name": "navigate", "tab": tab})
         return actions
     digits = entities.get("digits")
     auction = entities.get("auction")

@@ -15,6 +15,7 @@ PATTERNS = (
     "round",
     "sequence",
     "paired",
+    "alternating",
     "year",
     "run",
     "other",
@@ -39,8 +40,10 @@ def suggest_pattern(number) -> str:
         return "year"
     if feats["is_palindrome"] and int(feats["n_digits"] or 0) >= 3:
         return "palindrome"
-    if feats["is_aabb"] or feats["is_abab"]:
+    if feats["is_aabb"]:
         return "paired"
+    if feats["is_abab"]:
+        return "alternating"
     if feats["is_ascending"] or feats["is_descending"]:
         return "sequence"
     if int(feats["max_run"] or 0) >= 3:
@@ -98,18 +101,16 @@ def pattern_family_series(plates: pd.Series) -> pd.Series:
     round_n = trail.ge(3)
     year = n4 & nums.ge(1950) & nums.le(2030)
     pal = n.ge(3) & pd.Series([s == s[::-1] for s in raw], index=plates.index)
-    paired = n4 & (
-        (a.eq(b) & c.eq(d) & a.ne(c))
-        | (a.eq(c) & b.eq(d) & a.ne(b))
-    )
+    paired = n4 & a.eq(b) & c.eq(d) & a.ne(c)
+    alternating = n4 & a.eq(c) & b.eq(d) & a.ne(b)
     seq = pd.Series(
         [_monotonic(s, 1) or _monotonic(s, -1) for s in raw],
         index=plates.index,
     )
     run = pd.Series([_max_run(s) >= 3 for s in raw], index=plates.index)
     labels = np.select(
-        [combo, rep, round_n, year, pal, paired, seq, run],
-        ["combination", "repdigit", "round", "year", "palindrome", "paired", "sequence", "run"],
+        [combo, rep, round_n, year, pal, paired, alternating, seq, run],
+        ["combination", "repdigit", "round", "year", "palindrome", "paired", "alternating", "sequence", "run"],
         default="other",
     )
     return pd.Series(labels, index=plates.index)

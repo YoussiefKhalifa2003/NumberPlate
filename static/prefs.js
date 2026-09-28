@@ -5,8 +5,8 @@ const Prefs = (() => {
   const KEY = "plate-prefs";
   const APPLIED_KEY = "plate-prefs-applied";
   const KINDS = ["all", "private", "classic", "motorcycle"];
-  const PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run"];
-  const MARKET_PATTERNS = ["repdigit", "palindrome", "round", "paired"];
+  const PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run"];
+  const MARKET_PATTERNS = ["repdigit", "palindrome", "round", "paired", "alternating"];
   const FIELDS = ["kind", "digits", "patterns", "category_id", "budget_aed", "target_date"];
 
   function read() {

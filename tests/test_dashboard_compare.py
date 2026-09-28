@@ -75,6 +75,27 @@ def test_overview_patterns_include_combination():
     combo = next(row for row in rows if row["id"] == "combination")
     assert combo["n"] >= 25
     assert combo["examples"]
+    assert combo["label"] == "Meaningful numbers"
+
+
+def test_overview_splits_paired_xxyy_from_alternating_xyxy():
+    from src.dashboard import overview
+
+    by_id = {row["id"]: row for row in overview("all")["patterns"]}
+    assert "paired" in by_id
+    assert "alternating" in by_id
+    assert by_id["paired"]["label"] == "Paired (XXYY)"
+    assert by_id["alternating"]["label"] == "Alternating (XYXY)"
+    assert "XYXY" not in by_id["paired"]["label"]
+    assert "XXYY" not in by_id["alternating"]["label"]
+    assert by_id["paired"]["n"] >= 25
+    assert by_id["alternating"]["n"] >= 25
+    from src.features import pattern_signature
+
+    assert by_id["paired"]["examples"]
+    assert by_id["alternating"]["examples"]
+    assert all(pattern_signature(ex) == "XXYY" for ex in by_id["paired"]["examples"])
+    assert all(pattern_signature(ex) == "XYXY" for ex in by_id["alternating"]["examples"])
 
 
 def test_pattern_filter_does_not_change_digit_length_cards():

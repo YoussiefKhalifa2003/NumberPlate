@@ -18,6 +18,7 @@ from src.clean import CATEGORY_TITLES, DATA_DIR
 from src.inventory import EXAMPLES_PATH
 from src.dashboard import (
     CompareError,
+    FILTER_PATTERNS,
     auction_pattern_prices,
     auction_catalog,
     auction_event,
@@ -38,7 +39,8 @@ from src.predict import (
 from src.queries import QueryError, available_query, sold_query
 from src.strategy import StrategyError, export_csv, historic_hint, plan_lots
 from src.mulkiya.patterns import PATTERNS as MULKIYA_PATTERNS, suggest_pattern as mulkiya_suggest_pattern
-from src.mulkiya.pricing import QuoteError, quote_price as mulkiya_quote
+from src.mulkiya.pricing import QuoteError
+from src.mulkiya.model import priced_quote as mulkiya_quote
 from src.mulkiya.settings import (
     ENTITY_TYPES,
     KINDS as MULKIYA_KINDS,
@@ -207,7 +209,7 @@ def _market_channel(channel: str | None) -> str | None:
 def _market_pattern(pattern: str | None) -> str | None:
     if not pattern:
         return None
-    if pattern not in ("repdigit", "palindrome", "round", "paired", "year", "sequence", "run"):
+    if pattern not in FILTER_PATTERNS:
         raise HTTPException(400, "Unknown pattern")
     return pattern
 
@@ -637,6 +639,7 @@ class MulkiyaQuoteIn(BaseModel):
     years: int | None = None
     multiplier_pct: int | None = None
     as_of: str | None = None
+    across_categories: bool = False
 
 
 class MulkiyaRequestIn(BaseModel):
@@ -652,9 +655,11 @@ class MulkiyaRequestIn(BaseModel):
 
 
 class MulkiyaEvaluationIn(BaseModel):
-    pattern: str
-    category_from: int
-    category_to: int
+    pattern: str | None = None
+    patterns: list[str] | None = None
+    category_from: int | None = None
+    category_to: int | None = None
+    categories: list[int] | None = None
     years: int
     multiplier_pct: int
     across_categories: bool = False
@@ -821,7 +826,7 @@ def mulkiya_meta(request: Request):
         "kinds": list(MULKIYA_KINDS),
         "entity_types": list(ENTITY_TYPES),
         "reviewer_ids": reviewer_ids(cfg),
-        "source": "sample",
+        "source": "auction",
         "payment": "out_of_poc",
     }
 
@@ -853,6 +858,7 @@ def mulkiya_quote_route(body: MulkiyaQuoteIn):
             years=body.years,
             multiplier_pct=body.multiplier_pct,
             as_of=body.as_of,
+            across_categories=body.across_categories,
         )
     except QuoteError as exc:
         raise _mulkiya_http(exc) from exc
@@ -1085,11 +1091,31 @@ def mulkiya_evaluations_decide(evaluation_id: str, body: MulkiyaVoteIn, request:
 
 
 @app.get("/api/mulkiya/catalog")
-def mulkiya_catalog_route(request: Request, q: str = ""):
+def mulkiya_catalog_route(
+    request: Request,
+    q: str = "",
+    pattern: str | None = None,
+    category_id: str | None = None,
+    n_digits: str | None = None,
+    plate_type: str | None = None,
+):
     _mulkiya_role(request)
-    rows = mulkiya_catalog(q=q, limit=13)
-    more = max(0, len(rows) - 12)
-    return {"rows": rows[:12], "more": more}
+    try:
+        cid = int(category_id) if category_id not in (None, "") else None
+    except (TypeError, ValueError):
+        raise HTTPException(400, "category is required") from None
+    try:
+        length = int(n_digits) if n_digits not in (None, "") else None
+    except (TypeError, ValueError):
+        raise HTTPException(400, "digits must be a number") from None
+    rows = mulkiya_catalog(
+        q=q,
+        pattern=pattern,
+        category_id=cid,
+        n_digits=length,
+        plate_type=plate_type,
+    )
+    return {"rows": rows, "more": 0, "n": len(rows)}
 
 
 class ManualSaleIn(BaseModel):

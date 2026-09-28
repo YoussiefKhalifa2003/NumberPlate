@@ -29,7 +29,7 @@ const Studio = (() => {
     const locKey = (k) => {
       if (["private", "classic", "motorcycle"].includes(k.id)) return I18n.kind(k.id);
       if (k.id === "live" || k.id === "electronic") return I18n.channel(k.id);
-      if (["repdigit", "palindrome", "round", "paired", "786", "other"].includes(String(k.id))) return I18n.pattern(k.id);
+      if (["repdigit", "palindrome", "round", "paired", "alternating", "786", "other"].includes(String(k.id))) return I18n.pattern(k.id);
       if (/^[1-5]$/.test(String(k.id))) return I18n.digitsLabel(k.id);
       return I18n.locLabel(k.label);
     };

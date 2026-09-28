@@ -3,13 +3,14 @@ const MAX_TARGET = 500000000;
 const MIN_LOTS = 8;
 const MAX_LOTS = 200;
 const MAX_SEED = 2147483646;
-const CSV_PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "combination"];
+const CSV_PATTERNS = ["palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "combination"];
 const CSV_PAT_I18N = {
   palindrome: "csv_pat_palindrome",
   repdigit: "csv_pat_repdigit",
   round: "csv_pat_round",
   sequence: "csv_pat_sequence",
   paired: "csv_pat_paired",
+  alternating: "csv_pat_alternating",
   year: "csv_pat_year",
   run: "csv_pat_run",
   combination: "csv_pat_combination",
@@ -1125,7 +1126,7 @@ function createPlanner(cfg) {
         if (r.patterns[p]) out.add(p);
       });
       if (out.size > 1) {
-        const order = ["combination", "repdigit", "round", "palindrome", "sequence", "paired", "year", "run"];
+        const order = ["combination", "repdigit", "round", "palindrome", "sequence", "paired", "alternating", "year", "run"];
         const primary = order.find((p) => out.has(p));
         return primary ? new Set([primary]) : out;
       }
@@ -1144,9 +1145,8 @@ function createPlanner(cfg) {
     }
     if (s.length === 4) {
       const [a, b, c, d] = s;
-      if ((a === b && c === d && a !== c) || (a === c && b === d && a !== b)) {
-        hits.add("paired");
-      }
+      if (a === b && c === d && a !== c) hits.add("paired");
+      if (a === c && b === d && a !== b) hits.add("alternating");
       const year = Number(s);
       if (Number.isInteger(year) && year >= 1950 && year <= 2030) hits.add("year");
     }
@@ -1161,7 +1161,7 @@ function createPlanner(cfg) {
       }
     }
     if (s && best >= 3) hits.add("run");
-    const order = ["combination", "repdigit", "round", "palindrome", "sequence", "paired", "year", "run"];
+    const order = ["combination", "repdigit", "round", "palindrome", "sequence", "paired", "alternating", "year", "run"];
     const primary = order.find((p) => hits.has(p));
     return primary ? new Set([primary]) : hits;
   }
@@ -1733,7 +1733,7 @@ function createPlanner(cfg) {
     if (pager && !inflight) paintPager();
   }
 
-  const ALLOWED_PATS = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "any"];
+  const ALLOWED_PATS = ["palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "any"];
   let lotsCommitted = false;
 
   function lotsLocked() {

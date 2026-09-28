@@ -19,7 +19,7 @@ const avState = {
 };
 
 const FIT_TABS = ["book", "available", "pattern"];
-const BOOK_PATTERNS = ["repdigit", "palindrome", "round", "sequence", "paired", "year", "run", "combination", "other"];
+const BOOK_PATTERNS = ["repdigit", "palindrome", "round", "sequence", "paired", "alternating", "year", "run", "combination", "other"];
 const API_MAX_LIMIT = 100;
 const MIN_FIT_ROWS = 5;
 const t = (key, vars) => I18n.t(key, vars);
@@ -551,12 +551,27 @@ function catChip(c) {
   return String(c.category_id ?? "");
 }
 
+const PATTERN_MASK = {
+  paired: "XXYY",
+  alternating: "XYXY",
+  palindrome: "XYYX",
+  round: "X000",
+  repdigit: "XXX",
+  combination: "XY",
+};
+
+function maskPlate(digits) {
+  return plateFace({ plate_number: digits, plate_type: "private", mask: true }, "nano");
+}
+
 function plateFace(c, variant) {
   const kind = String(c.plate_type || "private").toLowerCase();
+  const mask = Boolean(c.mask);
   const n = String(c.plate_number ?? "");
-  const cat = catChip(c);
+  const cat = mask ? "X" : catChip(c);
   const size = variant === "hero" ? "hero" : variant === "nano" ? "nano" : "mini";
-  return `<div class="plate skin-${kind} ${size}" aria-hidden="true">
+  const ar = mask ? "" : n ? toSpacedEastern(n) : "";
+  return `<div class="plate skin-${kind} ${size}${mask ? " is-mask" : ""}" aria-hidden="true">
     <aside class="plate-rail">
       <span class="rail-ar">أ. ع. م</span>
       <span class="rail-ar">أبوظبي</span>
@@ -573,7 +588,7 @@ function plateFace(c, variant) {
         <span class="plate-cat">${cat}</span>
       </div>
       <span class="plate-digits">${n}</span>
-      <div class="plate-digits-ar">${n ? toSpacedEastern(n) : ""}</div>
+      <div class="plate-digits-ar">${ar}</div>
       <div class="plate-foot">
         <span class="plate-uae-en">U.A.E</span>
         <span class="plate-uae-ar">الامارات</span>
@@ -1329,7 +1344,7 @@ function renderDigitCliff(ov) {
     digitsLabel: (n) => I18n.digitsLabel(n),
     sales: t("sales_word"),
     range: (row) => `${t("digit_high", { price: aed(row.high) })}<br>${t("digit_low", { price: aed(row.low) })}`,
-    face: (row) => plateFace({ plate_number: "1".repeat(Math.max(1, row.digits)), category_id: 1, plate_type: "private" }, "nano"),
+    face: (row) => maskPlate("X".repeat(Math.max(1, Number(row.digits) || 1))),
     onClick: (digits) => {
       const next = String(digits);
       $("market-digits").value = marketDigits() === next ? "" : next;
@@ -1371,32 +1386,21 @@ function onChannelClick(id) {
 
 function renderPatterns(ov) {
   const picked = marketUi.patternPick || "";
-  const rows = (ov.patterns || []).map((p, i) => ({
-    id: p.id,
-    label: I18n.pattern(p.id) || I18n.locLabel(p.label),
-    sub: (p.examples || []).length ? t("eg", { list: p.examples.join(", ") }) : "",
-    value: p.lift,
-    n: p.n,
-    color: Charts.PALETTE[(i + 2) % Charts.PALETTE.length],
-    on: picked === p.id,
-    off: Boolean(picked) && picked !== p.id,
-  }));
-  // The picked pattern may have no rows in this slice; keep it so it can be clicked off.
-  if (picked && !rows.some((r) => r.id === picked)) {
-    rows.push({ id: picked, label: I18n.pattern(picked), sub: "", value: 0, n: 0, on: true, off: false });
-  }
-  Charts.patternPlates($("chart-patterns"), (ov.patterns || []).map((p) => ({
+  const rows = (ov.patterns || []).map((p) => ({
     id: p.id,
     label: I18n.pattern(p.id) || I18n.locLabel(p.label),
     lift: p.lift,
     n: p.n,
-    example: (p.examples || [])[0] || ({ paired: "1122", palindrome: "1221", round: "1000", repdigit: "111" }[p.id] || "1234"),
-  })), {
+  }));
+  if (picked && !rows.some((r) => r.id === picked)) {
+    rows.push({ id: picked, label: I18n.pattern(picked), lift: 0, n: 0 });
+  }
+  Charts.patternPlates($("chart-patterns"), rows, {
     on: picked,
     money: aedSigned,
     sales: t("sales_word"),
     hint: t("pattern_lead"),
-    face: (row) => plateFace({ plate_number: row.example, category_id: 1, plate_type: "private" }, "nano"),
+    face: (row) => maskPlate(PATTERN_MASK[row.id] || "X"),
     onClick: onPatternClick,
   });
 }
@@ -1927,7 +1931,7 @@ function refreshLang() {
 
 /* Ownership books: the three ADTR extracts, read only. No amounts in those files. */
 const booksUi = { seeded: false, offset: 0, limit: 10, total: 0, open: null, activity: null, facets: null, rows: null, lineYear: null, lineMonth: null, lineSeq: 0, storySeq: 0, seq: 0, story: null, checks: { digits: [], categories: [], patterns: [] }, storyMonth: "", yearA: "", yearB: "", kpiOpen: null, mixYear: "" };
-const odeskUi = { data: null, kpiOpen: null, mixYear: "", mixFile: "stock", mixHooks: null, refreshInsights: null };
+const odeskUi = { data: null, kpiOpen: null, mixYear: "", mixFile: "stock" };
 
 function booksRole() {
   try {
@@ -2050,11 +2054,6 @@ async function loadStory() {
   renderStory(data);
 }
 
-function insightItem(title, body, tone, kicker) {
-  const head = kicker ? `<span class="insight-kicker">${kicker}</span>` : "";
-  return `<article class="insight-item"><i class="spark tone-${tone || "navy"}"></i><div>${head}<b>${title}</b><p>${body}</p></div></article>`;
-}
-
 function mixCount(row, year) {
   if (year == null || year === "") return Number(row.n) || 0;
   return Number((row.by_year || {})[String(year)] || 0);
@@ -2072,6 +2071,7 @@ function mixPatAxis(id) {
     run: "mix_pat_axis_run",
     palindrome: "mix_pat_axis_pal",
     paired: "mix_pat_axis_pair",
+    alternating: "mix_pat_axis_alt",
     round: "mix_pat_axis_round",
     year: "mix_pat_axis_year",
     repdigit: "mix_pat_axis_same",
@@ -2279,11 +2279,8 @@ function drawOdeskMix(data) {
   const src = mix[file] || {};
   paintMixKpis($("odesk-mix-kpis"), mixKpiItems(src, year, false));
   drawMixCharts("odesk-mix", src, year, dated ? t("odesk_grants") : t("odesk_stock"), {
-    ...(odeskUi.mixHooks || {}),
     otherUnit: dated ? t("mix_pat_other_unit_grants") : t("mix_pat_other_unit_stock"),
   });
-  paintOdeskHeadKpis(data);
-  if (typeof odeskUi.refreshInsights === "function") odeskUi.refreshInsights();
 }
 
 function drawBooksMix(data) {
@@ -2339,52 +2336,13 @@ function booksKpiGo(key) {
   }
 }
 
-function odeskMixView(data) {
-  const mix = (data && data.mix) || {};
-  const file = odeskUi.mixFile === "grants" ? "grants" : "stock";
-  const dated = file === "grants";
-  const year = dated ? odeskUi.mixYear : "";
-  return { src: mix[file] || {}, year, file, dated };
-}
-
-function odeskNamedPats(data) {
-  const view = odeskMixView(data);
-  return mixRows(
-    view.src.patterns,
-    view.year,
-    (row) => I18n.pattern(row.id),
-    (row) => I18n.pattern(row.id),
-    { skipOther: true, skipCombo: true }
-  );
-}
-
-function odeskNamedCats(data) {
-  const view = odeskMixView(data);
-  return mixRows(
-    view.src.categories,
-    view.year,
-    mixCatHead,
-    mixCatHead
-  );
-}
-
 function paintOdeskHeadKpis(data) {
   if (!$("odesk-kpis") || !data) return;
   const num = (n) => Number(n || 0).toLocaleString("en-AE");
-  const view = odeskMixView(data);
-  const topPat = mixTop(view.src.patterns, view.year, (row) => I18n.pattern(row.id), null, { skipOther: true, skipCombo: true });
   $("odesk-kpis").innerHTML = [
     kpiCell(t("odesk_stock_kpi"), num(data.stock_n), "", "unsold", 'data-kpi="stock"', { tone: "unsold", foot: t("odesk_stock_sub"), go: t("kpi_go_stock") }),
     kpiCell(t("odesk_grants_kpi"), num(data.grant_n), "", "sales", 'data-kpi="grants"', { tone: "sales", foot: data.grant_min ? `${prettyDate(data.grant_min)} – ${prettyDate(data.grant_max)}` : t("odesk_grants"), go: t("kpi_go_grants") }),
     kpiCell(t("odesk_both"), num(data.on_both), "", "compare", 'data-kpi="both"', { tone: "nights", foot: t("odesk_both_sub"), go: t("kpi_go_both") }),
-    kpiCell(
-      t("mix_kpi_pat"),
-      topPat ? topPat.head || topPat.label : t("dash"),
-      "",
-      "estimate",
-      'data-kpi="pat"',
-      { tone: "record", foot: topPat ? num(topPat.n) : t("dash"), go: t("mix_kpi_go_pat") }
-    ),
   ].join("");
 }
 
@@ -2392,140 +2350,26 @@ function odeskKpiGo(key) {
   if (key === "stock") revealChart("odesk-mix");
   if (key === "grants") revealChart("odesk-months");
   if (key === "both") revealChart("odesk-mix");
-  if (key === "pat") revealChart("odesk-mix-pat");
+}
+
+function paintOdeskMonthNote(row, peak) {
+  const box = $("odesk-month-note");
+  if (!box) return;
+  if (!row) {
+    box.innerHTML = `<p>${t("odesk_month_empty")}</p>`;
+    return;
+  }
+  const isPeak = Boolean(peak && row.year === peak.year && row.month === peak.month);
+  const n = Number(row.n || 0).toLocaleString("en-AE");
+  box.innerHTML = `<span class="insight-kicker">${t(isPeak ? "odesk_top_month" : "odesk_this_month")}</span><b>${I18n.monthName(row.month)} ${row.year}</b><strong>${n}</strong><p>${t(isPeak ? "odesk_peak_note" : "odesk_month_note")}</p>`;
 }
 
 function renderOdesk(data) {
-  const num = (n) => Number(n || 0).toLocaleString("en-AE");
   const updated = $("odesk-updated");
   if (updated && data.grant_max) updated.textContent = `${t("odesk_updated")} ${prettyDate(data.grant_max)}`;
   const months = data.months || [];
   const peak = months.reduce((best, row) => (row.n > (best ? best.n : -1) ? row : best), null);
   let pinned = peak;
-  const digits = data.digits || [];
-  const topDigit = digits.reduce((best, row) => ((row.stock || 0) > (best ? best.stock : -1) ? row : best), null);
-  let focusMonth = peak;
-  let namedPats = [];
-  let mostPat = null;
-  let focusPat = null;
-  let pinnedPat = null;
-  let namedCats = [];
-  let mostCat = null;
-  let focusCat = null;
-  let pinnedCat = null;
-  const syncPats = () => {
-    namedPats = odeskNamedPats(data);
-    mostPat = namedPats.reduce((best, row) => (best && best.n >= row.n ? best : row), null);
-    if (!pinnedPat || !namedPats.some((row) => String(row.id) === String(pinnedPat.id))) {
-      pinnedPat = mostPat;
-    } else {
-      pinnedPat = namedPats.find((row) => String(row.id) === String(pinnedPat.id)) || mostPat;
-    }
-    focusPat = pinnedPat;
-  };
-  const syncCats = () => {
-    namedCats = odeskNamedCats(data);
-    mostCat = namedCats.reduce((best, row) => (best && best.n >= row.n ? best : row), null);
-    if (!pinnedCat || !namedCats.some((row) => String(row.id) === String(pinnedCat.id))) {
-      pinnedCat = mostCat;
-    } else {
-      pinnedCat = namedCats.find((row) => String(row.id) === String(pinnedCat.id)) || mostCat;
-    }
-    focusCat = pinnedCat;
-  };
-  const paintInsights = () => {
-    const box = $("odesk-insights");
-    if (!box) return;
-    const grant = odeskMixView(data).file === "grants";
-    const items = [];
-    if (focusMonth) {
-      const isPeak = peak && focusMonth.year === peak.year && focusMonth.month === peak.month;
-      items.push(insightItem(
-        `${I18n.monthName(focusMonth.month)} ${focusMonth.year}`,
-        t(isPeak ? "odesk_peak_line" : "odesk_month_line", { n: num(focusMonth.n) }),
-        "purple",
-        t("odesk_top_month")
-      ));
-    }
-    if (focusCat) {
-      const isTop = mostCat && String(focusCat.id) === String(mostCat.id);
-      const lineKey = grant
-        ? (isTop ? "odesk_cat_most_grant" : "odesk_cat_grant")
-        : (isTop ? "odesk_most_line" : "odesk_cat_line");
-      items.push(insightItem(
-        focusCat.head || focusCat.label,
-        t(lineKey, { n: num(focusCat.n) }),
-        "navy",
-        t("odesk_top_cat")
-      ));
-    }
-    if (focusPat) {
-      const isTop = mostPat && String(focusPat.id) === String(mostPat.id);
-      const lineKey = grant
-        ? (isTop ? "odesk_pat_most_grant" : "odesk_pat_grant")
-        : (isTop ? "odesk_pat_most" : "odesk_pat_line");
-      items.push(insightItem(
-        focusPat.head || focusPat.label,
-        t(lineKey, { n: num(focusPat.n) }),
-        "blue",
-        t("odesk_top_pat")
-      ));
-    }
-    if (topDigit) {
-      items.push(insightItem(
-        I18n.digitsLabel(topDigit.n),
-        t("odesk_digit_line", {
-          label: I18n.digitsLabel(topDigit.n),
-          stock: num(topDigit.stock),
-          grants: num(topDigit.grants),
-        }),
-        "green",
-        t("odesk_top_digits")
-      ));
-    }
-    box.innerHTML = items.join("");
-  };
-  odeskUi.refreshInsights = () => {
-    syncPats();
-    syncCats();
-    paintInsights();
-  };
-  odeskUi.mixHooks = {
-    onCatHover: (row) => {
-      const hit = namedCats.find((item) => String(item.id) === String(row.id));
-      if (!hit) return;
-      focusCat = hit;
-      paintInsights();
-    },
-    onCatLeave: () => {
-      focusCat = pinnedCat;
-      paintInsights();
-    },
-    onCatClick: (row) => {
-      const hit = namedCats.find((item) => String(item.id) === String(row.id));
-      if (!hit) return;
-      pinnedCat = pinnedCat && String(pinnedCat.id) === String(hit.id) ? mostCat : hit;
-      focusCat = pinnedCat;
-      paintInsights();
-    },
-    onPatHover: (row) => {
-      const hit = namedPats.find((item) => String(item.id) === String(row.id));
-      if (!hit) return;
-      focusPat = hit;
-      paintInsights();
-    },
-    onPatLeave: () => {
-      focusPat = pinnedPat;
-      paintInsights();
-    },
-    onPatClick: (row) => {
-      const hit = namedPats.find((item) => String(item.id) === String(row.id));
-      if (!hit) return;
-      pinnedPat = pinnedPat && String(pinnedPat.id) === String(hit.id) ? mostPat : hit;
-      focusPat = pinnedPat;
-      paintInsights();
-    },
-  };
   const drawMonths = (focus) => {
     if (typeof Charts === "undefined" || !Charts.grantArea) return;
     Charts.grantArea($("odesk-months"), months.map((row) => ({
@@ -2542,22 +2386,19 @@ function renderOdesk(data) {
       hot: (row) => focus && row.year === focus.year && row.month === focus.month,
       onHover: (row) => {
         const match = months.find((item) => item.year === row.year && item.month === row.month);
-        focusMonth = match || focusMonth;
-        paintInsights();
+        paintOdeskMonthNote(match || focus, peak);
       },
-      onLeave: () => {
-        focusMonth = pinned;
-        paintInsights();
-      },
+      onLeave: () => paintOdeskMonthNote(pinned, peak),
       onClick: (row) => {
         const match = months.find((item) => item.year === row.year && item.month === row.month);
         pinned = pinned && match && pinned.year === match.year && pinned.month === match.month ? peak : match;
-        focusMonth = pinned;
         drawMonths(pinned);
-        paintInsights();
+        paintOdeskMonthNote(pinned, peak);
       },
     });
   };
+  paintOdeskHeadKpis(data);
+  paintOdeskMonthNote(peak, peak);
   drawMonths(peak);
   drawOdeskMix(data);
 }
@@ -2789,7 +2630,7 @@ function fillBooksFilters(facets) {
   const menu = (id, boxes) => `${legend(id)}<details class="check-drop"><summary>${t("any")}</summary><div class="check-pop">${boxes}</div></details>`;
   digits.innerHTML = menu("books-digits", [3, 4, 5].map((n) => checkBox("digits", n, I18n.digitsLabel(n))).join(""));
   cats.innerHTML = menu("books-category", (facets.categories || []).slice().sort((a, b) => a.category_id - b.category_id).map((c) => checkBox("categories", c.category_id, I18n.categoryTitle(c.category_id, ""))).join(""));
-  const names = ["palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "other"];
+  const names = ["palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "other"];
   pats.innerHTML = menu("books-pattern", names.map((name) => checkBox("patterns", name, I18n.pattern(name))).join(""));
   [digits, cats, pats].forEach(checkSummary);
 }

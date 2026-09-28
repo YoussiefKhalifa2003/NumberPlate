@@ -17,6 +17,7 @@ SOLD_PATTERNS = (
     "round",
     "sequence",
     "paired",
+    "alternating",
     "year",
     "run",
     "other",

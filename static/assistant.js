@@ -737,6 +737,8 @@ const Assistant = (() => {
 
   const TABS = {
     market: true,
+    odesk: true,
+    books: true,
     book: true,
     available: true,
     pattern: true,
@@ -843,6 +845,8 @@ const Assistant = (() => {
     else if (tab === "available") keys = listTips(s.unsold, "available");
     else if (tab === "compare") keys = compareTips(s.compare);
     else if (tab === "own") keys = ["ai_tip_own_1", "ai_tip_own_2", "ai_tip_own_3"];
+    else if (tab === "books") keys = ["ai_tip_books_1", "ai_tip_books_2", "ai_tip_books_3"];
+    else if (tab === "odesk") keys = ["ai_tip_odesk_1", "ai_tip_odesk_2", "ai_tip_odesk_3"];
     else keys = ["ai_tip_market_1", "ai_tip_market_2", "ai_tip_market_3"];
     if (
       s.prefs &&

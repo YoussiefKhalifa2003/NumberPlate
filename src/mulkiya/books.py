@@ -1,7 +1,7 @@
 """ADTR ownership extracts: stock snapshot, grants, and transfers.
 
-Facts only. Prices stay in sample_sales.json. Auction sales are labelled
-separately and never become a grant or transfer price.
+Facts only. Ownership prices come from matching auction sales. Auction sales
+are labelled separately and never become a grant or transfer price.
 """
 
 from __future__ import annotations
@@ -85,41 +85,61 @@ def lookup(plate: str | int, category_id: int) -> dict:
 
 def titled_matching(
     *,
-    pattern: str,
-    category_from: int,
-    category_to: int,
+    pattern: str | None = None,
+    patterns: list[str] | None = None,
+    category_from: int | None = None,
+    category_to: int | None = None,
+    categories: list[int] | None = None,
     allowed: list[int] | None = None,
 ) -> list[dict]:
     """Titled stock keys whose exclusive pattern matches. One row per plate + category."""
     from src.mulkiya.patterns import PATTERNS, suggest_pattern
 
-    pat = str(pattern or "").strip()
-    if pat not in PATTERNS:
+    want_pats: set[str] = set()
+    for raw in list(patterns or []) + ([pattern] if pattern else []):
+        pat = str(raw or "").strip()
+        if pat in PATTERNS:
+            want_pats.add(pat)
+    if not want_pats:
         return []
-    try:
-        lo = int(category_from)
-        hi = int(category_to)
-    except (TypeError, ValueError):
+    want_cats: set[int] = set()
+    if categories is not None:
+        for raw in categories:
+            try:
+                want_cats.add(int(raw))
+            except (TypeError, ValueError):
+                continue
+    else:
+        try:
+            lo = int(category_from)
+            hi = int(category_to)
+        except (TypeError, ValueError):
+            return []
+        if lo > hi:
+            lo, hi = hi, lo
+        want_cats = set(range(lo, hi + 1))
+    if not want_cats:
         return []
-    if lo > hi:
-        lo, hi = hi, lo
     allowed_set = {int(c) for c in allowed} if allowed is not None else None
     hits = []
     for (plate, cid), row in _books()["stock"].items():
-        if cid < lo or cid > hi:
+        cid_i = int(cid)
+        if cid_i not in want_cats:
             continue
-        if allowed_set is not None and cid not in allowed_set:
+        if allowed_set is not None and cid_i not in allowed_set:
             continue
         text = str(int(plate))
-        if suggest_pattern(text) != pat:
+        pat = suggest_pattern(text)
+        if pat not in want_pats:
             continue
         hits.append(
             {
                 "plate": text,
-                "category_id": int(cid),
+                "category_id": cid_i,
                 "plate_type": row.get("plate_type") or "private",
                 "digit_class": row.get("digit_class") or "",
                 "n_digits": len(text),
+                "pattern": pat,
             }
         )
     hits.sort(key=lambda r: (r["category_id"], r["n_digits"], r["plate"]))

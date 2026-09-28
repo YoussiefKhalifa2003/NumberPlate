@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from src.mulkiya.history import matching_sales
+from src.mulkiya.history import matching_sales, reset_sales, use_sales
 from src.mulkiya.patterns import suggest_pattern
 from src.mulkiya.pricing import QuoteError, quote_price
 from src.mulkiya import settings as mk_settings
@@ -30,21 +30,24 @@ from src.mulkiya.workflow import (
     attach_letter,
     create_request,
     delete_request,
+    get_request,
     letter_path,
     list_feed,
+    list_requests,
     open_example,
+    ownership_counts,
     review_docs,
     submit_request,
     tamm_step,
 )
 
 SALES = [
-    {"plate": "1441", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 120000, "sale_date": "2022-01-15", "source": "sample"},
-    {"plate": "1551", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 128000, "sale_date": "2023-03-10", "source": "sample"},
-    {"plate": "1661", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 136000, "sale_date": "2024-06-01", "source": "sample"},
-    {"plate": "1771", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 144000, "sale_date": "2025-11-20", "source": "sample"},
-    {"plate": "1221", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 80000, "sale_date": "2017-02-01", "source": "sample"},
-    {"plate": "1331", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 88000, "sale_date": "2018-08-12", "source": "sample"},
+    {"plate": "1441", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 120000, "sale_date": "2022-01-15", "n_digits": 4, "source": "auction"},
+    {"plate": "1551", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 128000, "sale_date": "2023-03-10", "n_digits": 4, "source": "auction"},
+    {"plate": "1661", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 136000, "sale_date": "2024-06-01", "n_digits": 4, "source": "auction"},
+    {"plate": "1771", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 144000, "sale_date": "2025-11-20", "n_digits": 4, "source": "auction"},
+    {"plate": "1221", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 80000, "sale_date": "2017-02-01", "n_digits": 4, "source": "auction"},
+    {"plate": "1331", "category_id": 4, "pattern": "palindrome", "plate_type": "private", "sale_price": 88000, "sale_date": "2018-08-12", "n_digits": 4, "source": "auction"},
 ]
 
 
@@ -53,14 +56,18 @@ def mkdir(tmp_path):
     import pandas as pd
 
     from src.mulkiya.books import reset_books, use_frames
+    from src.mulkiya.model import reset_model, use_model
 
     reset_dir(tmp_path)
-    write_json("sample_sales.json", SALES)
+    use_sales(SALES)
+    use_model(False)
     mk_settings.save_settings(mk_settings.default_settings())
     empty = pd.DataFrame()
     use_frames(empty, empty, empty)
     yield tmp_path
     reset_books()
+    reset_sales()
+    reset_model()
     reset_dir(None)
 
 
@@ -104,6 +111,47 @@ def _draft_pack(**kwargs):
     return create_evaluation(body, role="evaluator")
 
 
+def test_pack_accepts_several_patterns_and_categories(mkdir):
+    _use_stock()
+    pack = _draft_pack(patterns=["palindrome", "run"], categories=[4, 5])
+    assert pack["patterns"] == ["palindrome", "run"]
+    assert pack["categories"] == [4, 5]
+    pats = {line["pattern"] for line in pack["lines"]}
+    assert "palindrome" in pats
+    assert "run" in pats
+    cats = {int(line["category_id"]) for line in pack["lines"]}
+    assert cats <= {4, 5}
+
+
+def test_pack_still_accepts_from_to_and_one_pattern(mkdir):
+    _use_stock()
+    pack = _draft_pack()
+    assert pack["patterns"] == ["palindrome"]
+    assert pack["categories"] == [4, 5]
+    with pytest.raises(EvaluationError, match="pick at least one pattern"):
+        create_evaluation(
+            {
+                "patterns": [],
+                "categories": [4],
+                "years": 5,
+                "multiplier_pct": 25,
+                "as_of": "2026-09-16",
+            },
+            role="evaluator",
+        )
+    with pytest.raises(EvaluationError, match="pick at least one category"):
+        create_evaluation(
+            {
+                "patterns": ["palindrome"],
+                "categories": [],
+                "years": 5,
+                "multiplier_pct": 25,
+                "as_of": "2026-09-16",
+            },
+            role="evaluator",
+        )
+
+
 def _approved_pack(**kwargs):
     pack = _draft_pack(**kwargs)
     pack = submit_evaluation(pack["id"], role="evaluator")
@@ -112,13 +160,30 @@ def _approved_pack(**kwargs):
     return decide_evaluation(pack["id"], role="dg", decision="accept", remark="final yes")
 
 
-def test_pricing_does_not_import_sold_book():
+def test_pricing_does_not_import_the_auction_model():
     import src.mulkiya.pricing as pricing
 
     src = inspect.getsource(pricing)
     assert "load_artifacts" not in src
     assert "sold.parquet" not in src
     assert "predict" not in src
+
+
+def test_history_loads_auction_sales_from_parquet():
+    from src.clean import DATA_DIR
+    from src.mulkiya.history import load_sales
+
+    if not (DATA_DIR / "sold.parquet").exists():
+        pytest.skip("sold.parquet is not on disk")
+    reset_sales()
+    try:
+        rows = load_sales()
+    finally:
+        reset_sales()
+    assert rows
+    assert rows[0]["source"] == "auction"
+    assert int(rows[0]["sale_price"]) > 0
+    assert rows[0]["pattern"]
 
 
 def test_formula_average_times_25(mkdir):
@@ -128,10 +193,107 @@ def test_formula_average_times_25(mkdir):
     assert q["average"] == 132000
     assert q["multiplier_pct"] == 25
     assert q["price"] == 33000
-    assert q["source"] == "sample"
+    assert q["source"] == "auction"
+    assert q["remark"] is None
     assert suggest_pattern("1221") == "palindrome"
     assert suggest_pattern("1881") == "palindrome"
     assert suggest_pattern("2024") == "year"
+
+
+def test_auction_model_prices_each_plate_not_the_group_mean(mkdir):
+    from src.mulkiya.model import priced_quote, use_model
+
+    def fake_mid(plate, category_id, plate_type="private"):
+        return int(plate) * 100
+
+    use_model(fake_mid)
+    _use_stock()
+    pack = _draft_pack(across_categories=True)
+    a = next(line for line in pack["lines"] if line["plate"] == "1221")
+    b = next(line for line in pack["lines"] if line["plate"] == "1881")
+    assert a["evaluation_price"] == 122100
+    assert b["evaluation_price"] == 188100
+    assert a["evaluation_price"] != b["evaluation_price"]
+    assert a["ownership_price"] == 30525
+    assert a["empty"] is False
+    assert a.get("source") == "model"
+    assert a.get("remark") == "model"
+    q = priced_quote(
+        plate="1221",
+        category_id=4,
+        pattern="palindrome",
+        years=5,
+        as_of="2026-09-16",
+        across_categories=True,
+    )
+    assert q["source"] == "model"
+    assert q["average"] == 122100
+    assert q["remark"] == "model"
+
+
+def test_model_stays_off_when_across_categories_is_no(mkdir):
+    from src.mulkiya.model import priced_quote, use_model
+
+    def fake_mid(plate, category_id, plate_type="private"):
+        return int(plate) * 100
+
+    use_model(fake_mid)
+    _use_stock()
+    pack = _draft_pack(across_categories=False)
+    own_1221 = next(line for line in pack["lines"] if line["plate"] == "1221")
+    own_3443 = next(line for line in pack["lines"] if line["plate"] == "3443")
+    assert own_1221["empty"] is False
+    assert own_1221["evaluation_price"] == 132000
+    assert own_1221.get("source") != "model"
+    assert own_1221.get("remark") is None
+    assert own_3443["empty"] is True
+    assert own_3443["evaluation_price"] is None
+    assert own_3443["ownership_price"] is None
+    assert own_3443["remark"] == "no_sale"
+    q = priced_quote(
+        plate="3443",
+        category_id=5,
+        pattern="palindrome",
+        years=5,
+        as_of="2026-09-16",
+        across_categories=False,
+    )
+    assert q["empty"] is True
+    assert q["price"] is None
+    assert q["remark"] == "no_sale"
+    filled = priced_quote(
+        plate="3443",
+        category_id=5,
+        pattern="palindrome",
+        years=5,
+        as_of="2026-09-16",
+        across_categories=True,
+    )
+    assert filled["empty"] is False
+    assert filled["source"] == "model"
+    assert filled["average"] == 344300
+    assert filled["remark"] == "model"
+
+
+def test_live_auction_model_does_not_stamp_one_price(mkdir):
+    from src.clean import DATA_DIR
+    from src.mulkiya.model import model_mid, reset_model, use_model
+
+    if not (DATA_DIR / "sold.parquet").exists():
+        pytest.skip("sold.parquet is not on disk")
+    reset_model()
+    try:
+        a = model_mid("353", 4, "private")
+        b = model_mid("383", 4, "private")
+        c = model_mid("10101", 4, "private")
+    finally:
+        use_model(False)
+    if a is None or b is None:
+        pytest.skip("auction model could not price these plates")
+    assert a != b
+    if c is not None:
+        assert c != a
+        assert c != b
 
 
 def test_open_example_skips_a_titled_plate(mkdir):
@@ -193,13 +355,12 @@ def test_empty_window_cannot_submit(mkdir):
     pack = _draft_pack(pattern="run", category_from=4, category_to=4)
     assert pack["lines"]
     assert all(line["empty"] for line in pack["lines"])
-    with pytest.raises(EvaluationError, match="no sample sales"):
+    with pytest.raises(EvaluationError, match="no previous sale"):
         submit_evaluation(pack["id"], role="evaluator")
 
 
 def test_category_10_is_in_the_service(mkdir):
-    write_json(
-        "sample_sales.json",
+    use_sales(
         SALES
         + [
             {
@@ -209,7 +370,8 @@ def test_category_10_is_in_the_service(mkdir):
                 "plate_type": "private",
                 "sale_price": 200000,
                 "sale_date": "2024-01-01",
-                "source": "sample",
+                "n_digits": 4,
+                "source": "auction",
             }
         ],
     )
@@ -231,72 +393,104 @@ def test_pattern_range_returns_every_matching_titled_plate(mkdir):
     empty = [line for line in pack["lines"] if line["empty"]]
     assert {line["plate"] for line in priced} == {"1221", "1881"}
     assert empty[0]["plate"] == "3443"
+    assert empty[0]["remark"] == "no_sale"
     assert pack["totals"]["n_plates"] == 3
     assert pack["totals"]["n_priced"] == 2
 
 
-def test_across_categories_changes_the_mean(mkdir):
-    write_json(
-        "sample_sales.json",
+def test_across_categories_fills_when_this_category_has_no_sale(mkdir):
+    use_sales(
         SALES
         + [
             {
-                "plate": "3443",
-                "category_id": 5,
+                "plate": "2002",
+                "category_id": 6,
                 "pattern": "palindrome",
                 "plate_type": "private",
                 "sale_price": 200000,
                 "sale_date": "2024-04-01",
-                "source": "sample",
+                "n_digits": 4,
+                "source": "auction",
             }
         ],
     )
     _use_stock()
     own = _draft_pack(across_categories=False)
     pooled = _draft_pack(across_categories=True)
-    own_line = next(line for line in own["lines"] if line["plate"] == "1221")
-    pooled_line = next(line for line in pooled["lines"] if line["plate"] == "1221")
-    assert own_line["evaluation_price"] == 132000
-    assert own_line["ownership_price"] == 33000
-    assert pooled_line["evaluation_price"] == 145600
-    assert pooled_line["ownership_price"] == 36400
-    assert pooled_line["category_id"] == 4
+    own_1221 = next(line for line in own["lines"] if line["plate"] == "1221")
+    own_3443 = next(line for line in own["lines"] if line["plate"] == "3443")
+    pooled_1221 = next(line for line in pooled["lines"] if line["plate"] == "1221")
+    pooled_3443 = next(line for line in pooled["lines"] if line["plate"] == "3443")
+    assert own_1221["evaluation_price"] == 132000
+    assert own_1221["remark"] is None
+    assert own_3443["empty"] is True
+    assert own_3443["remark"] == "no_sale"
+    assert pooled_1221["evaluation_price"] == 132000
+    assert pooled_1221["remark"] is None
+    assert pooled_3443["empty"] is False
+    assert pooled_3443["remark"] == "across"
+    assert pooled_3443["evaluation_price"] == 145600
+    assert pooled_3443["ownership_price"] == 36400
+    assert pooled_3443["category_id"] == 5
 
 
-def test_rejection_returns_to_the_evaluator(mkdir):
+def test_chairman_accepts_even_if_the_committee_declines(mkdir):
+    _use_stock()
+    pack = submit_evaluation(_draft_pack()["id"], role="evaluator")
+    for i in (1, 2, 3):
+        pack = vote_evaluation(pack["id"], role=f"reviewer-{i}", decision="reject", remark=f"no {i}")
+    assert pack["status"] == "awaiting_dg"
+    assert all(v["decision"] == "reject" for v in pack["votes"].values())
+    with pytest.raises(EvaluationError, match="this evaluation is locked"):
+        update_evaluation(
+            pack["id"],
+            {
+                "pattern": "palindrome",
+                "category_from": 4,
+                "category_to": 5,
+                "years": 5,
+                "multiplier_pct": 25,
+                "across_categories": False,
+                "as_of": "2026-09-16",
+            },
+            role="evaluator",
+        )
+    done = decide_evaluation(pack["id"], role="dg", decision="accept", remark="chairman yes")
+    assert done["status"] == "approved"
+    assert list_catalog("1221")
+    row = create_request(
+        {"evaluation_id": pack["id"], "plate": "1221", "category_id": 4, "entity_name": "Demo LLC"}
+    )
+    assert row["snapshot"]["price"] == 33000
+
+
+def test_chairman_decline_does_not_return_to_the_evaluator(mkdir):
     _use_stock()
     pack = _draft_pack()
     pack = submit_evaluation(pack["id"], role="evaluator")
     for i in (1, 2, 3):
         vote_evaluation(pack["id"], role=f"reviewer-{i}", decision="accept", remark=f"ok {i}")
     back = decide_evaluation(pack["id"], role="dg", decision="reject", remark="price is high")
-    assert back["status"] == "needs_reeval"
+    assert back["status"] == "rejected"
     assert back["rejection"]["flag"] is True
     assert back["rejection"]["remark"] == "price is high"
-    with pytest.raises(EvaluationError, match="not in the admin list"):
-        update_evaluation(pack["id"], {
-            "pattern": "palindrome",
-            "category_from": 4,
-            "category_to": 5,
-            "years": 5,
-            "multiplier_pct": 40,
-            "across_categories": False,
-            "as_of": "2026-09-16",
-        }, role="evaluator")
-    again = update_evaluation(pack["id"], {
-        "pattern": "palindrome",
-        "category_from": 4,
-        "category_to": 5,
-        "years": 5,
-        "multiplier_pct": 25,
-        "across_categories": False,
-        "as_of": "2026-09-16",
-    }, role="evaluator")
-    assert again["status"] == "needs_reeval"
-    assert again["votes"] == {}
-    submitted = submit_evaluation(pack["id"], role="evaluator")
-    assert submitted["status"] == "in_review"
-    assert submitted["previous_totals"]["sum_ownership"] == back["previous_totals"]["sum_ownership"]
+    assert list_catalog("1221") == []
+    with pytest.raises(EvaluationError, match="this evaluation is locked"):
+        update_evaluation(
+            pack["id"],
+            {
+                "pattern": "palindrome",
+                "category_from": 4,
+                "category_to": 5,
+                "years": 5,
+                "multiplier_pct": 25,
+                "across_categories": False,
+                "as_of": "2026-09-16",
+            },
+            role="evaluator",
+        )
+    with pytest.raises(EvaluationError, match="only a draft can be submitted"):
+        submit_evaluation(pack["id"], role="evaluator")
 
 
 def test_company_can_delete_a_draft_and_its_letter(mkdir):
@@ -345,6 +539,78 @@ def test_evaluator_can_delete_draft_and_ready_packs(mkdir):
     with pytest.raises(EvaluationError, match="only an evaluator"):
         delete_evaluation(again["id"], role="committee")
     assert delete_evaluation(again["id"], role="admin")["ok"] is True
+
+
+def test_deleting_a_pack_clears_company_requests_for_admin(mkdir):
+    _use_stock()
+    pack = _approved_pack()
+    row = create_request(
+        {"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "letter.pdf")
+    attach_letter(row["id"], "letter.pdf", kind="letter")
+    attach_letter(row["id"], "letter.pdf", kind="licence")
+    submit_request(row["id"])
+    assert any(r["id"] == row["id"] for r in list_requests("admin"))
+    assert ownership_counts()["submitted"] == 1
+    delete_evaluation(pack["id"], role="evaluator")
+    assert list_requests("admin") == []
+    assert ownership_counts()["submitted"] == 0
+    assert ownership_counts()["approved"] == 0
+    with pytest.raises(MulkiyaError, match="not found"):
+        get_request(row["id"])
+
+
+def test_admin_list_hides_requests_whose_pack_is_already_gone(mkdir):
+    _use_stock()
+    pack = _approved_pack()
+    row = create_request(
+        {"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Orphan LLC"}
+    )
+    from src.mulkiya.store import EVALUATIONS_NAME, read_json, write_json
+
+    kept = [p for p in read_json(EVALUATIONS_NAME, []) if p.get("id") != pack["id"]]
+    write_json(EVALUATIONS_NAME, kept)
+    assert list_requests("admin") == []
+    assert list_requests("company") == []
+    assert ownership_counts()["submitted"] == 0
+    with pytest.raises(MulkiyaError, match="not found"):
+        get_request(row["id"])
+
+
+def test_admin_can_delete_a_submitted_request(mkdir):
+    _use_stock()
+    pack = _approved_pack()
+    row = create_request(
+        {"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "letter.pdf")
+    attach_letter(row["id"], "letter.pdf", kind="letter")
+    attach_letter(row["id"], "letter.pdf", kind="licence")
+    submit_request(row["id"])
+    gone = delete_request(row["id"], role="admin")
+    assert gone["ok"] is True
+    with pytest.raises(MulkiyaError, match="not found"):
+        get_request(row["id"])
+    assert ownership_counts()["submitted"] == 0
+
+
+def test_company_deleting_approved_clears_admin_count(mkdir):
+    _use_stock()
+    pack = _approved_pack()
+    row = create_request(
+        {"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Demo LLC"}
+    )
+    _pdf(letters_dir() / "letter.pdf")
+    attach_letter(row["id"], "letter.pdf", kind="letter")
+    attach_letter(row["id"], "letter.pdf", kind="licence")
+    submit_request(row["id"])
+    review_docs(row["id"], role="admin", decision="accept", remark="docs ok")
+    assert ownership_counts()["approved"] == 1
+    assert any(r["id"] == row["id"] for r in list_requests("admin"))
+    delete_request(row["id"], role="company")
+    assert list_requests("admin") == []
+    assert ownership_counts()["approved"] == 0
 
 
 def test_api_delete_evaluation_and_company_draft(mkdir):
@@ -456,8 +722,12 @@ def test_company_cannot_invent_a_plate(mkdir):
     catalog = list_catalog("1221")
     assert any(item["plate"] == "1221" and item["evaluation_id"] == pack["id"] for item in catalog)
     assert all(item["plate"] != "3443" for item in catalog)
-    assert list_catalog() == []
-    assert list_catalog("12") == []
+    listed = list_catalog()
+    assert {item["plate"] for item in listed} == {"1221", "1881"}
+    assert {item["plate"] for item in list_catalog("12")} == {"1221"}
+    assert list_catalog(category_id=5) == []
+    assert list_catalog(pattern="palindrome")
+    assert list_catalog(n_digits=4)
 
 
 def test_catalog_keeps_one_row_per_plate_and_category(mkdir):
@@ -469,6 +739,27 @@ def test_catalog_keeps_one_row_per_plate_and_category(mkdir):
     assert keys == [("1221", 4)]
     assert catalog[0]["evaluation_id"] == second["id"]
     assert catalog[0]["evaluation_id"] != first["id"]
+
+
+def test_api_catalog_lists_all_approved_and_filters(mkdir):
+    from app import app
+
+    _use_stock()
+    pack = _approved_pack()
+    client = TestClient(app)
+    company = {"X-Mulkiya-Role": "company"}
+    listed = client.get("/api/mulkiya/catalog", headers=company)
+    assert listed.status_code == 200
+    plates = {row["plate"] for row in listed.json()["rows"]}
+    assert plates == {"1221", "1881"}
+    assert listed.json()["n"] == 2
+    pal = client.get("/api/mulkiya/catalog?pattern=palindrome&n_digits=4", headers=company)
+    assert {row["plate"] for row in pal.json()["rows"]} == {"1221", "1881"}
+    empty = client.get("/api/mulkiya/catalog?category_id=5", headers=company)
+    assert empty.json()["rows"] == []
+    prefix = client.get("/api/mulkiya/catalog?q=12", headers=company)
+    assert {row["plate"] for row in prefix.json()["rows"]} == {"1221"}
+    assert prefix.json()["rows"][0]["evaluation_id"] == pack["id"]
 
 
 def test_individual_path_does_not_require_company_documents(mkdir):
@@ -603,5 +894,6 @@ def test_entry_pages():
     desk = client.get("/app")
     assert desk.status_code == 200
     assert b'id="panel-own"' in desk.content
+    assert b"/static/brand/tatweer-logo.png" in desk.content
     assert b"own-role" not in desk.content
     assert b"user-menu" in desk.content

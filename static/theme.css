@@ -86,6 +86,7 @@ html[dir="rtl"] { --display: "Noto Naskh Arabic", "Manrope", sans-serif; }
   color: var(--side-ink);
   box-shadow: inset -1px 0 0 var(--side-rule);
   isolation: isolate;
+  overflow-x: hidden;
 }
 html[dir="rtl"] .app-side { box-shadow: inset 1px 0 0 var(--side-rule); }
 .app-side::before {
@@ -99,26 +100,71 @@ html[dir="rtl"] .app-side { box-shadow: inset 1px 0 0 var(--side-rule); }
   pointer-events: none;
 }
 .app-side .brand {
-  gap: 10px;
-  padding: 20px 18px 14px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 14px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 14px 12px 12px;
+  border-inline-end: 0;
+  margin-inline-end: 0;
+  padding-inline-end: 12px;
+}
+.app-side .brand-logo,
+.app-side .brand-app {
+  height: 36px;
+}
+.app-side .brand-logo {
+  display: block;
+  width: auto;
+  height: 36px;
+  max-width: none;
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: none;
+}
+.app-side .brand-app {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 0 auto;
 }
 .app-side .brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 10px;
   background: linear-gradient(145deg, #f1dfb3, var(--sand) 60%, #a8823b);
   color: #0b2f2a;
   font-family: var(--display);
   font-weight: 800;
+  font-size: 16px;
   box-shadow: 0 6px 16px -6px rgba(201, 164, 92, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  position: static;
 }
+.app-side .brand-mark::before { content: none; }
 .app-side .brand-name {
+  min-width: 0;
   color: #fff;
   font-family: var(--display);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
   letter-spacing: -0.02em;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+html[dir="rtl"] .app-side .brand-name { letter-spacing: 0; }
+html.market-night .app-side .brand-logo { filter: none; }
 .app-nav { padding: 4px 10px 12px; gap: 1px; }
 .nav-label {
   margin: 14px 12px 6px;

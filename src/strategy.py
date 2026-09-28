@@ -26,8 +26,8 @@ MAX_TARGET = 500_000_000
 MIN_LOTS = 8
 MAX_LOTS = 200
 MAX_SEED = 2_147_483_646
-VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "year", "run", "combination")
-_PATTERN_RANK = ("combination", "repdigit", "round", "palindrome", "sequence", "paired", "year", "run")
+VALID_PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "combination")
+_PATTERN_RANK = ("combination", "repdigit", "round", "palindrome", "sequence", "paired", "alternating", "year", "run")
 
 _TYPICAL: dict[tuple, int] | None = None
 _TYPICAL_DIGITS: dict[tuple, int] | None = None
@@ -239,8 +239,10 @@ def _pattern_hits(plate_s: str) -> set[str]:
             hits.add("sequence")
     if len(s) == 4:
         a, b, c, d = s[0], s[1], s[2], s[3]
-        if (a == b and c == d and a != c) or (a == c and b == d and a != b):
+        if a == b and c == d and a != c:
             hits.add("paired")
+        if a == c and b == d and a != b:
+            hits.add("alternating")
         if s.isdigit() and 1950 <= int(s) <= 2030:
             hits.add("year")
     if _max_run(s) >= 3:
@@ -579,7 +581,7 @@ def _pattern_tag(feats: dict, ar: bool) -> str | None:
 
     combo = plate_combo(str(feats.get("plate_display") or ""))
     if combo:
-        return f"تركيبة: {combo['word']}" if ar else f"Combination: {combo['word']}"
+        return f"رقم ذو معنى: {combo['word']}" if ar else f"Meaningful number: {combo['word']}"
     n = int(feats.get("n_digits") or 0)
     sig = str(feats.get("signature") or "")
     if feats.get("is_repdigit") and n >= 2:
@@ -589,9 +591,12 @@ def _pattern_tag(feats: dict, ar: bool) -> str | None:
         return f"يُقرأ طرداً وعكساً ({mask})" if ar else f"Reads the same both ways ({mask})"
     if int(feats.get("trailing_zeros") or 0) >= 3:
         return f"رقم دائري ({sig or 'X000'})" if ar else f"Round number ({sig or 'X000'})"
-    if feats.get("is_aabb") or feats.get("is_abab"):
-        mask = sig or ("XYXY" if feats.get("is_abab") else "XXYY")
+    if feats.get("is_aabb"):
+        mask = sig or "XXYY"
         return f"أزواج ({mask})" if ar else f"Paired ({mask})"
+    if feats.get("is_abab"):
+        mask = sig or "XYXY"
+        return f"تبادل ({mask})" if ar else f"Alternating ({mask})"
     if feats.get("is_ascending") or feats.get("is_descending"):
         return "تسلسل (1234)" if ar else "Sequence (1234)"
     if feats.get("is_year"):
@@ -797,20 +802,22 @@ _PAT_LABEL_EN = {
     "repdigit": "Same digits (XXX)",
     "round": "Round (X000)",
     "sequence": "Sequence (1234)",
-    "paired": "Paired (XXYY / XYXY)",
+    "paired": "Paired (XXYY)",
+    "alternating": "Alternating (XYXY)",
     "year": "Year",
     "run": "Run (XXXY)",
-    "combination": "Combination",
+    "combination": "Meaningful numbers",
 }
 _PAT_LABEL_AR = {
     "palindrome": "طردي عكسي (XYYX)",
     "repdigit": "متماثل (XXX)",
     "round": "دائري (X000)",
     "sequence": "تسلسل (1234)",
-    "paired": "أزواج (XXYY / XYXY)",
+    "paired": "أزواج (XXYY)",
+    "alternating": "تبادل (XYXY)",
     "year": "سنة",
     "run": "تكرار (XXXY)",
-    "combination": "تركيبة",
+    "combination": "أرقام ذات معنى",
 }
 
 

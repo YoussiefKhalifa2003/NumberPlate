@@ -7,8 +7,9 @@ from copy import deepcopy
 from datetime import datetime, timezone
 
 from .books import titled_matching
+from .model import priced_quote
 from .patterns import PATTERNS
-from .pricing import QuoteError, quote_price
+from .pricing import QuoteError
 from .settings import allowed_categories, load_settings, reviewer_ids, reviewer_label
 from .store import ADTR_NAME, EVALUATIONS_NAME, SMS_NAME, locked, read_json, write_json
 
@@ -17,7 +18,7 @@ class EvaluationError(ValueError):
     pass
 
 
-STATUSES = ("draft", "in_review", "awaiting_dg", "approved", "needs_reeval")
+STATUSES = ("draft", "in_review", "awaiting_dg", "approved", "rejected", "needs_reeval")
 
 
 def _now() -> str:
@@ -65,20 +66,67 @@ def _as_bool(raw) -> bool:
     return text in ("1", "true", "yes", "y", "on")
 
 
+def _as_list(raw) -> list:
+    if raw is None:
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        return list(raw)
+    text = str(raw).strip()
+    if not text:
+        return []
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def _pick_patterns(body: dict) -> list[str]:
+    if body.get("patterns"):
+        raw = body.get("patterns")
+    else:
+        one = str(body.get("pattern") or "").strip()
+        raw = [one] if one else []
+    out: list[str] = []
+    for item in _as_list(raw):
+        pat = str(item or "").strip()
+        if pat not in PATTERNS:
+            raise EvaluationError("unknown pattern")
+        if pat not in out:
+            out.append(pat)
+    if not out:
+        raise EvaluationError("pick at least one pattern")
+    return out
+
+
+def _pick_categories(body: dict, cats: list[int]) -> list[int]:
+    if body.get("categories"):
+        raw = body.get("categories")
+    else:
+        try:
+            lo = int(body.get("category_from"))
+            hi = int(body.get("category_to"))
+        except (TypeError, ValueError) as exc:
+            raise EvaluationError("pick at least one category") from exc
+        if lo > hi:
+            lo, hi = hi, lo
+        raw = [c for c in cats if lo <= c <= hi]
+    out: list[int] = []
+    for item in _as_list(raw):
+        try:
+            cid = int(item)
+        except (TypeError, ValueError) as exc:
+            raise EvaluationError("category is required") from exc
+        if cid not in cats:
+            raise EvaluationError("this category is not in the ownership service")
+        if cid not in out:
+            out.append(cid)
+    out.sort()
+    if not out:
+        raise EvaluationError("pick at least one category")
+    return out
+
+
 def _inputs(body: dict, cfg: dict) -> dict:
     cats = allowed_categories(cfg)
-    pat = str(body.get("pattern") or "").strip()
-    if pat not in PATTERNS:
-        raise EvaluationError("unknown pattern")
-    try:
-        lo = int(body.get("category_from"))
-        hi = int(body.get("category_to"))
-    except (TypeError, ValueError) as exc:
-        raise EvaluationError("category from and to are required") from exc
-    if lo > hi:
-        lo, hi = hi, lo
-    if lo not in cats or hi not in cats:
-        raise EvaluationError("this category is not in the ownership service")
+    pats = _pick_patterns(body)
+    window = _pick_categories(body, cats)
     year_options = [int(n) for n in (cfg.get("year_options") or [])]
     percent_options = [int(n) for n in (cfg.get("percent_options") or [])]
     try:
@@ -90,13 +138,11 @@ def _inputs(body: dict, cfg: dict) -> dict:
         raise EvaluationError("years are not in the admin list")
     if percent_options and pct not in percent_options:
         raise EvaluationError("percentage is not in the admin list")
-    window = [c for c in cats if lo <= c <= hi]
-    if not window:
-        raise EvaluationError("this category is not in the ownership service")
     return {
-        "pattern": pat,
-        "category_from": lo,
-        "category_to": hi,
+        "pattern": pats[0],
+        "patterns": pats,
+        "category_from": window[0],
+        "category_to": window[-1],
         "years": years,
         "multiplier_pct": pct,
         "across_categories": _as_bool(body.get("across_categories")),
@@ -119,24 +165,28 @@ def _totals(lines: list[dict], pct: int) -> dict:
 
 def _build_lines(inp: dict, cfg: dict) -> list[dict]:
     plates = titled_matching(
-        pattern=inp["pattern"],
-        category_from=inp["category_from"],
-        category_to=inp["category_to"],
+        patterns=inp["patterns"],
+        categories=inp["window"],
         allowed=inp["window"],
     )
-    pooled = inp["window"] if inp["across_categories"] else None
+    pooled = None
+    if inp["across_categories"]:
+        pooled = list(allowed_categories(cfg))
     lines = []
     for hit in plates:
+        pat = hit.get("pattern") or inp["pattern"]
         try:
-            q = quote_price(
+            q = priced_quote(
                 plate=hit["plate"],
                 category_id=int(hit["category_id"]),
-                pattern=inp["pattern"],
+                plate_type=hit.get("plate_type") or "private",
+                pattern=pat,
                 years=inp["years"],
                 multiplier_pct=inp["multiplier_pct"],
                 as_of=inp.get("as_of"),
                 settings=cfg,
                 categories=pooled,
+                across_categories=bool(inp["across_categories"]),
                 include_rows=False,
             )
         except QuoteError as exc:
@@ -149,10 +199,13 @@ def _build_lines(inp: dict, cfg: dict) -> list[dict]:
                 "category_id": int(hit["category_id"]),
                 "n_digits": int(hit.get("n_digits") or len(str(hit["plate"]))),
                 "digit_class": hit.get("digit_class") or "",
+                "pattern": pat,
                 "evaluation_price": None if empty else int(q["average"]),
                 "ownership_price": None if empty else int(q["price"]),
                 "n_sales": int(q.get("n") or 0),
                 "empty": empty,
+                "remark": q.get("remark"),
+                "source": q.get("source") or "auction",
             }
         )
     return lines
@@ -161,8 +214,10 @@ def _build_lines(inp: dict, cfg: dict) -> list[dict]:
 def _apply_inputs(row: dict, inp: dict, cfg: dict) -> None:
     lines = _build_lines(inp, cfg)
     row["pattern"] = inp["pattern"]
+    row["patterns"] = list(inp["patterns"])
     row["category_from"] = inp["category_from"]
     row["category_to"] = inp["category_to"]
+    row["categories"] = list(inp["window"])
     row["years"] = inp["years"]
     row["multiplier_pct"] = inp["multiplier_pct"]
     row["across_categories"] = inp["across_categories"]
@@ -210,10 +265,8 @@ def update_evaluation(evaluation_id: str, body: dict, *, role: str = "evaluator"
     with locked():
         rows = _load_all()
         row = _find(rows, evaluation_id)
-        if row["status"] not in ("draft", "needs_reeval"):
+        if row["status"] != "draft":
             raise EvaluationError("this evaluation is locked")
-        if row["status"] == "needs_reeval" and row.get("totals"):
-            row["previous_totals"] = deepcopy(row["totals"])
         _apply_inputs(row, inp, cfg)
         row["votes"] = {}
         row["dg"] = None
@@ -237,6 +290,9 @@ def delete_evaluation(evaluation_id: str, *, role: str = "evaluator") -> dict:
         row = _find(rows, evaluation_id)
         kept = [item for item in rows if item.get("id") != row["id"]]
         _save_all(kept)
+    from .workflow import drop_requests_for_evaluation
+
+    drop_requests_for_evaluation(row["id"])
     return {"ok": True, "id": evaluation_id}
 
 
@@ -248,9 +304,9 @@ def list_evaluations(role: str) -> list[dict]:
     if role == "evaluator":
         visible = list(rows)
     elif role == "committee" or role in revs:
-        visible = [r for r in rows if r.get("status") in ("in_review", "awaiting_dg", "approved", "needs_reeval")]
+        visible = [r for r in rows if r.get("status") in ("in_review", "awaiting_dg", "approved", "rejected")]
     elif role == "dg":
-        visible = [r for r in rows if r.get("status") in ("awaiting_dg", "approved", "needs_reeval")]
+        visible = [r for r in rows if r.get("status") in ("awaiting_dg", "approved", "rejected")]
     elif role == "admin":
         visible = [r for r in rows if r.get("status") == "approved"]
     else:
@@ -265,13 +321,13 @@ def submit_evaluation(evaluation_id: str, *, role: str = "evaluator") -> dict:
     with locked():
         rows = _load_all()
         row = _find(rows, evaluation_id)
-        if row["status"] not in ("draft", "needs_reeval"):
+        if row["status"] != "draft":
             raise EvaluationError("only a draft can be submitted")
         totals = row.get("totals") or {}
         if int(totals.get("n_plates") or 0) < 1:
             raise EvaluationError("no titled plates match this pattern")
         if int(totals.get("n_priced") or 0) < 1:
-            raise EvaluationError("no sample sales in that window, so there is no price")
+            raise EvaluationError("no previous sale in that window, so there is no price")
         row["votes"] = {}
         row["dg"] = None
         row["status"] = "in_review"
@@ -313,6 +369,7 @@ def vote_evaluation(evaluation_id: str, *, role: str, decision: str, remark: str
         }
         _event(row, "voted", seat, {"decision": choice})
         if all(r in votes for r in ids):
+            # Accept or decline: the pack still goes to the chairman. Nothing returns to the evaluator.
             row["status"] = "awaiting_dg"
             _event(row, "committee_done", seat, {"n": len(ids)})
         row["updated_at"] = _now()
@@ -369,9 +426,8 @@ def decide_evaluation(evaluation_id: str, *, role: str, decision: str, remark: s
             _event(row, "adtr", "system", {"stub": True})
             _event(row, "sms", "system", {"stub": True})
         else:
-            row["status"] = "needs_reeval"
+            row["status"] = "rejected"
             row["rejection"] = {"flag": True, "remark": note, "at": _now()}
-            row["previous_totals"] = deepcopy(totals)
             _event(row, "rejected", role, {"remark": note})
         row["updated_at"] = _now()
         _save_all(rows)
@@ -396,7 +452,15 @@ def find_approved_line(evaluation_id: str, plate: str, category_id: int) -> tupl
     raise EvaluationError("this plate is not on an approved evaluation")
 
 
-def list_catalog(q: str | None = None, *, limit: int = 12) -> list[dict]:
+def list_catalog(
+    q: str | None = None,
+    *,
+    limit: int | None = None,
+    pattern: str | None = None,
+    category_id: int | str | None = None,
+    n_digits: int | str | None = None,
+    plate_type: str | None = None,
+) -> list[dict]:
     with locked():
         rows = _load_all()
     packs = [(i, row) for i, row in enumerate(rows) if row.get("status") == "approved"]
@@ -418,7 +482,7 @@ def list_catalog(q: str | None = None, *, limit: int = 12) -> list[dict]:
             out.append(
                 {
                     "evaluation_id": row["id"],
-                    "pattern": row["pattern"],
+                    "pattern": line.get("pattern") or row.get("pattern"),
                     "years": row["years"],
                     "multiplier_pct": row["multiplier_pct"],
                     "across_categories": row.get("across_categories"),
@@ -429,16 +493,32 @@ def list_catalog(q: str | None = None, *, limit: int = 12) -> list[dict]:
                     "evaluation_price": line["evaluation_price"],
                     "ownership_price": line["ownership_price"],
                     "n_sales": line.get("n_sales") or 0,
+                    "remark": line.get("remark"),
                 }
             )
     digits = "".join(ch for ch in str(q or "") if ch.isdigit())
-    if len(digits) < 3:
-        return []
-    exact = [row for row in out if str(row["plate"]) == digits]
-    if exact:
-        exact.sort(key=lambda r: (int(r["category_id"]), str(r["plate"])))
-        return exact
-    cap = max(1, int(limit))
-    prefix = [row for row in out if str(row["plate"]).startswith(digits)]
-    prefix.sort(key=lambda r: (int(r["category_id"]), str(r["plate"])))
-    return prefix[:cap]
+    if digits:
+        exact = [row for row in out if str(row["plate"]) == digits]
+        out = exact if exact else [row for row in out if str(row["plate"]).startswith(digits)]
+    want_pat = str(pattern or "").strip()
+    if want_pat:
+        out = [row for row in out if str(row.get("pattern") or "") == want_pat]
+    try:
+        want_cat = int(category_id) if category_id not in (None, "") else None
+    except (TypeError, ValueError):
+        want_cat = None
+    if want_cat is not None:
+        out = [row for row in out if int(row["category_id"]) == want_cat]
+    try:
+        want_len = int(n_digits) if n_digits not in (None, "") else None
+    except (TypeError, ValueError):
+        want_len = None
+    if want_len is not None:
+        out = [row for row in out if int(row.get("n_digits") or 0) == want_len]
+    want_kind = str(plate_type or "").strip().lower()
+    if want_kind and want_kind != "all":
+        out = [row for row in out if str(row.get("plate_type") or "private").lower() == want_kind]
+    out.sort(key=lambda r: (int(r["category_id"]), int(r.get("n_digits") or 0), str(r["plate"])))
+    if limit is not None:
+        return out[: max(1, int(limit))]
+    return out

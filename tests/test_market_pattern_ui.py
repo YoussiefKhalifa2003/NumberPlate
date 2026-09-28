@@ -119,3 +119,68 @@ def test_highest_sales_fill_and_pattern_lead_is_plain():
         assert page.locator("#top-sales-list .top-row").count() == 16
         browser.close()
 
+
+def test_paired_and_alternating_are_separate_cards():
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        _open_market(page, "en")
+        paired = page.locator('#chart-patterns [data-pat="paired"]')
+        alt = page.locator('#chart-patterns [data-pat="alternating"]')
+        combo = page.locator('#chart-patterns [data-pat="combination"]')
+        paired.wait_for(timeout=20000)
+        alt.wait_for(timeout=20000)
+        combo.wait_for(timeout=20000)
+        paired_label = paired.locator(".plate-kicker").inner_text()
+        alt_label = alt.locator(".plate-kicker").inner_text()
+        combo_label = combo.locator(".plate-kicker").inner_text()
+        assert "Paired (XXYY)" in paired_label
+        assert "XYXY" not in paired_label
+        assert "Alternating (XYXY)" in alt_label
+        assert "XXYY" not in alt_label
+        assert "Meaningful numbers" in combo_label
+        assert "Combination" not in combo_label
+        assert paired.locator(".plate-digits").inner_text().strip() == "XXYY"
+        assert alt.locator(".plate-digits").inner_text().strip() == "XYXY"
+        assert combo.locator(".plate-digits").inner_text().strip() == "XY"
+        assert paired.locator(".plate-cat").inner_text().strip() == "X"
+        assert alt.locator(".plate-cat").inner_text().strip() == "X"
+        assert combo.locator(".plate-cat").inner_text().strip() == "X"
+        _open_market(page, "ar")
+        ar_combo = page.locator('#chart-patterns [data-pat="combination"] .plate-kicker')
+        ar_combo.wait_for(timeout=20000)
+        assert "أرقام ذات معنى" in ar_combo.inner_text()
+        assert "تبادل (XYXY)" in page.locator('#chart-patterns [data-pat="alternating"] .plate-kicker').inner_text()
+        assert "أزواج (XXYY)" in page.locator('#chart-patterns [data-pat="paired"] .plate-kicker').inner_text()
+        browser.close()
+
+
+def test_digit_and_pattern_cards_use_xy_masks_not_sold_plates():
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        _open_market(page, "en")
+        four = page.locator('#chart-digits [data-digits="4"]')
+        four.wait_for(timeout=20000)
+        assert four.locator(".plate-digits").inner_text().strip() == "XXXX"
+        assert four.locator(".plate-cat").inner_text().strip() == "X"
+        three = page.locator('#chart-digits [data-digits="3"]')
+        if three.count():
+            assert three.locator(".plate-digits").inner_text().strip() == "XXX"
+            assert three.locator(".plate-cat").inner_text().strip() == "X"
+        round_card = page.locator('#chart-patterns [data-pat="round"]')
+        round_card.wait_for(timeout=20000)
+        assert round_card.locator(".plate-digits").inner_text().strip() == "X000"
+        assert round_card.locator(".plate-cat").inner_text().strip() == "X"
+        pal = page.locator('#chart-patterns [data-pat="palindrome"]')
+        pal.wait_for(timeout=20000)
+        assert pal.locator(".plate-digits").inner_text().strip() == "XYYX"
+        same = page.locator('#chart-patterns [data-pat="repdigit"]')
+        same.wait_for(timeout=20000)
+        assert same.locator(".plate-digits").inner_text().strip() == "XXX"
+        browser.close()
+

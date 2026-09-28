@@ -229,7 +229,7 @@ def reasons(feats: dict[str, Any]) -> list[str]:
 
     combo = plate_combo(str(feats.get("plate_display") or ""))
     if combo:
-        out.append(f"Known combination: {combo['word']}")
+        out.append(f"Meaningful number: {combo['word']}")
 
     cid = feats.get("category_id")
     if feats.get("cat_equals"):

@@ -6,7 +6,7 @@ from src.strategy import VALID_PATTERNS, _pattern_flags, _pattern_hits, _primary
 def test_combination_is_an_estimate_reason():
     feats = extract_number_features("8055")
     why = reasons(feats)
-    assert any(r.startswith("Known combination:") and "BOSS" in r for r in why)
+    assert any(r.startswith("Meaningful number:") and "BOSS" in r for r in why)
 
 
 def test_combination_is_the_primary_pattern():
@@ -28,7 +28,9 @@ def test_overlapping_patterns_collapse_to_one():
     assert flags["paired"] is False
     assert sum(1 for v in flags.values() if v) == 1
     assert "paired" in _pattern_hits("1122")
-    assert "paired" in _pattern_hits("1212")
+    assert "alternating" in _pattern_hits("1212")
+    assert "alternating" not in _pattern_hits("1122")
+    assert "paired" not in _pattern_hits("1212")
     assert "palindrome" in _pattern_hits("1001")
     assert "paired" not in _pattern_hits("1001")
 
@@ -47,7 +49,11 @@ def test_official_file_masks():
     assert "AABB" not in _PAT_LABEL_EN["paired"]
     assert "XYYX" in _PAT_LABEL_EN["palindrome"]
     assert "XXYY" in _PAT_LABEL_EN["paired"]
+    assert "XYXY" not in _PAT_LABEL_EN["paired"]
+    assert "XYXY" in _PAT_LABEL_EN["alternating"]
+    assert "XXYY" not in _PAT_LABEL_EN["alternating"]
     assert "XXXY" in _PAT_LABEL_EN["run"]
+    assert _PAT_LABEL_EN["combination"] == "Meaningful numbers"
     assert "20XX" not in _PAT_LABEL_EN["year"]
     tag = _pattern_tag(extract_number_features("1221"), ar=False)
     assert "XYYX" in tag

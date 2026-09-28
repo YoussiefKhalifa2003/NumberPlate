@@ -41,14 +41,20 @@ def _is_electronic(series: pd.Series) -> pd.Series:
     return series.astype(str).str.strip().eq("Electronic Auction")
 
 
-def _paired_4(s: pd.Series) -> pd.Series:
-    """True 4-digit pairs: XXYY (1122) or XYXY (1212). XYYX like 1001 is a palindrome."""
+def _xxyy_4(s: pd.Series) -> pd.Series:
+    """True 4-digit pairs: XXYY like 1122. XYXY is alternating; XYYX is a palindrome."""
     p = s.astype(str)
     n4 = p.str.len().eq(4)
     a, b, c, d = p.str[0], p.str[1], p.str[2], p.str[3]
-    aabb = n4 & a.eq(b) & c.eq(d) & a.ne(c)
-    abab = n4 & a.eq(c) & b.eq(d) & a.ne(b)
-    return aabb | abab
+    return n4 & a.eq(b) & c.eq(d) & a.ne(c)
+
+
+def _xyxy_4(s: pd.Series) -> pd.Series:
+    """True 4-digit alternating pairs: XYXY like 1212. XXYY is paired; XYYX is a palindrome."""
+    p = s.astype(str)
+    n4 = p.str.len().eq(4)
+    a, b, c, d = p.str[0], p.str[1], p.str[2], p.str[3]
+    return n4 & a.eq(c) & b.eq(d) & a.ne(b)
 
 
 def _display(df: pd.DataFrame) -> pd.Series:
@@ -65,6 +71,18 @@ def _combo_mask(disp: pd.Series) -> pd.Series:
 
 
 MIN_N = 25
+FILTER_PATTERNS = (
+    "repdigit",
+    "palindrome",
+    "round",
+    "paired",
+    "alternating",
+    "sequence",
+    "year",
+    "run",
+    "combination",
+    "other",
+)
 
 
 def _examples(disp: pd.Series, mask: pd.Series, want: int = 3, prefer_sig: tuple[str, ...] | None = None) -> list[str]:
@@ -116,11 +134,12 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
         return []
     disp = _display(view)
     masks = {
-        "combination": ("Combination", _combo_mask(disp)),
+        "combination": ("Meaningful numbers", _combo_mask(disp)),
         "repdigit": ("All same digits (XXX)", view["is_repdigit"] == 1),
         "palindrome": ("Palindrome (XYYX)", (view["is_palindrome"] == 1) & (view["is_repdigit"] == 0)),
         "round": ("Round (X000)", view["trailing_zeros"] >= 3),
-        "paired": ("Paired 4-digit (XXYY / XYXY)", _paired_4(disp)),
+        "paired": ("Paired (XXYY)", _xxyy_4(disp)),
+        "alternating": ("Alternating (XYXY)", _xyxy_4(disp)),
     }
     rows = []
     for pid, (label, mask) in masks.items():
@@ -149,7 +168,11 @@ def _pattern_lift(view: pd.DataFrame) -> list[dict]:
         n = sum(x["n"] for x in lifts)
         if n < MIN_N:
             continue
-        prefer = ("XXYY", "XYXY") if pid == "paired" else None
+        prefer = None
+        if pid == "paired":
+            prefer = ("XXYY",)
+        elif pid == "alternating":
+            prefer = ("XYXY",)
         wlift = int(round(sum(x["lift"] * x["n"] for x in lifts) / n))
         wavg = int(round(sum(x["mean"] * x["n"] for x in lifts) / n))
         rows.append(
@@ -590,12 +613,14 @@ MAX_SERIES = 10
 def _pattern_bucket(view: pd.DataFrame) -> pd.Series:
     disp = _display(view)
     n = view["plate_number"].astype(int)
-    paired = _paired_4(disp)
+    paired = _xxyy_4(disp)
+    alternating = _xyxy_4(disp)
     is_786 = disp.eq("786") | n.eq(786)
     out = np.full(len(view), "other", dtype=object)
     pal = (view["is_palindrome"] == 1).to_numpy() if "is_palindrome" in view.columns else np.zeros(len(view), dtype=bool)
     zeros = (view["trailing_zeros"] >= 3).to_numpy() if "trailing_zeros" in view.columns else np.zeros(len(view), dtype=bool)
     same = (view["is_repdigit"] == 1).to_numpy() if "is_repdigit" in view.columns else np.zeros(len(view), dtype=bool)
+    out[np.asarray(alternating)] = "alternating"
     out[np.asarray(paired)] = "paired"
     out[pal] = "palindrome"
     out[zeros] = "round"
@@ -607,12 +632,13 @@ def _pattern_bucket(view: pd.DataFrame) -> pd.Series:
 PATTERN_LABELS = {
     "786": "786",
     "repdigit": "All same digits (XXX)",
-    "paired": "Paired 4-digit (XXYY / XYXY)",
+    "paired": "Paired (XXYY)",
+    "alternating": "Alternating (XYXY)",
     "round": "Round (X000)",
     "palindrome": "Palindrome (XYYX)",
     "other": "No special pattern",
 }
-PATTERN_ORDER = ["786", "repdigit", "paired", "round", "palindrome", "other"]
+PATTERN_ORDER = ["786", "repdigit", "paired", "alternating", "round", "palindrome", "other"]
 
 
 def _group_keys(view: pd.DataFrame, group_by: str) -> tuple[pd.Series, dict[str, str], list[str]]:
@@ -805,7 +831,7 @@ def series(
         "span": span,
         "group_by": group_by,
         "channel": channel if channel in ("live", "electronic") else None,
-        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired", "sequence", "year", "run", "combination", "other") else None,
+        "pattern": pattern if pattern in FILTER_PATTERNS else None,
         "last_sale": last_sale,
         "keys": key_rows,
         "points": points,
@@ -823,7 +849,9 @@ def _pattern_mask(view: pd.DataFrame, pattern: str) -> pd.Series:
     if pattern == "round":
         return view["trailing_zeros"] >= 3 if "trailing_zeros" in view.columns else pd.Series(False, index=view.index)
     if pattern == "paired":
-        return _paired_4(disp)
+        return _xxyy_4(disp)
+    if pattern == "alternating":
+        return _xyxy_4(disp)
     return pd.Series(True, index=view.index)
 
 
@@ -985,7 +1013,7 @@ def compare(
     return {
         "plate_type": plate_type,
         "digits": digits,
-        "pattern": pattern if pattern in ("repdigit", "palindrome", "round", "paired", "sequence", "year", "run", "combination", "other") else None,
+        "pattern": pattern if pattern in FILTER_PATTERNS else None,
         "a": left,
         "b": right,
         "deltas": {k: delta(k) for k in ("n_sales", "total", "median", "mean")},

@@ -1,4 +1,4 @@
-"""Ownership price = average of matching sample sales × multiplier%. Not LightGBM."""
+"""Ownership price = average of matching auction sales × multiplier%. Not LightGBM."""
 
 from __future__ import annotations
 
@@ -31,7 +31,9 @@ def quote_price(
     as_of: str | date | None = None,
     settings: dict | None = None,
     categories: list[int] | None = None,
+    across_categories: bool = False,
     include_rows: bool = True,
+    match: bool = True,
 ) -> dict:
     cfg = settings if settings is not None else load_settings()
     cats = allowed_categories(cfg)
@@ -55,33 +57,20 @@ def quote_price(
     hi = int(cfg.get("years_max") or MAX_YEARS)
     if lookback < lo or lookback > hi:
         raise QuoteError(f"years must be between {lo} and {hi}")
-    year_options = [int(n) for n in (cfg.get("year_options") or [])]
+    year_options = [int(x) for x in (cfg.get("year_options") or [])]
     if year_options and lookback not in year_options:
         raise QuoteError("years are not in the admin list")
     try:
         pct = int(multiplier_pct if multiplier_pct is not None else cfg["multiplier_pct"])
     except (TypeError, ValueError) as exc:
         raise QuoteError("percentage must be a number") from exc
-    percent_options = [int(n) for n in (cfg.get("percent_options") or [])]
+    percent_options = [int(x) for x in (cfg.get("percent_options") or [])]
     if percent_options and pct not in percent_options:
         raise QuoteError("percentage is not in the admin list")
     day = _as_of(as_of)
-    window = None
-    if categories is not None:
-        window = sorted({int(c) for c in categories})
-        if not window:
-            raise QuoteError("category is required")
-    rows = matching_sales(
-        category_id=cid,
-        pattern=pat,
-        years=lookback,
-        as_of=day,
-        categories=window,
-    )
-    n_sales = len(rows)
-    if n_sales == 0:
+    length = len(n)
+    if not match:
         return {
-            "empty": True,
             "plate": n,
             "category_id": cid,
             "pattern": pat,
@@ -89,18 +78,44 @@ def quote_price(
             "years": lookback,
             "as_of": day.isoformat(),
             "n": 0,
-            "average": None,
             "multiplier_pct": pct,
+            "n_digits": length,
+            "across_categories": bool(across_categories),
+            "source": "auction",
+            "empty": True,
+            "average": None,
             "price": None,
             "rows": [],
-            "categories": window,
-            "source": "sample",
+            "remark": "no_sale",
         }
-    total = sum(int(r["sale_price"]) for r in rows)
-    average = int(round(total / n_sales))
-    price = int(round(average * (pct / 100.0)))
-    return {
-        "empty": False,
+    own = matching_sales(
+        category_id=cid,
+        pattern=pat,
+        years=lookback,
+        as_of=day,
+        categories=[cid],
+        n_digits=length,
+    )
+    used_across = False
+    rows = own
+    if not rows and across_categories:
+        if categories is not None:
+            pool = sorted({int(c) for c in categories})
+            if not pool:
+                raise QuoteError("category is required")
+        else:
+            pool = list(cats)
+        rows = matching_sales(
+            category_id=cid,
+            pattern=pat,
+            years=lookback,
+            as_of=day,
+            categories=pool,
+            n_digits=length,
+        )
+        used_across = bool(rows)
+    n_sales = len(rows)
+    base = {
         "plate": n,
         "category_id": cid,
         "pattern": pat,
@@ -108,10 +123,28 @@ def quote_price(
         "years": lookback,
         "as_of": day.isoformat(),
         "n": n_sales,
-        "average": average,
         "multiplier_pct": pct,
+        "n_digits": length,
+        "across_categories": bool(across_categories),
+        "source": "auction",
+    }
+    if n_sales == 0:
+        return {
+            **base,
+            "empty": True,
+            "average": None,
+            "price": None,
+            "rows": [],
+            "remark": "no_sale",
+        }
+    total = sum(int(r["sale_price"]) for r in rows)
+    average = int(round(total / n_sales))
+    price = int(round(average * (pct / 100.0)))
+    return {
+        **base,
+        "empty": False,
+        "average": average,
         "price": price,
         "rows": rows if include_rows else [],
-        "categories": window,
-        "source": "sample",
+        "remark": "across" if used_across else None,
     }

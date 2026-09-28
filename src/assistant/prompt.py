@@ -22,11 +22,11 @@ ASK = {
         "exact_only": "Search is an exact plate number. 333 finds plate 333, not plates that contain 333.",
         "lot_range": "The list can hold 8 to 200 plates.",
         "offline_ask": "Tell me what you want to do on Auction strategy, or which tab to open.",
-        "hint_market": "You're on Auction Dashboard. I can change the year, the month, the kind, the digit length, live or electronic, a pattern, the grouping, or switch between money and number of sales. Try \"show me 2025\", \"live only\", or \"group by category\".",
-        "hint_book": "You're on Past sales. I can filter by plate, auction number, year, live or electronic, pattern, and sort by newest or highest price. Try \"electronic sales in 2025\".",
-        "hint_available": "You're on Unsold. I can filter by kind, digit length, or an exact plate. Try \"unsold 4 digit plates\" or \"find plate 777\".",
-        "hint_value": "You're on Estimate. Tell me the kind, the plate number, and the category if it's private. Try \"estimate plate 500 category 17\" or \"classic 12\".",
-        "hint_pattern": "You're on Auction strategy. Tell me the kind, and if that's all kinds, how many private, classic, and motorcycle, then the date and the target. Patterns are optional.",
+        "hint_market": "You're on Auction Dashboard. I can change the year, the month, the kind, the digit length, live or electronic, a pattern, the grouping, or switch between money and number of sales. Try \"Show live palindromes in 2025\", \"Group the chart by pattern\", or \"Count of sales for 4-digit private plates\".",
+        "hint_book": "You're on Past sales. I can filter by plate, auction number, year, live or electronic, pattern, and sort by newest or highest price. Try \"Show plate 7777 sorted by highest price\" or \"Only electronic palindromes in 2025\".",
+        "hint_available": "You're on Unsold. I can filter by kind, digit length, or an exact plate. Try \"Show unsold motorcycle 4 digit plates\" or \"Find unsold plate 8888\".",
+        "hint_value": "You're on Estimate. Tell me the kind, the plate number, and the category if it's private. Try \"Estimate 7117 private category 8\" or \"What would classic 12 go for in October\".",
+        "hint_pattern": "You're on Auction strategy. Tell me the kind, and if that's all kinds, how many private, classic, and motorcycle, then the date and the target. Patterns are optional. Try \"I want to sell 30 private plates\" or a full brief: \"Build a 40 plate private list with palindromes, 15 October 2026, target 25 million\".",
         "ambiguous_market": "Do you mean Auction Dashboard, or Auction strategy?",
         "ambiguous_book": "Do you want that as a Past sales filter, or in Auction strategy?",
         "ambiguous_available": "Do you want that as an Unsold filter, or in Auction strategy?",
@@ -35,8 +35,10 @@ ASK = {
         "change_date": "Want a different auction date, or keep the one we have?",
         "change_price": "And the target in dirhams: keep it, or set a new amount?",
         "change_lots": "How many plates: keep the current count, or a new number?",
-        "hint_compare": "You're on Compare. Name two sides: two years, two auctions, or live vs electronic. Try \"2025 vs 2024\", \"auction 70 vs 71\", or \"live vs electronic\". You can also narrow both sides by kind or digit length.",
-        "hint_own": "You're on Ownership. I can explain the formula, but I cannot vote or submit. The evaluator opens a pattern; titled plates are listed and priced (sample mean, or across categories if chosen, times the multiplier). The committee votes once on that pack, then the Director General. A company attaches documents after approval. Sample history until the client file arrives.",
+        "hint_compare": "You're on Compare. Name two sides: two years, two auctions, or live vs electronic. Try \"Compare 2025 vs 2024 palindromes\", \"Compare live vs electronic for 5-digit plates\", or \"Compare the latest two auctions\".",
+        "hint_own": "You're on Ownership. I can explain the formula, but I cannot vote or submit. Try \"How is the ownership price calculated?\", \"Explain the ownership multiplier\", or \"What happens after the committee votes?\". The chairman's accept is what approves a pack.",
+        "hint_books": "You're on Transfers Dashboard. Titled stock, grants, and transfers — no prices. Try \"Take me to Transfers Dashboard\" or \"Show plates that moved more than once\".",
+        "hint_odesk": "You're on Ownership Dashboard. Grants and titled stock by month. Try \"Open Ownership Dashboard\" or \"Take me to grants and titled stock\".",
         "compare_need_two": "What should I compare? Two years, two auction numbers, or live vs electronic.",
         "compare_which_year": "Auction {n} ran in more than one year ({years}). Which year?",
         "compare_unknown_auction": "I can't find auction {n} in the sales file.",
@@ -70,8 +72,10 @@ ASK = {
         "change_date": "هل تريد تاريخ مزاد مختلف، أم نبقي التاريخ الحالي؟",
         "change_price": "والمبيعات المستهدفة بالدراهم: نبقيها، أم رقم جديد؟",
         "change_lots": "كم لوحة: نبقي العدد الحالي، أم رقم جديد؟",
-        "hint_compare": "أنت في المقارنة. سمّ طرفين: سنتين، أو مزادين، أو حضوري مقابل إلكتروني. جرّب «2025 مقابل 2024» أو «مزاد 70 مقابل 71» أو «حضوري مقابل إلكتروني». ويمكنك تضييق الطرفين بالنوع أو عدد الخانات.",
-        "hint_own": "أنت في الملكية. أشرح المعادلة ولا أصوّت ولا أقدّم الطلب. المقيّم يفتح نمطاً وتُسعَّر اللوحات المملوكة (متوسط العيّنة، أو عبر الفئات إن اختير، × المضاعف). تصوّت اللجنة مرة على الحزمة ثم المدير العام. الشركة ترفق المستندات بعد القبول. السجل عيّنة إلى أن يصل ملف العميل.",
+        "hint_compare": "أنت في المقارنة. سمّ طرفين: سنتين، أو مزادين، أو حضوري مقابل إلكتروني. جرّب «قارن 2025 مقابل 2024 للمتناظر» أو «قارن حضوري مقابل إلكتروني لـ 5 خانات» أو «قارن آخر مزادين».",
+        "hint_own": "أنت في الملكية. أشرح المعادلة ولا أصوّت ولا أقدّم الطلب. جرّب «كيف يُحسب سعر التملك؟» أو «اشرح مضاعف التملك» أو «ماذا يحدث بعد تصويت اللجنة؟». موافقة الرئيس هي التي تعتمد الحزمة.",
+        "hint_books": "أنت في لوحة التنازل. المخزون المملوك والتمليك والتنازل — بلا أسعار. جرّب «افتح لوحة التنازل» أو «اللوحات التي انتقلت أكثر من مرة».",
+        "hint_odesk": "أنت في لوحة الملكية. التمليك والمخزون المملوك حسب الشهر. جرّب «افتح لوحة الملكية».",
         "compare_need_two": "ماذا أقارن؟ سنتين، أو رقمي مزادين، أو حضوري مقابل إلكتروني.",
         "compare_which_year": "المزاد {n} أقيم في أكثر من سنة ({years}). أي سنة تقصد؟",
         "compare_unknown_auction": "لا أجد المزاد {n} في ملف المبيعات.",
@@ -95,7 +99,7 @@ ACK = {
         "prefs_save": "Saved. I'll use that as your default from now on.",
         "prefs_apply": "Applied your preferences.",
         "prefs_clear": "Forgotten. Back to the plain defaults.",
-        "own": "Ownership is mulkiya, not the auction estimate. The evaluator prices a number pattern on titled stock. Evaluation price is the mean of sample sales, ownership price is that mean times the multiplier. The committee votes once on the whole pack, then the Director General. A company attaches documents after approval. Sample history until the client file arrives.",
+        "own": "Ownership is mulkiya. The evaluator prices titled stock. With Across categories off, a plate is priced only from previous sales in that category — if there are none, there is no price. Turn Across categories on to fill from other categories or the auction model. Ownership price is that times the multiplier. The committee votes once, then every pack goes to the Director General even if they decline. The chairman's accept is enough. A company attaches documents after approval.",
     },
     "ar": {
         "navigate": "تفضل.",
@@ -110,7 +114,7 @@ ACK = {
         "prefs_save": "حفظتها. سأعتمدها كإعدادك الافتراضي من الآن.",
         "prefs_apply": "طبّقت تفضيلاتك.",
         "prefs_clear": "نسيتها. رجعنا للإعدادات العادية.",
-        "own": "الملكية غير تقدير المزاد. يسعّر المقيّم نمط رقم على المخزون المملوك. سعر التقييم متوسط مبيعات العيّنة، وسعر التملك ذلك المتوسط × المضاعف. تصوّت اللجنة مرة واحدة على الحزمة ثم المدير العام. الشركة ترفق المستندات بعد القبول. السجل عيّنة إلى أن يصل ملف العميل.",
+        "own": "الملكية هي التملك. يسعّر المقيّم المخزون المملوك. مع إيقاف عبر الفئات يُسعَّر السطر فقط من مبيعات هذه الفئة، وإن لم توجد فلا سعر. فعّل عبر الفئات لتعبئة السعر من فئات أخرى أو من نموذج المزاد. سعر التملك ذلك × المضاعف. تصوّت اللجنة مرة ثم تذهب الحزمة إلى المدير العام حتى لو رفضوا. موافقة الرئيس تكفي. الشركة ترفق المستندات بعد القبول.",
     },
 }
 
@@ -183,10 +187,16 @@ def screen_playbook(tab: str | None) -> str:
             "They hold no amounts, so never quote a price from them. The list shows plate and category pairs that "
             "appear twice or more in transfers. Navigate here with tab books."
         ),
+        "odesk": (
+            "Screen: Ownership Dashboard. Grants and titled stock by month. Navigate here with tab odesk. No prices."
+        ),
         "own": (
-            "Screen: Ownership (mulkiya). Not Estimate. The evaluator opens a number pattern and prices every matching titled plate. "
-            "Evaluation price is the sample mean; ownership price is that mean times the multiplier. The committee votes once on the pack, then the Director General. "
-            "A company attaches documents after approval. Navigate here with tab own. Do not vote or submit requests."
+            "Screen: Ownership (mulkiya). The evaluator opens a number pattern and prices every matching titled plate. "
+            "With Across categories off, a plate is priced only from previous sales in that category. If there are none, there is no price. "
+            "Turn Across categories on to fill from other categories or the auction model (same model as Estimate). "
+            "Ownership price is that times the multiplier. "
+            "The committee votes once, then the pack always goes to the Director General. A decline does not return it to the evaluator. "
+            "The chairman's accept approves it. A company attaches documents after approval. Navigate here with tab own. Do not vote or submit requests."
         ),
     }
     extra = packs.get(tab or "")

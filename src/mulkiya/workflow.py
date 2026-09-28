@@ -11,6 +11,7 @@ from .books import lookup as book_lookup
 from .evaluations import EvaluationError, find_approved_line
 from .patterns import PATTERNS, suggest_pattern
 from .pricing import QuoteError, quote_price
+from .model import priced_quote
 from .settings import (
     ENTITY_TYPES,
     KINDS,
@@ -38,7 +39,7 @@ class MulkiyaError(ValueError):
 
 
 # Digits whose suggested pattern is stable. Tried in order until one is not
-# already titled and the category has sample sales for that pattern.
+# already titled and the category has auction sales for that pattern.
 _OPEN_PLATES = (
     ("1881", "palindrome"),
     ("1221", "palindrome"),
@@ -58,7 +59,7 @@ _OPEN_PLATES = (
     ("1000", "round"),
     ("5000", "round"),
     ("1122", "paired"),
-    ("1212", "paired"),
+    ("1212", "alternating"),
     ("2112", "palindrome"),
     ("1112", "run"),
     ("1222", "run"),
@@ -72,7 +73,7 @@ def open_example(*, category_id: int | None = None, years: int | None = None) ->
     """A plate the applicant can actually submit for the chosen category.
 
     Prefers that category. If every candidate there is already titled or has
-    no sample sales, tries the other ownership categories.
+    no auction sales, tries the other ownership categories.
     """
     cfg = load_settings()
     cats = allowed_categories(cfg)
@@ -122,6 +123,85 @@ def open_example(*, category_id: int | None = None, years: int | None = None) ->
     raise MulkiyaError("no open plate has sales for these categories")
 
 
+def _live_pack_ids() -> set[str]:
+    packs = read_json(EVALUATIONS_NAME, [])
+    if not isinstance(packs, list):
+        return set()
+    return {str(row.get("id") or "") for row in packs if row.get("id")}
+
+
+def _pack_id_of(row: dict) -> str:
+    eid = str(row.get("evaluation_id") or "").strip()
+    if eid:
+        return eid
+    snap = row.get("snapshot") if isinstance(row.get("snapshot"), dict) else {}
+    return str(snap.get("evaluation_id") or "").strip()
+
+
+def _tied_to_live_pack(row: dict, live: set[str] | None = None) -> bool:
+    ids = live if live is not None else _live_pack_ids()
+    eid = _pack_id_of(row)
+    return bool(eid) and eid in ids
+
+
+def _request_doc_names(row: dict) -> list[str]:
+    names = []
+    for field in ("letter_name", "licence_name", "rep_card_name"):
+        if row.get(field):
+            names.append(str(row[field]))
+    for item in row.get("extra_files") or []:
+        if isinstance(item, dict) and item.get("name"):
+            names.append(str(item["name"]))
+    return names
+
+
+def _unlink_docs(names: list[str]) -> None:
+    root = letters_dir()
+    for name in names:
+        path = root / name
+        if path.exists():
+            path.unlink()
+
+
+def drop_requests_for_evaluation(evaluation_id: str) -> int:
+    """When a pack is deleted, its company requests go with it."""
+    eid = str(evaluation_id or "").strip()
+    if not eid:
+        return 0
+    docs: list[str] = []
+    n = 0
+    with locked():
+        rows = _load_all()
+        kept = []
+        for row in rows:
+            if _pack_id_of(row) == eid:
+                docs.extend(_request_doc_names(row))
+                n += 1
+            else:
+                kept.append(row)
+        if n:
+            _save_all(kept)
+    _unlink_docs(docs)
+    return n
+
+
+def _purge_orphan_requests() -> list[dict]:
+    """Drop company requests whose evaluation pack is no longer on disk."""
+    live = _live_pack_ids()
+    rows = _load_all()
+    kept = []
+    docs: list[str] = []
+    for row in rows:
+        if _tied_to_live_pack(row, live):
+            kept.append(row)
+        else:
+            docs.extend(_request_doc_names(row))
+    if docs or len(kept) != len(rows):
+        _save_all(kept)
+        _unlink_docs(docs)
+    return kept
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -165,14 +245,14 @@ def _public(row: dict) -> dict:
 
 def get_request(request_id: str) -> dict:
     with locked():
-        return _public(_find(_load_all(), request_id))
+        return _public(_find(_purge_orphan_requests(), request_id))
 
 
 def list_requests(role: str) -> list[dict]:
     cfg = load_settings()
     revs = set(reviewer_ids(cfg))
     with locked():
-        rows = _load_all()
+        rows = _purge_orphan_requests()
     if role == "evaluator":
         visible = []
     elif role == "committee" or role in revs:
@@ -216,10 +296,11 @@ def create_request(body: dict, *, role: str = "company") -> dict:
         "multiplier_pct": pack["multiplier_pct"],
         "price": line["ownership_price"],
         "years": pack["years"],
-        "pattern": pack["pattern"],
+        "pattern": line.get("pattern") or pack.get("pattern"),
         "category_id": line["category_id"],
         "plate": line["plate"],
-        "source": "sample",
+        "source": line.get("source") or "auction",
+        "remark": line.get("remark"),
         "evaluation_id": pack["id"],
     }
     now = _now()
@@ -244,7 +325,7 @@ def create_request(body: dict, *, role: str = "company") -> dict:
             "plate": str(line["plate"]),
             "plate_type": kind,
             "category_id": int(line["category_id"]),
-            "pattern": pack["pattern"],
+            "pattern": line.get("pattern") or pack.get("pattern"),
             "years": int(pack["years"]),
             "letter_name": None,
             "licence_name": None,
@@ -334,21 +415,18 @@ def update_draft(request_id: str, body: dict, *, role: str = "company") -> dict:
 
 
 def delete_request(request_id: str, *, role: str = "company") -> dict:
-    """Remove a draft or an approved ownership. In-review requests stay."""
+    """Remove a company request. Admin can clear any status; a company can drop drafts and approved rows."""
     if role not in ("company", "admin"):
         raise MulkiyaError("only a company can delete a request")
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
-        if row["status"] not in ("draft", "approved"):
+        if role != "admin" and row["status"] not in ("draft", "approved"):
             raise MulkiyaError("only a draft or an approved ownership can be deleted")
-        letter = row.get("letter_name")
+        docs = _request_doc_names(row)
         kept = [item for item in rows if item.get("id") != row["id"]]
         _save_all(kept)
-    if letter:
-        path = letters_dir() / str(letter)
-        if path.exists():
-            path.unlink()
+    _unlink_docs(docs)
     return {"ok": True, "id": request_id}
 
 
@@ -415,16 +493,19 @@ def letter_path(request_id: str, *, kind: str = "letter", label: str = "") -> Pa
     return path
 
 
-def _quote_for(row: dict, cfg: dict) -> dict:
+def _quote_for(row: dict, cfg: dict, *, across_categories: bool | None = None) -> dict:
     pct = row.get("multiplier_pct")
+    across = bool(row.get("across_categories") if across_categories is None else across_categories)
     try:
-        return quote_price(
+        return priced_quote(
             plate=row["plate"],
             category_id=int(row["category_id"]),
+            plate_type=row.get("plate_type") or "private",
             pattern=row["pattern"],
             years=int(row["years"]),
             multiplier_pct=int(pct) if pct is not None else None,
             settings=cfg,
+            across_categories=across,
         )
     except QuoteError as exc:
         raise MulkiyaError(str(exc)) from exc
@@ -520,7 +601,7 @@ def evaluate_request(
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
-        if row["status"] not in ("submitted", "needs_reeval"):
+        if row["status"] != "submitted":
             raise MulkiyaError("this request is not waiting for a price")
         if "category_id" in body and body.get("category_id") is not None:
             try:
@@ -542,11 +623,11 @@ def evaluate_request(
             )
         row["years"] = years
         row["multiplier_pct"] = pct
+        if "across_categories" in body:
+            row["across_categories"] = bool(body.get("across_categories"))
         q = _quote_for(row, cfg)
         if q.get("empty") or not q.get("price"):
-            raise MulkiyaError("no sample sales in that window, so there is no price")
-        if row["status"] == "needs_reeval" and row.get("snapshot"):
-            row["previous_snapshot"] = row["snapshot"]
+            raise MulkiyaError("no previous sale in that window, so there is no price")
         snapshot = {
             "average": q["average"],
             "n": q["n"],
@@ -557,7 +638,8 @@ def evaluate_request(
             "pattern": q["pattern"],
             "category_id": q["category_id"],
             "plate": q["plate"],
-            "source": "sample",
+            "source": q.get("source") or "auction",
+            "remark": q.get("remark"),
         }
         row["quote"] = q
         row["snapshot"] = snapshot
@@ -666,9 +748,8 @@ def decide(request_id: str, *, role: str, decision: str, remark: str) -> dict:
             _event(row, "adtr", "system", {"stub": True})
             _event(row, "sms", "system", {"stub": True})
         else:
-            row["status"] = "needs_reeval"
+            row["status"] = "rejected"
             row["rejection"] = {"flag": True, "remark": note, "at": _now()}
-            row["previous_snapshot"] = deepcopy(row.get("snapshot"))
             _event(row, "rejected", role, {"remark": note})
         row["updated_at"] = _now()
         _save_all(rows)
@@ -685,16 +766,17 @@ def recalculate(request_id: str, *, role: str = "admin") -> dict:
         if src["status"] != "approved":
             raise MulkiyaError("only an approved ownership can be recalculated")
         snap = src.get("snapshot") or {}
-        q = quote_price(
+        q = priced_quote(
             plate=src["plate"],
             category_id=int(src["category_id"]),
+            plate_type=src.get("plate_type") or "private",
             pattern=src["pattern"],
             years=int(snap.get("years") or src.get("years") or cfg["default_years"]),
             multiplier_pct=int(snap.get("multiplier_pct") or cfg["multiplier_pct"]),
             settings=cfg,
         )
         if q.get("empty") or not q.get("price"):
-            raise MulkiyaError("no sample sales in that window, so there is no new price")
+            raise MulkiyaError("no previous sale in that window, so there is no new price")
         snapshot = {
             "average": q["average"],
             "n": q["n"],
@@ -705,7 +787,8 @@ def recalculate(request_id: str, *, role: str = "admin") -> dict:
             "pattern": q["pattern"],
             "category_id": q["category_id"],
             "plate": q["plate"],
-            "source": "sample",
+            "source": q.get("source") or "auction",
+            "remark": q.get("remark"),
         }
         now = _now()
         child = {
@@ -842,7 +925,7 @@ def tamm_step(request_id: str, step: str, *, role: str = "company") -> dict:
 
 def ownership_counts() -> dict:
     with locked():
-        rows = _load_all()
+        rows = _purge_orphan_requests()
         packs = read_json(EVALUATIONS_NAME, [])
     if not isinstance(packs, list):
         packs = []
@@ -854,7 +937,8 @@ def ownership_counts() -> dict:
         "submitted": n(rows, "submitted"),
         "in_review": n(packs, "in_review"),
         "needs_reeval": n(packs, "needs_reeval"),
-        "approved": n(packs, "approved"),
+        "rejected": n(packs, "rejected") + n(packs, "needs_reeval"),
+        "approved": n(rows, "approved"),
         "awaiting_dg": n(packs, "awaiting_dg"),
         "draft_packs": n(packs, "draft"),
     }

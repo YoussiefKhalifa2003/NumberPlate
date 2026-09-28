@@ -249,6 +249,14 @@ def test_ownership_books_and_ownership_are_two_screens():
     assert any(a.name == "navigate" and a.tab == "books" for a in books.actions)
     own = chat(_req("open ownership", _empty_ui()), llm=FakeLLM([]))
     assert any(a.name == "navigate" and a.tab == "own" for a in own.actions)
+    desk = chat(_req("open ownership dashboard", _empty_ui()), llm=FakeLLM([]))
+    assert any(a.name == "navigate" and a.tab == "odesk" for a in desk.actions)
+
+
+def test_evaluator_does_not_open_estimate():
+    plan = chat(_req("Can the committee send a pack back to the evaluator?", {"tab": "own"}), llm=FakeLLM([]))
+    assert all(a.name != "estimate.value" for a in plan.actions)
+    assert all(getattr(a, "tab", None) != "value" for a in plan.actions)
 
 
 def test_take_me_to_estimate_opens_without_llm():

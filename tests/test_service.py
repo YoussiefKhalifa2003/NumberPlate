@@ -1724,7 +1724,8 @@ def test_data_question_total_and_biggest_auction():
     assert plan.tool_results[0]["name"] == "data.auction_catalog"
     assert "المزاد" in plan.reply
     plan = chat(_req("which auction was biggest", {"tab": "market"}), llm=FakeLLM([]))
-    assert plan.reply.startswith("Biggest auction")
+    # 13 auctions ran 555 lots: the money winner is named and the lots tie is said as a tie
+    assert plan.reply.startswith("Biggest by money") and "tie" in plan.reply
 
 
 def test_data_question_on_compare_tab_is_answered_not_compared():

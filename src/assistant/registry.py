@@ -7,10 +7,15 @@ from typing import Any, Literal
 from .schema import (
     CompareShow,
     DataAuctionCatalog,
+    DataBooks,
     DataCompareSummary,
     DataCountSold,
     DataCountUnsold,
     DataEstimate,
+    DataBreakdown,
+    DataMarketPulse,
+    DataTopSales,
+    DataTrend,
     DataMarketSummary,
     DataMeta,
     DataPrefsEcho,
@@ -21,6 +26,7 @@ from .schema import (
     PrefsClear,
     PrefsSave,
     SetLanguage,
+    SetTheme,
     SoldSearch,
     StrategyBuildList,
     StrategyExportList,
@@ -60,6 +66,7 @@ def _entry(
 TOOLS: list[dict[str, Any]] = [
     _entry("navigate", "Open a tab", Navigate, risk="low", side="client", label_key="ai_act_navigate"),
     _entry("set_language", "Set English or Arabic", SetLanguage, risk="low", side="client", label_key="ai_act_set_language"),
+    _entry("set_theme", "Light or dark look", SetTheme, risk="low", side="client", label_key="ai_act_set_theme"),
     _entry("strategy.set_kind", "Select plate kind on Auction strategy", StrategySetKind, risk="low", side="client", label_key="ai_act_set_kind"),
     _entry("strategy.set_kind_mix", "Set private/classic/motorcycle split when kind is all", StrategySetKindMix, risk="low", side="client", label_key="ai_act_set_kind_mix"),
     _entry("strategy.set_lots", "Set list size 8–80", StrategySetLots, risk="low", side="client", label_key="ai_act_set_lots"),
@@ -83,8 +90,13 @@ TOOLS: list[dict[str, Any]] = [
     _entry("data.market_summary", "Sales count, total, and average price for a slice of the sold book (kind, digits, pattern, year, channel, auction)", DataMarketSummary, risk="low", side="server", label_key="ai_act_market_summary"),
     _entry("data.compare_summary", "Both sides of a comparison as numbers (n, total, average) with deltas", DataCompareSummary, risk="low", side="server", label_key="ai_act_compare_summary"),
     _entry("data.auction_catalog", "Auction nights on file, newest first: year, number, date, lots, total, average", DataAuctionCatalog, risk="low", side="server", label_key="ai_act_auction_catalog"),
+    _entry("data.market_pulse", "What sells best and what is rising: patterns over the last 12 months against the 12 before", DataMarketPulse, risk="low", side="server", label_key="ai_act_pulse"),
+    _entry("data.trend", "Draw sales over time for a slice: by month (one year, or all months) or by year; money, count, or average", DataTrend, risk="low", side="server", label_key="ai_act_trend"),
+    _entry("data.breakdown", "Draw one bar per pattern, digit length, kind, category, or channel for a slice; money, count, or average", DataBreakdown, risk="low", side="server", label_key="ai_act_breakdown"),
+    _entry("data.top_sales", "Draw the highest auction sales for a slice, highest first", DataTopSales, risk="low", side="server", label_key="ai_act_top"),
     _entry("data.estimate", "Value a plate in text (today and as-of a date) without opening Estimate", DataEstimate, risk="low", side="server", label_key="ai_act_data_estimate"),
     _entry("data.prefs_echo", "Read back the saved preferences from ui_state.prefs", DataPrefsEcho, risk="low", side="server", label_key="ai_act_prefs_echo"),
+    _entry("data.books", "Ownership books, no prices: titled list, grants, or transfers as a total, by category/digits/pattern/kind, or by year/month", DataBooks, risk="low", side="server", label_key="ai_act_books"),
 ]
 
 BY_NAME = {t["name"]: t for t in TOOLS}

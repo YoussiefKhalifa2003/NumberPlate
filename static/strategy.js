@@ -35,6 +35,7 @@ function createPlanner(cfg) {
   let bound = false;
   let lastPayload = null;
   const droppedPlates = new Set();
+  const uidOf = (r) => `${r.plate_type}:${Number(r.plate_number)}:${Number(r.category_id)}`;
   let hintTimer = 0;
   let inflight = false;
   let facesReady = false;
@@ -328,6 +329,8 @@ function createPlanner(cfg) {
     }
     page.classList.toggle("is-built", built && viewStep === 4);
     if (viewStep === 3) scheduleHint();
+    scheduleCtx();
+    paintTally();
     syncRail();
     if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
   }
@@ -474,6 +477,14 @@ function createPlanner(cfg) {
       setLotsLocked(false);
       return;
     }
+    // A split is set (by hand or by Plate AI): show it, so the locked total has its reason on screen.
+    const split = el("split");
+    if (split && split.hidden) {
+      split.dataset.open = "1";
+      split.hidden = false;
+      const mixBtn = el("mixToggle");
+      if (mixBtn) mixBtn.textContent = t("strategy_mix_off");
+    }
     setLots(sum, true);
     setLotsLocked(true);
   }
@@ -488,6 +499,7 @@ function createPlanner(cfg) {
       range.addEventListener("input", () => {
         if (range.disabled) return;
         setLots(Number(range.value));
+        scheduleCtx();
       });
     }
     node.addEventListener("input", () => {
@@ -497,6 +509,7 @@ function createPlanner(cfg) {
       if (range && Number.isInteger(n) && n >= MIN_LOTS && n <= MAX_LOTS) {
         range.value = String(n);
       }
+      scheduleCtx();
     });
     node.addEventListener("blur", () => {
       if (node.disabled) return;
@@ -708,6 +721,292 @@ function createPlanner(cfg) {
     hintTimer = window.setTimeout(fetchHint, 300);
   }
 
+  /* ---------------------------------------------------------------- what each step shows
+     One idea per step, from the same stock and sold book the builder uses (/api/strategy/context):
+       1. each kind card: plates in stock. Beside the list size: plates sold at recent auctions, your size dashed.
+       2. each pattern card: plates in stock. One box: do your picks cover the list?
+       3. money raised at recent auctions, your target dashed, and one sentence.
+     The rail keeps "Your list". */
+  let ctxData = null;
+  let ctxKey = "";
+  let ctxTimer = 0;
+  let ctxSeq = 0;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  }
+
+  function num(n) {
+    return (Number(n) || 0).toLocaleString("en-AE");
+  }
+
+  function dayText(iso) {
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return "";
+    return `${Number(m[3])} ${I18n.monthName(Number(m[2]))} ${m[1]}`;
+  }
+
+  function ctxKind() {
+    const v = el("type") && el("type").value;
+    return KINDS.includes(v) ? v : "all";
+  }
+
+  function scheduleCtx() {
+    window.clearTimeout(ctxTimer);
+    ctxTimer = window.setTimeout(fetchCtx, 90);
+  }
+
+  // While the picked patterns are re-counted, the box that uses them dims instead of showing old counts as new.
+  function markStale(on) {
+    const node = el("ctxCover");
+    if (node) node.classList.toggle("is-stale", !!on);
+  }
+
+  async function fetchCtx() {
+    const key = readPrefer().join(",");
+    if (key === ctxKey && ctxData) {
+      paintCtx();
+      return;
+    }
+    if (ctxData) {
+      paintCtx();
+      markStale(true);
+    }
+    const seq = ++ctxSeq;
+    try {
+      const data = await jget(`/api/strategy/context?prefer=${encodeURIComponent(key)}`);
+      if (seq !== ctxSeq) return;
+      ctxData = data;
+      ctxKey = key;
+    } catch (err) {
+      if (seq !== ctxSeq) return;
+      ctxData = null;
+      ctxKey = "";
+    }
+    markStale(false);
+    paintCtx();
+  }
+
+  /** The context for the kind on screen, from the all-kinds answer. */
+  function ctxFor() {
+    if (!ctxData || !ctxData.by_kind) return null;
+    const kind = ctxKind();
+    const one = ctxData.by_kind[kind];
+    if (!one) return null;
+    return { plate_type: kind, kinds: ctxData.kinds, patterns: one.patterns, picked: one.picked, auctions: one.auctions };
+  }
+
+  function setSum(key, text) {
+    const node = el(key);
+    if (!node) return;
+    node.textContent = text || "-";
+    node.classList.toggle("is-empty", !text);
+  }
+
+  function paintSummary() {
+    if (!el("sum")) return;
+    const kind = el("type").value;
+    setSum("sumKind", KINDS.includes(kind) ? I18n.kind(kind) : "");
+    const mix = currentKindMix();
+    const mixRow = el("sumMixRow");
+    if (mixRow) mixRow.hidden = !mix;
+    setSum(
+      "sumMix",
+      mix
+        ? ["private", "classic", "motorcycle"]
+            .filter((k) => Number.isInteger(mix[k]))
+            .map((k) => `${I18n.kind(k)} ${mix[k]}`)
+            .join(" · ")
+        : ""
+    );
+    const lots = Number(el("lots") && el("lots").value);
+    setSum("sumLots", Number.isInteger(lots) && lots > 0 ? num(lots) : "");
+    const pats = readPrefer();
+    const box = el("prefer");
+    const any = box && box.querySelector('[data-pat="any"].is-on');
+    const comma = I18n.isAr() ? "، " : ", ";
+    setSum("sumPats", pats.length ? pats.map((p) => t(CSV_PAT_I18N[p] || p)).join(comma) : any ? t("pat_any") : "");
+    const target = parseTarget(el("target").value);
+    setSum("sumTarget", Number.isInteger(target) ? money(target) : "");
+    const dt = selectedDate();
+    setSum("sumDate", dt ? `${dt.d} ${I18n.monthName(dt.m)} ${dt.y}` : "");
+  }
+
+  function paintKindStats(c) {
+    const box = el("kinds");
+    if (!box) return;
+    box.querySelectorAll(".sk-pick").forEach((btn) => {
+      const slot = btn.querySelector(".sk-kind-stats");
+      if (!slot) return;
+      const s = c && c.kinds ? c.kinds[btn.dataset.kind] : null;
+      slot.innerHTML = s ? `<b>${esc(num(s.stock))}</b> <span>${esc(t("strategy_in_stock"))}</span>` : "";
+    });
+  }
+
+  function paintPatternStats(c) {
+    const box = el("prefer");
+    if (!box) return;
+    box.querySelectorAll(".sk-pat[data-pat]").forEach((btn) => {
+      const slot = btn.querySelector(".sk-pat-stats");
+      if (!slot) return;
+      const s = c && c.patterns ? c.patterns[btn.dataset.pat] : null;
+      slot.textContent = s ? (s.stock ? t("strategy_pat_stock", { n: num(s.stock) }) : t("strategy_pat_stock_none")) : "";
+      btn.classList.toggle("is-empty", Boolean(s) && !s.stock);
+    });
+  }
+
+  /** AED 3.3M / AED 950K: short enough to sit on a bar. The full figure is in the bar's tooltip. */
+  function shortMoney(n) {
+    const v = Math.round(Number(n) || 0);
+    if (v >= 1e6) {
+      const m = v / 1e6;
+      let s = m >= 100 ? String(Math.round(m)) : m >= 10 ? m.toFixed(1) : m.toFixed(2);
+      if (s.includes(".")) s = s.replace(/\.?0+$/, "");
+      return t("money_m", { n: s });
+    }
+    if (v >= 1e3) return t("money_k", { n: String(Math.round(v / 1e3)) });
+    return money(v);
+  }
+
+  /** Oldest to newest, the nights where this kind sold at least one plate. */
+  function recentNights(c) {
+    return ((c && c.auctions) || []).filter((r) => Number(r.n) > 0).slice().reverse();
+  }
+
+  function barTip(r) {
+    return t("strategy_bar_tip", { n: r.auction_number || "-", date: dayText(r.date), lots: num(r.n), total: money(r.total) });
+  }
+
+  function keyLine(text) {
+    return `<i class="sk-key-line" aria-hidden="true"></i>${esc(text)}`;
+  }
+
+  /** Recent auctions as bars, oldest to newest, with the user's own number as a dashed line on the same scale.
+      A two-row grid: the plot row stretches with the panel, the labels sit under it, and the line spans the plot row. */
+  function auctionBars(plot, nights, valueOf, labelOf, mine) {
+    const vals = nights.map((r) => Number(valueOf(r)) || 0);
+    const top = Math.max(1, ...vals, mine || 0) * 1.12;
+    const cells = nights
+      .map((r, i) => {
+        const tip = esc(barTip(r));
+        const col = `grid-column:${i + 1}`;
+        return `<div class="sk-ncol-plot" style="${col}" title="${tip}"><span class="sk-ncol-bar" style="height:${Math.max(1, (vals[i] / top) * 100).toFixed(1)}%"><b>${esc(labelOf(r))}</b></span></div>
+          <div class="sk-ncol-lab" style="${col}" title="${tip}"><span class="sk-ncol-x">${esc(t("strategy_nchart_no", { n: r.auction_number || "-" }))}</span><span class="sk-ncol-n">${esc(dayText(r.date))}</span></div>`;
+      })
+      .join("");
+    const line = mine
+      ? `<div class="sk-nline-wrap" style="grid-column:1 / span ${nights.length}" aria-hidden="true"><div class="sk-nline-box"><div class="sk-nline" style="bottom:${((mine / top) * 100).toFixed(1)}%"></div></div></div>`
+      : "";
+    plot.innerHTML = `<div class="sk-nplot-area" style="--n:${nights.length}">${line}${cells}</div>`;
+    plot.setAttribute("role", "img");
+    plot.setAttribute("aria-label", nights.map(barTip).join("; "));
+  }
+
+  function paintLotsChart(c) {
+    const box = el("lotsChart");
+    const plot = el("lotsPlot");
+    if (!box || !plot) return;
+    const nights = recentNights(c);
+    box.hidden = !nights.length;
+    if (!nights.length) return;
+    const lots = Number(el("lots") && el("lots").value) || 0;
+    const title = el("lotsChartTitle");
+    if (title) {
+      title.textContent = c.plate_type === "all" ? t("strategy_lots_chart_all") : t("strategy_lots_chart", { kind: I18n.kind(c.plate_type) });
+    }
+    const key = el("lotsChartKey");
+    if (key) key.innerHTML = lots ? keyLine(t("strategy_key_list", { n: num(lots) })) : "";
+    auctionBars(plot, nights, (r) => r.n, (r) => num(r.n), lots || null);
+  }
+
+  function paintMoneyChart(c) {
+    const box = el("nchart");
+    const plot = el("nplot");
+    if (!box || !plot) return;
+    const nights = recentNights(c);
+    box.hidden = !nights.length;
+    if (!nights.length) return;
+    const target = parseTarget(el("target").value);
+    const has = Number.isInteger(target) && target > 0;
+    const title = el("nchartTitle");
+    if (title) {
+      title.textContent = c.plate_type === "all" ? t("strategy_money_chart_all") : t("strategy_money_chart", { kind: I18n.kind(c.plate_type) });
+    }
+    const key = el("nchartSrc");
+    if (key) key.innerHTML = has ? keyLine(t("strategy_key_target", { target: shortMoney(target) })) : "";
+    auctionBars(plot, nights, (r) => r.total, (r) => shortMoney(r.total), has ? target : null);
+    const say = el("nchartSay");
+    if (!say) return;
+    if (!has) {
+      say.textContent = t("strategy_money_need");
+      return;
+    }
+    const n = nights.length;
+    const k = nights.filter((r) => Number(r.total) >= target).length;
+    say.textContent = k === 0 ? t("strategy_money_none", { n }) : k === n ? t("strategy_money_all", { n }) : t("strategy_money_some", { k, n });
+  }
+
+  /** Step 2: do the picked patterns cover the list? One number and one line. */
+  function paintCover(c) {
+    const box = el("ctxCover");
+    if (!box) return;
+    if (!c) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const fig = el("ctxCoverFig");
+    const label = el("ctxCoverLabel");
+    const say = el("ctxCoverSay");
+    const lots = Number(el("lots") && el("lots").value) || 0;
+    const picked = c.picked;
+    box.classList.remove("is-short");
+    if (!picked) {
+      if (fig) fig.hidden = true;
+      if (label) label.textContent = t("strategy_cover_none_fig");
+      if (say) say.textContent = t("strategy_cover_none");
+      return;
+    }
+    if (fig) fig.hidden = false;
+    const mix = currentKindMix();
+    let have = Number(picked.stock) || 0;
+    let short = Math.max(0, lots - have);
+    let worst = null;
+    if (mix && picked.stock_by_kind) {
+      // A fixed split: each kind's seats can only take that kind's matches.
+      have = 0;
+      short = 0;
+      ["private", "classic", "motorcycle"].forEach((k) => {
+        const seats = Number(mix[k]) || 0;
+        if (!seats) return;
+        const s = Number(picked.stock_by_kind[k]) || 0;
+        have += s;
+        const gap = Math.max(0, seats - s);
+        short += gap;
+        if (gap && (!worst || gap > worst.gap)) worst = { kind: k, have: s, gap };
+      });
+    }
+    if (fig) fig.textContent = num(have);
+    if (label) label.textContent = t("strategy_cover_label");
+    let line;
+    if (!short) line = t("strategy_cover_ok", { lots: num(lots) });
+    else if (short >= lots) line = t("strategy_cover_zero");
+    else if (worst) line = t("strategy_cover_short_kind", { n: num(lots - short), lots: num(lots), have: num(worst.have), kind: I18n.kindLo(worst.kind) });
+    else line = t("strategy_cover_short", { n: num(lots - short), lots: num(lots) });
+    if (say) say.textContent = line;
+    box.classList.toggle("is-short", short > 0);
+  }
+
+  function paintCtx() {
+    paintSummary();
+    const c = ctxFor();
+    paintKindStats(ctxData);
+    paintPatternStats(c);
+    paintLotsChart(c);
+    paintCover(c);
+    paintMoneyChart(c);
+  }
+
   function catalogOrder(rows) {
     return [...(rows || [])].sort((a, b) => {
       const ka = KIND_RANK[a.plate_type] ?? 3;
@@ -749,30 +1048,42 @@ function createPlanner(cfg) {
     box.innerHTML = chips.join("");
   }
 
+  // After a removal the list on screen is shorter than the server's: total, flags, and mix follow it.
+  function retotal(data) {
+    const rows = data.rows || [];
+    data.mid_total = rows.reduce((sum, r) => sum + (Number(r.mid) || 0), 0);
+    const target = Number(data.target_aed) || 0;
+    data.shortfall = data.mid_total < target;
+    data.overshoot = data.mid_total > target * 1.12;
+    const mix = {};
+    rows.forEach((r) => {
+      const key = `${r.plate_type}:${r.n_digits}`;
+      mix[key] = mix[key] || { plate_type: r.plate_type, n_digits: Number(r.n_digits), n: 0, mid: 0 };
+      mix[key].n += 1;
+      mix[key].mid += Number(r.mid) || 0;
+    });
+    data.mix = Object.values(mix);
+  }
+
   function render(data) {
     if (data && Array.isArray(data.rows)) {
-      data.rows = data.rows.filter((r) => !droppedPlates.has(String(r.plate_number)));
+      const before = data.rows.length;
+      data.rows = data.rows.filter((r) => !droppedPlates.has(uidOf(r)));
+      if (data.rows.length !== before) retotal(data);
     }
     lastPayload = data;
     built = true;
     maxStep = 4;
     if (pager) viewStep = 4;
-    const tally = el("tally");
-    if (tally) {
-      tally.textContent = t("strategy_tally", {
-        n: (data.rows || []).length.toLocaleString("en-AE"),
-        mid: money(data.mid_total),
-        target: money(data.target_aed),
-      });
-    }
+    paintTally();
     const short = el("short");
     if (short) {
       if (data.shortfall) {
         short.hidden = false;
-        short.textContent = t("strategy_short", { mid: money(data.mid_total), target: money(data.target_aed) });
+        short.textContent = t("strategy_short", { gap: money(Number(data.target_aed) - Number(data.mid_total)) });
       } else if (data.overshoot) {
         short.hidden = false;
-        short.textContent = t("strategy_over", { mid: money(data.mid_total), target: money(data.target_aed) });
+        short.textContent = t("strategy_over", { gap: money(Number(data.mid_total) - Number(data.target_aed)) });
       } else {
         short.hidden = true;
         short.textContent = "";
@@ -792,7 +1103,7 @@ function createPlanner(cfg) {
         <td class="sk-fig">${money(r.mid)}</td>
         <td class="sk-trend">${trendCell(r)}</td>
         <td class="strategy-why" title="${String(r.why || "").replace(/"/g, "&quot;")}">${r.why || ""}</td>
-        <td><button type="button" class="paper-btn" data-sk-drop="${r.plate_number}">${t("strategy_remove")}</button></td>
+        <td class="st-act"><button type="button" class="paper-btn" data-sk-drop="${uidOf(r)}">${t("strategy_remove")}</button></td>
       </tr>`
         )
         .join("");
@@ -806,10 +1117,7 @@ function createPlanner(cfg) {
         btn.addEventListener("click", (ev) => {
           ev.stopPropagation();
           droppedPlates.add(String(btn.getAttribute("data-sk-drop")));
-          if (lastPayload) {
-            lastPayload.rows = (lastPayload.rows || []).filter((r) => !droppedPlates.has(String(r.plate_number)));
-            render(lastPayload);
-          }
+          if (lastPayload) render(lastPayload);
         });
       });
     }
@@ -819,6 +1127,25 @@ function createPlanner(cfg) {
     if (exp) exp.disabled = false;
     syncWizard();
     if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
+  }
+
+  /** The list's figures in the header; once the form no longer matches the built list it says "Last built". */
+  function paintTally() {
+    const tally = el("tally");
+    if (!tally) return;
+    if (!lastPayload) {
+      tally.textContent = "";
+      tally.classList.remove("is-stale");
+      return;
+    }
+    const line = t("strategy_tally", {
+      n: (lastPayload.rows || []).length.toLocaleString("en-AE"),
+      mid: money(lastPayload.mid_total),
+      target: money(lastPayload.target_aed),
+    });
+    const stale = isStale();
+    tally.textContent = stale ? t("strategy_tally_stale", { line }) : line;
+    tally.classList.toggle("is-stale", stale);
   }
 
   function setBusy(on) {
@@ -1084,6 +1411,7 @@ function createPlanner(cfg) {
     }
     const body = { ...fields, lang: I18n.get() };
     if (seed != null) body.seed = seed;
+    if (droppedPlates.size) body.exclude = [...droppedPlates];
     setBusy(true);
     try {
       const dataP = streamPlan(body, noteBuild);
@@ -1092,6 +1420,7 @@ function createPlanner(cfg) {
       await reelP;
       render(data);
       builtFields = JSON.stringify(fields);
+      paintTally(); // painted once in render, before the inputs were recorded
       return data;
     } catch (err) {
       const msg = String((err && err.message) || "").trim();
@@ -1372,7 +1701,7 @@ function createPlanner(cfg) {
   function lotsSheetXml(headers, rows) {
     const lastCol = colLetter(headers.length - 1);
     const lastRow = rows.length + 1;
-    const widths = [6, 12, 13, 10, 8, 18, 10, 10, 13, 13, 10, 12, 10, 8, 8, 12, 11, 44];
+    const widths = [6, 10, 13, 10, 8, 16, 9, 10, ...CSV_PATTERNS.map(() => 13), 12, 10, 52];
     const cols = widths
       .slice(0, headers.length)
       .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)
@@ -1604,6 +1933,7 @@ function createPlanner(cfg) {
       node.addEventListener("input", () => {
         node.value = String(node.value || "").replace(/[^\d]/g, "");
         applySplitToLots();
+        scheduleCtx();
       });
     });
 
@@ -1715,7 +2045,8 @@ function createPlanner(cfg) {
     syncWizard();
   }
 
-  function refresh() {
+  function refresh(opts) {
+    const o = opts || {};
     if (!bound) return;
     paintDateFace();
     setKind(el("type").value);
@@ -1726,14 +2057,17 @@ function createPlanner(cfg) {
     }
     const n = parseTarget(el("target").value);
     if (Number.isInteger(n)) setTarget(n, false);
-    fetchHint();
-    if (lastPayload && !inflight) build(lastPayload.seed);
+    if (!o.theme) fetchHint();
+    if (lastPayload && !inflight) {
+      if (o.theme) render(lastPayload);
+      else build(lastPayload.seed);
+    }
     const go = el("go");
     if (go && !inflight && !pager) go.textContent = t("strategy_go");
     if (pager && !inflight) paintPager();
   }
 
-  const ALLOWED_PATS = ["palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "any"];
+  const ALLOWED_PATS = ["palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "combination", "any"];
   let lotsCommitted = false;
 
   function lotsLocked() {
@@ -1996,6 +2330,8 @@ function createPlanner(cfg) {
       target_aed: data.target_aed,
       shortfall: !!data.shortfall,
       overshoot: !!data.overshoot,
+      prefer: data.prefer_patterns || [],
+      prefer_hits: data.prefer_hits == null ? null : Number(data.prefer_hits),
     });
   }
 
@@ -2070,4 +2406,25 @@ const PatternPlan = createPlanner({
   buildLog: "pattern-build-log",
   buildMark: "pattern-build-mark",
   buildPips: "pattern-build-pips",
+  sum: "pattern-sum",
+  sumKind: "pattern-sum-kind",
+  sumMix: "pattern-sum-mix",
+  sumMixRow: "pattern-sum-mix-row",
+  sumLots: "pattern-sum-lots",
+  sumPats: "pattern-sum-pats",
+  sumTarget: "pattern-sum-target",
+  sumDate: "pattern-sum-date",
+  lotsChart: "pattern-lots-chart",
+  lotsChartTitle: "pattern-lots-chart-title",
+  lotsChartKey: "pattern-lots-chart-key",
+  lotsPlot: "pattern-lots-plot",
+  ctxCover: "pattern-ctx-cover",
+  ctxCoverFig: "pattern-ctx-cover-fig",
+  ctxCoverLabel: "pattern-ctx-cover-label",
+  ctxCoverSay: "pattern-ctx-cover-say",
+  nchart: "pattern-nchart",
+  nchartTitle: "pattern-nchart-title",
+  nchartSrc: "pattern-nchart-src",
+  nchartSay: "pattern-nchart-say",
+  nplot: "pattern-nplot",
 });

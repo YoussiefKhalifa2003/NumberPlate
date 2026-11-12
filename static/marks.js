@@ -14,6 +14,8 @@ const Marks = (() => {
       '<path d="M3.6 8.4l8.4-3.8 8.4 3.8v8.4l-8.4 3.8-8.4-3.8z"/><path d="M12 12.2v8.4M3.6 8.4l8.4 3.8 8.4-3.8"/>',
     compare:
       '<rect x="3.5" y="5" width="7.5" height="14" rx="1.4"/><rect x="13" y="5" width="7.5" height="14" rx="1.4"/>',
+    marketplace:
+      '<path d="M3.8 12.4V5.3a1.5 1.5 0 0 1 1.5-1.5h7.1l7.9 7.9a1.5 1.5 0 0 1 0 2.1l-6.9 6.9a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.4" cy="8.4" r="1.4"/>',
     strategy:
       '<path d="M5 20V5l8 3.2V20"/><path d="M5 20h14"/><path d="M13 8.2l6-2.2v12.2"/>',
     estimate:

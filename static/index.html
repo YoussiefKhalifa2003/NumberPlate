@@ -9,12 +9,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app139" />
-  <link rel="stylesheet" href="/static/theme.css?v=t16" />
+  <link rel="stylesheet" href="/static/styles.css?v=s1111" />
+  <link rel="stylesheet" href="/static/theme.css?v=s1111" />
+  <link rel="stylesheet" href="/static/assistant.css?v=s1115" />
+  <link rel="stylesheet" href="/static/account.css?v=fx1" />
+  <link rel="stylesheet" href="/static/marketplace.css?v=mk9" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
         document.documentElement.classList.add("market-night");
+      }
+      if (localStorage.getItem("plate-lang") === "ar") {
+        document.documentElement.lang = "ar";
+        document.documentElement.dir = "rtl";
       }
     } catch (e) {}
   </script>
@@ -66,6 +73,11 @@
           <span class="tab-ico" data-mark="unsold"></span>
           <span data-i18n="tab_unsold">Unsold</span>
         </button>
+        <button class="tab" data-tab="marketplace" type="button">
+          <span class="tab-ico" data-mark="marketplace"></span>
+          <span data-i18n="tab_marketplace">Marketplace</span>
+          <span class="tab-new is-live" data-i18n="nav_live">Live</span>
+        </button>
         <button class="tab" data-tab="compare" type="button">
           <span class="tab-ico" data-mark="compare"></span>
           <span data-i18n="tab_compare">Compare</span>
@@ -96,9 +108,17 @@
             </span>
           </button>
           <div class="user-pop" id="user-pop" hidden role="menu">
+            <div class="user-head">
+              <strong id="user-pop-name">—</strong>
+              <span id="user-email" dir="ltr">—</span>
+              <span id="user-org" hidden></span>
+            </div>
             <p class="user-method" id="user-method"></p>
-            <p class="user-switch-lab" data-i18n="user_switch">Switch role</p>
-            <div id="user-roles" class="user-roles"></div>
+            <div class="user-roles">
+              <button type="button" class="user-role-btn" data-account="password" role="menuitem" data-i18n="acct_change_pw">Change password</button>
+              <button type="button" class="user-role-btn" data-account="users" id="user-manage" role="menuitem" hidden data-i18n="acct_manage_users">Manage users</button>
+              <button type="button" class="user-role-btn" data-account="mail" id="user-mail" role="menuitem" hidden data-i18n="mail_menu">Email settings</button>
+            </div>
             <button type="button" class="user-out" data-signout data-i18n="user_signout">Sign out</button>
           </div>
         </div>
@@ -243,13 +263,13 @@
             <option value="electronic" data-i18n="channel_electronic">Electronic</option>
           </select>
         </label>
-        <label>
-          <span data-i18n="price_min">Price from</span>
-          <input id="market-price-min" type="number" min="0" inputmode="numeric" />
-        </label>
-        <label>
-          <span data-i18n="price_max">Price to</span>
-          <input id="market-price-max" type="number" min="0" inputmode="numeric" />
+        <label class="price-range">
+          <span data-i18n="price_range">Price (AED)</span>
+          <span class="price-pair">
+            <input id="market-price-min" type="number" min="0" step="1000" inputmode="numeric" data-i18n-placeholder="price_from_ph" placeholder="From" data-i18n-aria="price_min" aria-label="Price from" />
+            <i class="price-dash" aria-hidden="true">–</i>
+            <input id="market-price-max" type="number" min="0" step="1000" inputmode="numeric" data-i18n-placeholder="price_to_ph" placeholder="To" data-i18n-aria="price_max" aria-label="Price to" />
+          </span>
         </label>
         <button type="button" class="open-book market-clear" id="market-clear" hidden data-i18n="clear_filters">Clear filters</button>
       </form>
@@ -452,6 +472,135 @@
       </div>
     </section>
 
+    <section id="panel-marketplace" class="panel">
+      <div class="fit-head">
+        <div class="mk-top">
+          <div class="mk-stats" id="mk-stats" role="tablist">
+            <button type="button" class="mk-stat is-on" data-view="forsale" role="tab" aria-selected="true">
+              <b id="mk-n-forsale">—</b><span data-i18n="mk_forsale">For sale</span>
+            </button>
+            <button type="button" class="mk-stat" data-view="new" role="tab" aria-selected="false">
+              <b id="mk-n-new">—</b><span data-i18n="mk_new_today">New today</span>
+            </button>
+            <button type="button" class="mk-stat" data-view="changes" role="tab" aria-selected="false">
+              <b id="mk-n-changes">—</b><span data-i18n="mk_changes_today">Price changes today</span>
+            </button>
+            <button type="button" class="mk-stat" data-view="gone" role="tab" aria-selected="false">
+              <b id="mk-n-gone">—</b><span data-i18n="mk_gone_today">Gone today</span>
+            </button>
+          </div>
+          <div class="mk-top-end">
+            <label class="mk-src-switch" id="mk-src-wrap" hidden>
+              <span class="mk-switch"><input id="mk-sources" type="checkbox" role="switch" /><i aria-hidden="true"></i><em data-i18n="mk_sources">Sources</em></span>
+            </label>
+            <p class="mk-live" id="mk-live" aria-live="polite"><i class="mk-dot" aria-hidden="true"></i><span id="mk-live-text" data-i18n="mk_live">Live</span></p>
+          </div>
+        </div>
+        <form id="mk-filters" class="sales-filters mk-filters">
+          <label>
+            <span data-i18n="kind">Kind</span>
+            <select id="mk-type">
+              <option value="all" selected data-i18n="kind_all">All kinds</option>
+              <option value="private" data-i18n="kind_private">Private</option>
+              <option value="classic" data-i18n="kind_classic">Classic</option>
+              <option value="motorcycle" data-i18n="kind_motorcycle">Motorcycle</option>
+            </select>
+          </label>
+          <label id="mk-category-wrap">
+            <span data-i18n="category">Category</span>
+            <select id="mk-category"><option value="" data-i18n="any">Any</option></select>
+          </label>
+          <label>
+            <span data-i18n="digits">Digits</span>
+            <select id="mk-digits">
+              <option value="" data-i18n="any">Any</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="pattern">Pattern</span>
+            <select id="mk-pattern">
+              <option value="" data-i18n="any">Any</option>
+              <option value="repdigit" data-i18n="pat_repdigit">All same digits (XXX)</option>
+              <option value="palindrome" data-i18n="pat_palindrome">Palindrome (XYYX)</option>
+              <option value="round" data-i18n="pat_round">Round (X000)</option>
+              <option value="sequence" data-i18n="pat_sequence">Sequence (1234)</option>
+              <option value="paired" data-i18n="pat_paired">Paired (XXYY)</option>
+              <option value="alternating" data-i18n="pat_alternating">Alternating (XYXY)</option>
+              <option value="year" data-i18n="pat_year">Looks like a year</option>
+              <option value="run" data-i18n="pat_run">Run of identical digits (XXXY)</option>
+              <option value="other" data-i18n="pat_other">No special pattern</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="plate">Plate</span>
+            <input id="mk-q" type="search" placeholder="12345" maxlength="5" inputmode="numeric" />
+          </label>
+          <label class="mk-price">
+            <span data-i18n="mk_price_from">Asking from (AED)</span>
+            <input id="mk-min" type="text" inputmode="numeric" placeholder="50,000" autocomplete="off" />
+          </label>
+          <label class="mk-price">
+            <span data-i18n="mk_price_to">Asking up to (AED)</span>
+            <input id="mk-max" type="text" inputmode="numeric" placeholder="500,000" autocomplete="off" />
+          </label>
+          <label>
+            <span data-i18n="sort">Sort</span>
+            <select id="mk-sort">
+              <option value="newest" data-i18n="sort_newest">Newest</option>
+              <option value="price_desc" data-i18n="sort_price">Highest price</option>
+              <option value="price_asc" data-i18n="mk_sort_low">Lowest price</option>
+              <option value="views" data-i18n="mk_sort_views">Most viewed</option>
+              <option value="longest" data-i18n="mk_sort_longest">Listed longest</option>
+            </select>
+          </label>
+        </form>
+      </div>
+
+      <div class="mk-body">
+        <div class="fit-body mk-table-wrap">
+          <button type="button" class="mk-fresh" id="mk-fresh" hidden></button>
+          <table class="ledger mk-table" id="mk-table">
+            <thead>
+              <tr>
+                <th data-i18n="col_plate">Plate</th>
+                <th data-i18n="col_category">Category</th>
+                <th data-i18n="mk_col_asking">Asking</th>
+                <th data-i18n="mk_col_listed">Listed</th>
+                <th class="mk-col-views" data-i18n="mk_col_views">Views</th>
+                <th class="mk-col-src" data-i18n="mk_col_source">Source</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <div class="mk-down" id="mk-down" hidden>
+            <i class="mk-down-dot" aria-hidden="true"></i>
+            <p class="mk-down-title" data-i18n="mk_down_title">The marketplace feed is offline</p>
+            <p class="mk-down-sub" id="mk-down-sub" data-i18n="mk_down_sub">It comes back on its own when the feed runs again.</p>
+          </div>
+        </div>
+        <aside class="mk-rail" aria-labelledby="mk-rail-head">
+          <p class="mk-rail-head" id="mk-rail-head" data-i18n="mk_just_in">Just in</p>
+          <ol class="mk-feed" id="mk-feed"></ol>
+        </aside>
+      </div>
+
+      <div class="fit-foot">
+        <div class="foot-notes">
+          <p class="table-hint" data-i18n="mk_hint">Asking prices from public listings, not sale prices. Click a plate to estimate it.</p>
+        </div>
+        <div class="pager">
+          <button type="button" id="mk-prev" data-i18n="prev">Previous</button>
+          <span id="mk-page"></span>
+          <button type="button" id="mk-next" data-i18n="next">Next</button>
+        </div>
+      </div>
+    </section>
+
     <section id="panel-available" class="panel">
       <div class="fit-head">
         <div class="fit-title">
@@ -557,7 +706,6 @@
             <h1 data-i18n="pattern_title">Auction strategy</h1>
             <p class="sales-count" id="pattern-tally"></p>
           </div>
-          <p class="lede" data-i18n="pattern_lede">One page at a time. Next continues. Back returns.</p>
         </header>
 
         <div class="sk-wiz">
@@ -566,6 +714,17 @@
             <button type="button" class="sk-rail-dot" data-goto="2" disabled><span>02</span><strong data-i18n="strategy_prefer">Pattern</strong></button>
             <button type="button" class="sk-rail-dot" data-goto="3" disabled><span>03</span><strong data-i18n="strategy_target">Target</strong></button>
             <button type="button" class="sk-rail-dot" data-goto="4" disabled><span>04</span><strong data-i18n="strategy_preview">Preview</strong></button>
+            <section class="sk-sum" id="pattern-sum" aria-live="polite">
+              <p class="sk-kicker" data-i18n="strategy_sum_title">Your list</p>
+              <dl class="sk-sum-list">
+                <div><dt data-i18n="strategy_kind">Kind</dt><dd id="pattern-sum-kind" class="is-empty">-</dd></div>
+                <div id="pattern-sum-mix-row" hidden><dt data-i18n="strategy_split">Split</dt><dd id="pattern-sum-mix">-</dd></div>
+                <div><dt data-i18n="strategy_sum_lots">Lots</dt><dd id="pattern-sum-lots" class="is-empty">-</dd></div>
+                <div><dt data-i18n="strategy_sum_pats">Patterns</dt><dd id="pattern-sum-pats" class="is-empty">-</dd></div>
+                <div><dt data-i18n="strategy_target">Target sales</dt><dd id="pattern-sum-target" class="is-empty">-</dd></div>
+                <div><dt data-i18n="strategy_date">Auction date</dt><dd id="pattern-sum-date" class="is-empty">-</dd></div>
+              </dl>
+            </section>
           </nav>
           <div class="sk-wiz-main">
         <div class="sk-stage">
@@ -585,21 +744,25 @@
                   <span class="sk-kind-face" data-face="all"></span>
                   <strong data-i18n="kind_all">All kinds</strong>
                   <em data-i18n="strategy_kind_all_lead">Every kind together</em>
+                  <span class="sk-kind-stats"></span>
                 </button>
                 <button type="button" class="sk-pick" data-kind="private" aria-pressed="false">
                   <span class="sk-kind-face" data-face="private"></span>
                   <strong data-i18n="kind_private">Private</strong>
                   <em data-i18n="strategy_kind_private_lead">White private plates</em>
+                  <span class="sk-kind-stats"></span>
                 </button>
                 <button type="button" class="sk-pick" data-kind="classic" aria-pressed="false">
                   <span class="sk-kind-face" data-face="classic"></span>
                   <strong data-i18n="kind_classic">Classic</strong>
                   <em data-i18n="strategy_kind_classic_lead">Red classic plates</em>
+                  <span class="sk-kind-stats"></span>
                 </button>
                 <button type="button" class="sk-pick" data-kind="motorcycle" aria-pressed="false">
                   <span class="sk-kind-face" data-face="motorcycle"></span>
                   <strong data-i18n="kind_motorcycle">Motorcycle</strong>
                   <em data-i18n="strategy_kind_motorcycle_lead">Motorcycle plates</em>
+                  <span class="sk-kind-stats"></span>
                 </button>
               </div>
               <div class="sk-split-row sk-reveal" id="pattern-split" hidden>
@@ -621,9 +784,7 @@
               <div class="sk-go-row">
                 <div class="sk-lots-block">
                   <div class="sk-lots-copy">
-                    <span class="sk-kicker" data-i18n="strategy_lots">List size</span>
                     <p class="sk-lots-title" data-i18n="strategy_lots_title">How many plates on the list</p>
-                    <p class="sk-lots-lead" data-i18n="strategy_lots_lead">The builder fills the auction sheet with this many lots. Eight is a short list; two hundred is a full one.</p>
                     <button type="button" class="open-book sk-mix-toggle" id="pattern-mix-toggle" hidden data-i18n="strategy_mix">Custom mix</button>
                   </div>
                   <div class="sk-lots-ctrl">
@@ -633,6 +794,13 @@
                   </div>
                 </div>
                 <button class="stamp sk-build" id="pattern-go" type="submit" hidden data-i18n="strategy_go">Build list</button>
+                <div class="sk-chart" id="pattern-lots-chart" hidden>
+                  <div class="sk-chart-head">
+                    <p class="sk-chart-title" id="pattern-lots-chart-title"></p>
+                    <p class="sk-chart-key" id="pattern-lots-chart-key"></p>
+                  </div>
+                  <div class="sk-nplot" id="pattern-lots-plot"></div>
+                </div>
               </div>
             </section>
 
@@ -649,52 +817,68 @@
                   <span class="sk-pat-num">1 2 2 1</span>
                   <strong data-i18n="pat_palindrome">Palindrome (XYYX)</strong>
                   <em data-i18n="pat_pal_lead">Same forwards and back. 1221 is XYYX.</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="repdigit" aria-pressed="false">
                   <span class="sk-pat-num">7 7 7</span>
                   <strong data-i18n="pat_repdigit">All same digits (XXX)</strong>
                   <em data-i18n="pat_rep_lead">Every digit identical</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="round" aria-pressed="false">
                   <span class="sk-pat-num">1 0 0 0</span>
                   <strong data-i18n="pat_round">Round (X000)</strong>
                   <em data-i18n="pat_round_lead">Big trailing zeros</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="sequence" aria-pressed="false">
                   <span class="sk-pat-num">1 2 3 4</span>
                   <strong data-i18n="pat_sequence">Sequence (1234)</strong>
                   <em data-i18n="pat_seq_lead">Rising or falling</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="paired" aria-pressed="false">
                   <span class="sk-pat-num">1 1 2 2</span>
                   <strong data-i18n="pat_paired">Paired (XXYY)</strong>
                   <em data-i18n="pat_pair_lead">Two pairs of digits, like 1122.</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="alternating" aria-pressed="false">
                   <span class="sk-pat-num">1 2 1 2</span>
                   <strong data-i18n="pat_alternating">Alternating (XYXY)</strong>
                   <em data-i18n="pat_alt_lead">Repeating pair, like 1212.</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="year" aria-pressed="false">
                   <span class="sk-pat-num">2 0 0 3</span>
                   <strong data-i18n="pat_year">Looks like a year</strong>
                   <em data-i18n="pat_year_lead">Four digits in a year range</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="run" aria-pressed="false">
                   <span class="sk-pat-num">1 1 1 2</span>
                   <strong data-i18n="pat_run">Run of identical digits (XXXY)</strong>
                   <em data-i18n="pat_run_lead">Three or more in a row</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat" data-pat="combination" aria-pressed="false">
                   <span class="sk-pat-num">8 0 5 5</span>
                   <strong data-i18n="pat_combination">Meaningful numbers</strong>
                   <em data-i18n="pat_combo_lead">Known number with a meaning</em>
+                  <span class="sk-pat-stats"></span>
                 </button>
                 <button type="button" class="sk-pat sk-pat-any" data-pat="any" aria-pressed="false">
                   <span class="sk-pat-num">-</span>
                   <strong data-i18n="pat_any">Any distinctive</strong>
                   <em data-i18n="pat_any_lead">No extra lean</em>
                 </button>
+                <div class="sk-cover" id="pattern-ctx-cover" hidden>
+                  <p class="sk-cover-fig" id="pattern-ctx-cover-fig"></p>
+                  <div class="sk-cover-text">
+                    <p class="sk-cover-label" id="pattern-ctx-cover-label"></p>
+                    <p class="sk-cover-say" id="pattern-ctx-cover-say"></p>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -737,9 +921,17 @@
                     </span>
                     <input type="date" id="pattern-date" class="sk-date" dir="ltr" data-i18n-aria="strategy_date" />
                   </label>
+                  <p class="file-cite" id="pattern-hint"></p>
                 </div>
               </div>
-              <p class="file-cite" id="pattern-hint"></p>
+              <div class="sk-chart" id="pattern-nchart" hidden>
+                <div class="sk-chart-head">
+                  <p class="sk-chart-title" id="pattern-nchart-title"></p>
+                  <p class="sk-chart-key" id="pattern-nchart-src"></p>
+                </div>
+                <div class="sk-nplot" id="pattern-nplot"></div>
+                <p class="sk-chart-say" id="pattern-nchart-say"></p>
+              </div>
               <p class="table-hint" id="pattern-err"></p>
               <div class="sk-build-desk" id="pattern-build" hidden>
                 <div class="sk-build-board">
@@ -777,6 +969,7 @@
                   <col class="st-c-mid" />
                   <col class="st-c-trend" />
                   <col class="st-c-why" />
+                  <col class="st-c-act" />
                 </colgroup>
                 <thead>
                   <tr>
@@ -786,6 +979,7 @@
                     <th data-i18n="col_mid">Estimated value</th>
                     <th data-i18n="col_trend">Trend</th>
                     <th data-i18n="col_why">Why</th>
+                    <th class="st-act"><span class="sr-only" data-i18n="strategy_remove">Remove</span></th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -865,6 +1059,7 @@
           </label>
           <button type="submit" class="stamp" data-i18n="estimate">Estimate</button>
         </div>
+        <p id="value-error" class="value-error" role="alert" hidden></p>
       </form>
       </div>
 
@@ -905,6 +1100,28 @@
         </div>
       </aside>
       </div>
+
+      <section id="three-prices" class="three-prices" hidden aria-labelledby="tp-title">
+        <h2 id="tp-title" data-i18n="tp_title">Three prices</h2>
+        <div class="tp-grid">
+          <article class="tp-card is-model">
+            <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_model">Estimate</span></p>
+            <p class="tp-v" id="tp-model-v">—</p>
+            <p class="tp-sub" id="tp-model-sub"></p>
+          </article>
+          <article class="tp-card is-market" id="tp-market">
+            <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_market">Marketplace</span><em class="tp-tag" data-i18n="tp_asking">Asking</em></p>
+            <p class="tp-v" id="tp-market-v">—</p>
+            <p class="tp-sub" id="tp-market-sub"></p>
+          </article>
+          <article class="tp-card is-social is-pending">
+            <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_social">Social media</span></p>
+            <p class="tp-v" data-i18n="tp_social_none">No data yet</p>
+            <p class="tp-sub" data-i18n="tp_social_sub">Social listening is being connected.</p>
+          </article>
+        </div>
+        <div class="tp-axis" id="tp-axis" hidden aria-hidden="true"></div>
+      </section>
 
       <section id="value-recent" class="value-recent" hidden>
         <h2 data-i18n="est_recent">Recent premium sales</h2>
@@ -1077,11 +1294,10 @@
             <div class="dash-card-head">
               <div>
                 <h2 data-i18n="mix_pat">By pattern</h2>
-                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Meaningful numbers sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only.</p>
               </div>
             </div>
             <div id="odesk-mix-pat" class="chart-fill"></div>
-            <p class="mix-pat-note" id="odesk-mix-pat-note" hidden></p>
           </section>
           <section class="dash-card span-4">
             <div class="dash-card-head">
@@ -1093,6 +1309,7 @@
             <div id="odesk-mix-digits" class="chart-fill"></div>
           </section>
         </div>
+        <p class="mix-pat-note" id="odesk-mix-pat-note" hidden></p>
       </section>
       <div class="dash-grid" id="odesk-lower">
         <section class="dash-card span-12">
@@ -1180,11 +1397,10 @@
             <div class="dash-card-head">
               <div>
                 <h2 data-i18n="mix_pat">By pattern</h2>
-                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only. Meaningful numbers sit on Auction Dashboard. Plates with no special pattern are counted under the chart.</p>
+                <p class="chart-lead" data-i18n="mix_pat_lead">Named patterns only.</p>
               </div>
             </div>
             <div id="books-mix-pat" class="chart-fill"></div>
-            <p class="mix-pat-note" id="books-mix-pat-note" hidden></p>
           </section>
           <section class="dash-card span-6">
             <div class="dash-card-head">
@@ -1196,6 +1412,7 @@
             <div id="books-mix-digits" class="chart-fill"></div>
           </section>
         </div>
+        <p class="mix-pat-note" id="books-mix-pat-note" hidden></p>
       </section>
       <div class="dash-grid">
       <section class="dash-card span-12" id="books-story">
@@ -1317,75 +1534,44 @@
     </div>
   </div>
 
-  <button type="button" class="ai-launch" id="ai-launch" aria-expanded="false" data-i18n-aria="ai_open">
-    <span class="ai-avatar is-lg" aria-hidden="true">
-      <svg viewBox="0 0 32 32" focusable="false">
-        <rect width="32" height="32" class="av-tile" />
-        <text x="16" y="20" class="av-mark">P</text>
-        <rect x="9" y="24" width="14" height="1.75" class="av-bar" />
-      </svg>
-    </span>
-    <span class="ai-launch-label" data-i18n="ai_name">Plate AI</span>
+  <button type="button" class="pai-launch" id="ai-launch" aria-expanded="false" aria-controls="ai-panel" data-i18n-aria="ai_open" aria-label="Plate AI">
+    <svg class="pai-launch-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 6A2.5 2.5 0 0 1 7 3.5h10A2.5 2.5 0 0 1 19.5 6v7.5A2.5 2.5 0 0 1 17 16h-6.2l-3.9 3.2c-.5.4-1.4.1-1.4-.6V16A2.5 2.5 0 0 1 4.5 13.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 6.4l.85 2.3 2.3.85-2.3.85-.85 2.3-.85-2.3-2.3-.85 2.3-.85z" fill="currentColor"/></svg>
+    <svg class="pai-launch-close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 9.5l5.5 5.5 5.5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
   </button>
-  <aside id="ai-panel" class="ai-panel" hidden>
-    <header class="ai-head">
-      <div class="ai-head-brand">
-        <span class="ai-avatar" aria-hidden="true">
-          <svg viewBox="0 0 32 32" focusable="false">
-            <rect width="32" height="32" class="av-tile" />
-            <text x="16" y="20" class="av-mark">P</text>
-            <rect x="9" y="24" width="14" height="1.75" class="av-bar" />
-          </svg>
-        </span>
-        <div class="ai-head-copy">
-          <p class="ai-head-title" data-i18n="ai_name">Plate AI</p>
-          <p id="ai-presence" class="ai-presence is-off">Offline</p>
-        </div>
+
+  <section id="ai-panel" class="pai-window" hidden role="dialog" aria-labelledby="pai-title">
+    <header class="pai-head">
+      <span class="pai-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3.2l1.9 5.1 5.1 1.9-5.1 1.9L12 17.2l-1.9-5.1L5 10.2l5.1-1.9z" fill="currentColor"/><path d="M18.6 15.4l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor"/></svg></span>
+      <div class="pai-head-copy">
+        <p class="pai-title" id="pai-title" data-i18n="ai_name">Plate AI</p>
+        <p id="ai-presence" class="pai-presence is-on">Online</p>
       </div>
-      <div class="ai-head-actions">
-        <button type="button" class="ai-icon-btn" id="ai-expand" data-i18n-aria="ai_expand" aria-pressed="false" aria-label="Expand">
-          <svg class="ai-i-expand" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <rect x="3.25" y="3.25" width="9.5" height="9.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
-          </svg>
-          <svg class="ai-i-shrink" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <rect x="4.5" y="4.5" width="7" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/>
-          </svg>
+      <div class="pai-head-actions">
+        <button type="button" class="pai-icon-btn" id="ai-new" aria-label="New chat" title="New chat">
+          <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         </button>
-        <button type="button" class="ai-icon-btn" id="ai-close" data-i18n-aria="ai_close" aria-label="Close">
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <path d="M4 6.5L8 10.5L12 6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
+        <button type="button" class="pai-icon-btn" id="ai-expand" aria-pressed="false" aria-label="Expand" title="Expand">
+          <svg class="pai-i-expand" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M11.5 4.5h4v4M8.5 15.5h-4v-4M15.5 4.5L11 9M4.5 15.5L9 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg class="pai-i-shrink" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M15.5 8.5h-4v-4M4.5 11.5h4v4M11.5 8.5l4-4M8.5 11.5l-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" class="pai-icon-btn" id="ai-close" aria-label="Close" title="Close">
+          <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M6 6l8 8M14 6l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         </button>
       </div>
-      <svg class="ai-wave" viewBox="0 0 320 24" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-        <path d="M0 8 C80 24 120 0 160 10 C220 24 260 4 320 12 V24 H0 Z"/>
-      </svg>
     </header>
-    <p id="ai-offline" class="ai-offline" hidden>
-      <span data-i18n="ai_offline">Plate AI is offline. Manual mode still works.</span>
-      <span data-i18n="ai_offline_hint">Check the server, then open this panel again.</span>
-    </p>
-    <div id="ai-log" class="ai-log" role="log" aria-live="polite"></div>
-    <div id="ai-gate" class="ai-gate">
-      <div class="ai-langs">
-        <button type="button" class="stamp" data-ai-lang="en">English</button>
-        <button type="button" class="stamp" data-ai-lang="ar" lang="ar">العربية</button>
+    <div id="ai-log" class="pai-log" role="log" aria-live="polite"></div>
+    <div id="ai-tips" class="pai-tips" hidden><div class="pai-tips-row" id="ai-tips-row"></div></div>
+    <form id="ai-form" class="pai-form" autocomplete="off">
+      <p id="ai-preview" class="pai-preview" hidden aria-live="polite"></p>
+      <div class="pai-compose">
+        <label class="sr-only" for="ai-input" data-i18n="ai_placeholder">Ask about sales, plates, or auctions…</label>
+        <textarea id="ai-input" rows="1" maxlength="500" data-i18n-placeholder="ai_placeholder" placeholder="Ask about sales, plates, or auctions…"></textarea>
+        <button type="submit" class="pai-send" id="ai-send" data-i18n-aria="ai_send" aria-label="Send">
+          <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
-    </div>
-    <div id="ai-tips" class="ai-tips" hidden>
-      <p class="ai-tips-label" data-i18n="ai_tips_label">Try one of these</p>
-      <div class="ai-tips-row" id="ai-tips-row"></div>
-    </div>
-    <form id="ai-form" class="ai-form" hidden>
-      <label class="sr-only" for="ai-input" data-i18n="ai_placeholder">Tell me what to do…</label>
-      <input id="ai-input" type="text" autocomplete="off" maxlength="500" data-i18n-placeholder="ai_placeholder" placeholder="Tell me what to do…" />
-      <button type="submit" class="ai-send" id="ai-send" data-i18n-aria="ai_send" aria-label="Send">
-        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-          <path d="M3.2 10.2 16.4 4.4c.7-.3 1.4.4 1.1 1.1L12 16.8c-.3.7-1.3.7-1.6 0l-1.8-4.2-4.2-1.8c-.7-.3-.7-1.3 0-1.6Z" fill="currentColor"/>
-        </svg>
-      </button>
     </form>
-  </aside>
+  </section>
 
   <div id="sale-modal" class="sale-modal" hidden>
     <div class="sale-modal-scrim" data-close-modal></div>
@@ -1394,16 +1580,20 @@
       <div id="sale-modal-body"></div>
     </div>
   </div>
-  <script src="/static/session.js?v=app14"></script>
+  <script>document.addEventListener("submit", function (e) { e.preventDefault(); }, true);</script>
+  <!--plate-user-->
+  <script src="/static/session.js?v=fx1"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=ai181"></script>
-  <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/charts.js?v=ai138"></script>
+  <script src="/static/i18n.js?v=s1117"></script>
+  <script src="/static/marks.js?v=app15"></script>
+  <script src="/static/charts.js?v=fx1"></script>
   <script src="/static/prefs.js?v=ai68"></script>
-  <script src="/static/app.js?v=ai184"></script>
-  <script src="/static/strategy.js?v=ai75"></script>
-  <script src="/static/mulkiya.js?v=ai120"></script>
-  <script src="/static/assistant.js?v=ai80"></script>
+  <script src="/static/app.js?v=s1116"></script>
+  <script src="/static/strategy.js?v=s1111"></script>
+  <script src="/static/mulkiya.js?v=s1111"></script>
+  <script src="/static/marketplace.js?v=mk6"></script>
+  <script src="/static/assistant.js?v=s1116"></script>
+  <script src="/static/account.js?v=fx1"></script>
   <script src="/static/ui.js?v=ui1"></script>
 </body>
 </html>

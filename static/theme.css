@@ -650,7 +650,7 @@ html.market-night .stamp:hover:not(:disabled) { color: #06110e; }
   border-radius: 8px;
   background: var(--field);
   color: var(--muted);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
 }
 
@@ -970,7 +970,7 @@ html.market-night .combos-chip.is-on i { color: #06110e; background: rgba(0, 0, 
   border-radius: 7px;
   background: #fff;
   color: #12110f;
-  font-family: "FE-Schrift", "IBM Plex Mono", monospace;
+  font-family: "FE-Schrift", "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 19px;
   letter-spacing: 0.04em;
   box-shadow: 0 3px 8px -4px rgba(0, 0, 0, 0.35);
@@ -1007,10 +1007,10 @@ html[dir="rtl"] .combo-copy small {
 }
 .mix-block .dash-card { padding: 16px 18px 14px; }
 .mix-head h2 { font-family: var(--display); font-weight: 800; letter-spacing: -0.02em; }
+/* A plain footnote under the card row (see styles.css): no box. */
 .mix-pat-note {
-  border-radius: 12px;
-  border: 1px dashed color-mix(in srgb, var(--brand-3) 30%, var(--rule));
-  background: color-mix(in srgb, var(--brand-3) 5%, var(--paper));
+  border: 0;
+  background: transparent;
 }
 #books-overlap,
 #books-moves { border-top: 1px solid var(--rule); }
@@ -1122,17 +1122,8 @@ html.market-night #panel-books #books-filters.dash-filterbar { background: var(-
 }
 .own-empty { border-radius: 14px; }
 .own-log,
-.own-feed { font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+.own-feed { font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace; font-size: 12px; }
 .status-pill { border-radius: 99px; font-weight: 700; }
-
-/* ---------- Plate AI launcher ---------- */
-
-.ai-launch {
-  border-radius: 99px;
-  box-shadow: 0 14px 30px -12px rgba(15, 76, 67, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
-  transition: transform 0.25s var(--ease), box-shadow 0.25s ease;
-}
-.ai-launch:hover { transform: translateY(-2px) scale(1.02); }
 
 /* ---------- Motion ---------- */
 
@@ -1206,3 +1197,119 @@ html.market-night #panel-books #books-filters.dash-filterbar { background: var(-
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Arabic: never letter-space joined script ---------- */
+/* Letter-spacing pulls Arabic letters apart and stops them joining. Labels that are
+   spaced out in English (uppercase eyebrows, mono figures) read naturally at zero. */
+html[dir="rtl"] body,
+html[dir="rtl"] body * {
+  letter-spacing: 0 !important;
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 640px) {
+  /* Menu and title on the first row; preferences, theme, and language on the second. */
+  .app-top { flex-wrap: wrap; row-gap: 10px; padding: 10px 14px; }
+  .side-toggle { flex: 0 0 auto; }
+  .app-heading { flex: 1 1 0; min-width: 0; }
+  .app-title { font-size: 18px; }
+  .app-top .chrome-end { flex: 1 0 100%; min-width: 0; justify-content: space-between; }
+  .prefs-btn { padding: 0 10px; }
+  .prefs-panel {
+    position: fixed;
+    top: 116px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 132px);
+    overflow: auto;
+  }
+  /* Estimate: kind and category side by side, the buy-by date and the button full width. */
+  .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .controls #buy-date-wrap,
+  .controls .stamp { grid-column: 1 / -1; }
+  .recent-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .recent-card { min-width: 0; padding: 12px; }
+  .recent-card .plate { max-width: 100%; }
+}
+@media (max-width: 900px) {
+  /* Same weight as the desktop rule, so the shared Compare filters can fold on small screens. */
+  .sales-filters.compare-shared { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  /* Top sales: one column on a phone; two 230px columns do not fit. */
+  #top-sales-list { grid-template-columns: minmax(0, 1fr); }
+}
+/* Menu button: three fixed 2px bars. Margins made them taller than the button, so flex shrank them to nothing. */
+.side-toggle { align-items: center; justify-content: center; gap: 4px; padding: 0; }
+.side-toggle span { flex: 0 0 2px; width: 18px; margin: 0; border-radius: 2px; }
+/* The account chip lives in the sidebar drawer now, which has room for the name on a phone. */
+@media (max-width: 900px) {
+  .app-side-foot .user-copy { display: flex; min-width: 0; }
+  .app-side-foot .user-copy strong,
+  .app-side-foot .user-copy em { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* ---------- Auction Dashboard filters: one row on a desktop ---------- */
+#panel-market .sales-filters.market-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  width: 100%;
+}
+#panel-market .sales-filters.market-filters > label { width: auto; flex: none; }
+#panel-market .sales-filters.market-filters .price-range { grid-column: span 2; }
+.price-pair { display: flex; align-items: center; gap: 6px; }
+.price-pair input { flex: 1 1 0; min-width: 0; }
+.price-dash { color: var(--muted); font-style: normal; }
+
+/* ---------- Ownership pack lists ---------- */
+.own-pat-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.own-pat-chip {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 8%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--rule));
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.own-noprice { color: var(--muted); font-style: italic; font-weight: 500; }
+.own-priced-of { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.own-table td.own-num { font-variant-numeric: tabular-nums; }
+.kpi-value .own-priced-of { font-size: 12px; }
+
+/* ---------- Compare deltas ---------- */
+#compare-deltas .kpi.delta .delta-pct {
+  margin: 4px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  background: color-mix(in srgb, var(--muted) 12%, var(--paper));
+  color: var(--muted);
+}
+#compare-deltas .kpi.delta.is-up .kpi-value { color: #1f8a68; }
+#compare-deltas .kpi.delta.is-down .kpi-value { color: #c43d3d; }
+#compare-deltas .kpi.delta.is-up .delta-pct { background: color-mix(in srgb, #1f8a68 12%, var(--paper)); color: #1f8a68; }
+#compare-deltas .kpi.delta.is-down .delta-pct { background: color-mix(in srgb, #c43d3d 11%, var(--paper)); color: #c43d3d; }
+html.market-night #compare-deltas .kpi.delta.is-up .kpi-value,
+html.market-night #compare-deltas .kpi.delta.is-up .delta-pct { color: #6fe0b7; }
+html.market-night #compare-deltas .kpi.delta.is-down .kpi-value,
+html.market-night #compare-deltas .kpi.delta.is-down .delta-pct { color: #f08a8a; }
+
+
+/* ---------- Auction strategy preview: give the reason column the room ---------- */
+#pattern-table col.st-c-kind { width: 11%; }
+#pattern-table col.st-c-cat { width: 9%; }
+#pattern-table col.st-c-plate { width: 120px; }
+#pattern-table col.st-c-mid { width: 15%; }
+#pattern-table col.st-c-trend { width: 20%; }
+#pattern-table col.st-c-act { width: 96px; }
+#pattern-table td.st-act,
+#pattern-table th.st-act { text-align: end; padding-inline-end: 10px; }
+#pattern-table .strategy-why { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }

@@ -888,12 +888,121 @@ def test_entry_pages():
     assert b'data-mark="estimate"' in home.content
     signin = client.get("/signin")
     assert signin.status_code == 200
-    assert b"in-uae" in signin.content
     assert b"entry-aurora" in signin.content
-    assert b'data-mark="company"' in signin.content
+    for form in (b'data-form="signin"', b'data-form="signup"', b'data-form="forgot"', b'data-form="reset"'):
+        assert form in signin.content
+    # No ready-made seats and no simulated UAE Pass any more.
+    assert b"in-uae" not in signin.content
+    assert b"data-demo-role" not in signin.content
     desk = client.get("/app")
     assert desk.status_code == 200
     assert b'id="panel-own"' in desk.content
     assert b"/static/brand/tatweer-logo.png" in desk.content
     assert b"own-role" not in desk.content
     assert b"user-menu" in desk.content
+
+
+# ---------------------------------------------------------------- accounts own their requests
+
+
+def test_company_only_sees_and_touches_its_own_requests(mkdir):
+    _use_stock()
+    pack = _approved_pack()
+    mine = create_request(
+        {"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Alpha LLC"}, owner="u-alpha"
+    )
+    theirs = create_request(
+        {"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Beta LLC"}, owner="u-beta"
+    )
+    assert mine["id"] != theirs["id"], "the same plate opened by another company is a separate request"
+    assert [r["id"] for r in list_requests("company", "u-alpha")] == [mine["id"]]
+    assert {r["id"] for r in list_requests("admin")} == {mine["id"], theirs["id"]}
+    with pytest.raises(MulkiyaError, match="not found"):
+        get_request(theirs["id"], role="company", owner="u-alpha")
+    with pytest.raises(MulkiyaError, match="not found"):
+        delete_request(theirs["id"], role="company", owner="u-alpha")
+    with pytest.raises(MulkiyaError, match="not found"):
+        attach_letter(theirs["id"], "x.pdf", role="company", kind="letter", owner="u-alpha")
+    assert get_request(mine["id"], role="company", owner="u-alpha")["entity_name"] == "Alpha LLC"
+
+
+def test_reading_requests_never_deletes_rows_or_files(mkdir):
+    from src.mulkiya.store import EVALUATIONS_NAME, REQUESTS_NAME, read_json, write_json
+
+    _use_stock()
+    pack = _approved_pack()
+    row = create_request({"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Keep LLC"})
+    letter = f"{row['id']}-letter.pdf"
+    _pdf(letters_dir() / letter)
+    attach_letter(row["id"], letter, kind="letter")
+    write_json(EVALUATIONS_NAME, [p for p in read_json(EVALUATIONS_NAME, []) if p.get("id") != pack["id"]])
+    assert list_requests("admin") == []
+    ownership_counts()
+    assert [r["id"] for r in read_json(REQUESTS_NAME, [])] == [row["id"]]
+    assert (letters_dir() / letter).exists()
+
+
+def test_recalculated_request_stays_on_the_list(mkdir):
+    from src.mulkiya.workflow import recalculate
+
+    _use_stock()
+    pack = _approved_pack()
+    row = create_request(
+        {"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Recalc LLC"}, owner="u-r"
+    )
+    for kind in ("letter", "licence"):
+        name = f"{row['id']}-{kind}.pdf"
+        _pdf(letters_dir() / name)
+        attach_letter(row["id"], name, kind=kind, owner="u-r")
+    submit_request(row["id"], owner="u-r")
+    review_docs(row["id"], role="admin", decision="accept", remark="papers fine")
+    child = recalculate(row["id"], role="admin")
+    assert child["evaluation_id"] == pack["id"]
+    assert child["owner_id"] == "u-r"
+    assert {row["id"], child["id"]} <= {r["id"] for r in list_requests("admin")}
+    assert child["id"] in {r["id"] for r in list_requests("company", "u-r")}
+
+
+def test_extra_documents_get_their_own_files(mkdir):
+    from app import app
+    from src.mulkiya.store import REQUESTS_NAME, read_json
+
+    _use_stock()
+    pack = _approved_pack()
+    extras = [{"entity_type": "all", "label": "Board resolution"}, {"entity_type": "all", "label": "Power of attorney"}]
+    mk_settings.save_settings({**mk_settings.default_settings(), "extra_docs": extras})
+    client = TestClient(app)
+    h = {"X-Mulkiya-Role": "company"}
+    row = client.post(
+        "/api/mulkiya/requests",
+        json={"evaluation_id": pack["id"], "plate": "1881", "category_id": 4, "entity_name": "Docs LLC"},
+        headers=h,
+    ).json()
+    pdf = b"%PDF-1.1\n%%EOF\n"
+    for label in ("Board resolution", "Power of attorney"):
+        res = client.post(
+            f"/api/mulkiya/requests/{row['id']}/letter",
+            params={"kind": "extra", "label": label},
+            files={"file": ("doc.pdf", pdf, "application/pdf")},
+            headers=h,
+        )
+        assert res.status_code == 200, res.text
+    saved = next(r for r in read_json(REQUESTS_NAME, []) if r["id"] == row["id"])
+    names = [x["name"] for x in saved["extra_files"]]
+    assert len(names) == 2 and len(set(names)) == 2
+    assert all((letters_dir() / n).exists() for n in names)
+    fake = client.post(
+        f"/api/mulkiya/requests/{row['id']}/letter",
+        params={"kind": "letter"},
+        files={"file": ("doc.pdf", b"not a pdf", "application/pdf")},
+        headers=h,
+    )
+    assert fake.status_code == 400
+    ghost = client.post(
+        "/api/mulkiya/requests/mk-nothere/letter",
+        params={"kind": "letter"},
+        files={"file": ("doc.pdf", pdf, "application/pdf")},
+        headers=h,
+    )
+    assert ghost.status_code == 404
+    assert not (letters_dir() / "mk-nothere-letter.pdf").exists()

@@ -1,0 +1,496 @@
+/* Marketplace page and the three prices on Estimate.
+   Emerald is the desk's own (the estimate, new, live); orange is the marketplace's asking prices and price cuts.
+   Text stays in ink and muted; colour sits on marks, keys and chips. */
+
+/* The chat's chart pair (checked for colour-blind readers on the light and dark surfaces), so the estimate and
+   the marketplace read the same here as in Plate AI. */
+:root {
+  --mk-own: #12a184;
+  --mk-ask: #d26f2a;
+  --mk-cut: var(--mk-ask);
+}
+
+/* ---------- sidebar badge ---------- */
+
+.tab-new.is-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(135deg, #2a9d8a, #0f766e);
+  color: #fff;
+  box-shadow: none;
+  animation: none;
+}
+.tab-new.is-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d9fff5;
+  animation: mk-pulse 2s ease-out infinite;
+}
+
+@keyframes mk-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(217, 255, 245, 0.75); }
+  70% { box-shadow: 0 0 0 6px rgba(217, 255, 245, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(217, 255, 245, 0); }
+}
+
+/* ---------- top: four numbers and the live line ---------- */
+
+.mk-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.mk-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: 10px;
+  flex: 1 1 640px;
+}
+
+.mk-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 16px;
+  text-align: start;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--muted);
+  font: 600 12.5px/1.3 var(--display);
+  cursor: pointer;
+  transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.2s var(--ease);
+}
+.mk-stat b {
+  font: 700 26px/1.1 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.mk-stat:hover { transform: translateY(-1px); box-shadow: var(--shadow-lift); }
+.mk-stat.is-on {
+  border-color: color-mix(in srgb, var(--brand-3) 55%, var(--rule));
+  box-shadow: 0 0 0 3px var(--ring), var(--shadow);
+  color: var(--ink);
+}
+.mk-stat[data-view="changes"] b { color: var(--ink); }
+
+.mk-top-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mk-src-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font: 600 12.5px/1 var(--display);
+}
+.mk-src-switch[hidden] { display: none; }
+.mk-live {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mk-own) 10%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--mk-own) 30%, var(--rule));
+  font: 600 12.5px/1 var(--display);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.mk-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mk-own);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--mk-own) 60%, transparent);
+  animation: mk-live 2.4s ease-out infinite;
+}
+.mk-live.is-busy .mk-dot { animation-duration: 0.9s; }
+.mk-live.is-down { background: var(--paper-2); border-color: var(--rule); color: var(--muted); }
+.mk-live.is-down .mk-dot { background: var(--muted); animation: none; }
+
+@keyframes mk-live {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--mk-own) 55%, transparent); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ---------- filters ---------- */
+
+.mk-filters { margin-top: 12px; }
+.mk-filters label.mk-price { flex-basis: 132px; width: 132px; }
+.mk-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}
+.mk-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.mk-switch i {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--rule);
+  transition: background 0.2s var(--ease);
+}
+.mk-switch i::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: inset-inline-start 0.2s var(--ease);
+}
+.mk-switch input:checked + i { background: var(--brand-2); }
+.mk-switch input:checked + i::after { inset-inline-start: 16px; }
+.mk-switch input:focus-visible + i { box-shadow: 0 0 0 3px var(--ring); }
+.mk-switch em { font-style: normal; }
+
+/* ---------- table and rail ---------- */
+
+.mk-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 14px;
+}
+body:not(.fit) .mk-body { min-height: 560px; }
+.mk-table-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
+.mk-table { font-size: 15px; }
+.mk-table td { vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
+/* Columns sized to what they hold. The plate picture already shows the kind and the category number,
+   so one column says the category (or Classic / Motorcycle) and asking gets room for a range and a badge. */
+.mk-table th:nth-child(1) { width: 176px; }
+.mk-table th:nth-child(2) { width: 15%; }
+.mk-table th:nth-child(3) { width: 27%; }
+.mk-table th:nth-child(4) { width: 12%; }
+.mk-table th:nth-child(5) { width: 9%; }
+.mk-table th:nth-child(6) { width: 18%; }
+.mk-cat { color: var(--ink); }
+.mk-table td.mk-cat { white-space: nowrap; overflow-wrap: normal; } /* "Category 11" on one line */
+.mk-table .plate.mini { margin: 0; }
+.mk-ask { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mk-ask-box { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; }
+.mk-from, .mk-to { white-space: nowrap; }
+.mk-to { font-weight: 600; color: var(--muted); }
+.mk-req { font-weight: 600; color: var(--muted); }
+.mk-move {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mk-move i { font-style: normal; }
+.mk-move.is-down { background: color-mix(in srgb, var(--mk-cut) 14%, transparent); }
+.mk-move.is-down i { color: var(--mk-cut); }
+.mk-move.is-up { color: var(--muted); background: var(--paper-2); }
+.mk-listed { color: var(--muted); }
+.mk-age { white-space: nowrap; }
+.mk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-end: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font: 700 11px/1.4 var(--display);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--mk-own) 15%, transparent);
+}
+.mk-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mk-own); }
+.mk-gone { color: var(--muted); text-decoration: line-through; }
+.mk-col-views { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mk-table td.mk-col-views { white-space: nowrap; overflow-wrap: normal; } /* 167,800 stays one number */
+
+#panel-marketplace:not(.show-src) .mk-col-src { display: none; }
+.mk-src {
+  display: inline-flex;
+  align-items: center;
+  margin: 2px 4px 2px 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+  color: var(--ink);
+  font: 600 11.5px/1.3 var(--display);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  cursor: pointer;
+}
+.mk-src::after { content: "↗"; margin-inline-start: 5px; color: var(--muted); }
+.mk-src:hover { border-color: var(--brand-3); }
+
+.mk-fresh {
+  position: sticky;
+  top: 52px;
+  z-index: 3;
+  display: block;
+  margin: 8px auto -38px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand-2);
+  color: #fff;
+  font: 700 12.5px/1 var(--display);
+  box-shadow: var(--shadow-lift);
+  cursor: pointer;
+  animation: mk-in 0.35s var(--ease);
+}
+html.market-night .mk-fresh { color: #06110e; }
+.mk-fresh[hidden] { display: none; }
+
+.mk-down {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 72px 24px;
+  text-align: center;
+}
+.mk-down[hidden] { display: none; }
+.mk-down-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); opacity: 0.6; }
+.mk-down-title { margin: 6px 0 0; font: 700 17px/1.3 var(--display); color: var(--ink); }
+.mk-down-sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+
+.mk-rail {
+  flex: 0 0 300px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.mk-rail-head {
+  margin: 0;
+  padding: 14px 16px 10px;
+  font: 700 13px/1 var(--display);
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule);
+}
+.mk-feed {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  flex: 1 1 auto;
+}
+.mk-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.2s var(--ease);
+}
+.mk-item:hover { background: var(--paper-2); }
+.mk-item.is-enter { animation: mk-in 0.5s var(--ease), mk-glow 2.4s var(--ease); }
+.mk-item-plate .plate { margin: 0; }
+/* the desk's small plate (as on Estimate's recent sales row), so the rail keeps room for the price */
+.mk-item-plate .plate.nano { width: 108px; height: 50px; box-shadow: none; }
+.mk-item-plate .plate.nano .plate-main { grid-template-rows: 12px minmax(0, 1fr) 8px; padding: 2px 6px; }
+.mk-item-plate .plate.nano .plate-digits { font-size: 18px; }
+.mk-item-plate .plate.nano .plate-cat { font-size: 10px; }
+.mk-item-plate .plate.nano .ad-word { height: 8px; max-width: 44px; }
+.mk-item-plate .plate.nano .ad-badge { height: 11px; max-width: 9px; }
+.mk-item-plate .plate.nano .plate-uae-en { font-size: 5px; }
+.mk-item-plate .plate.nano .plate-uae-ar { font-size: 6px; }
+.mk-item-plate .plate.nano.skin-motorcycle { width: 62px; }
+.mk-item-plate .plate.nano.skin-classic .plate-digits { font-size: 15px; }
+.mk-item-body { min-width: 0; }
+.mk-item-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 6px; margin: 0 0 3px; min-width: 0; }
+.mk-item-top time { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.mk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font: 700 11px/1.4 var(--display);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--mk-own) 15%, transparent);
+}
+.mk-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mk-own); }
+.mk-item.is-cut .mk-chip { background: color-mix(in srgb, var(--mk-cut) 15%, transparent); }
+.mk-item.is-cut .mk-chip::before { background: var(--mk-cut); }
+.mk-item.is-up .mk-chip,
+.mk-item.is-hidden .mk-chip,
+.mk-item.is-gone .mk-chip { color: var(--muted); background: var(--paper-2); }
+.mk-item.is-up .mk-chip::before,
+.mk-item.is-hidden .mk-chip::before,
+.mk-item.is-gone .mk-chip::before { background: var(--muted); }
+.mk-item.is-gone .mk-item-price b { color: var(--muted); text-decoration: line-through; }
+.mk-item-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0; font-variant-numeric: tabular-nums; }
+.mk-item-price b { font: 700 14px/1.25 var(--display); color: var(--ink); white-space: nowrap; }
+.mk-item-price s { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.mk-item-src { display: block; margin-top: 2px; font-style: normal; font-size: 11.5px; color: var(--muted); }
+#panel-marketplace:not(.show-src) .mk-item-src { display: none; }
+.mk-feed-empty { padding: 22px 12px; color: var(--muted); text-align: center; font-size: 13px; }
+
+@keyframes mk-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mk-glow {
+  0% { background: color-mix(in srgb, var(--mk-own) 14%, transparent); }
+  100% { background: transparent; }
+}
+
+@media (max-width: 1360px) {
+  .mk-rail { display: none; } /* the table comes first on a laptop screen; the four numbers stay live */
+}
+@media (max-width: 760px) {
+  .mk-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mk-col-views { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-dot, .tab-new.is-live::before, .mk-item.is-enter, .mk-fresh { animation: none; }
+}
+
+/* ---------- Estimate: three prices ---------- */
+
+.three-prices { margin: 22px 0 6px; }
+.three-prices h2 { margin: 0 0 12px; font: 700 18px/1.2 var(--display); color: var(--ink); }
+.tp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.tp-card {
+  position: relative;
+  padding: 16px 18px 15px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.tp-k {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font: 700 12.5px/1 var(--display);
+  color: var(--muted);
+}
+.tp-key { width: 10px; height: 10px; border-radius: 3px; background: var(--muted); flex: none; }
+.tp-card.is-model .tp-key { background: var(--mk-own); }
+.tp-card.is-market .tp-key { background: var(--mk-ask); }
+.tp-card.is-social .tp-key { background: transparent; border: 1.5px dashed var(--muted); }
+.tp-tag {
+  margin-inline-start: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--paper-2);
+}
+.tp-v {
+  margin: 0;
+  font: 700 26px/1.15 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.tp-sub { margin: 7px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.tp-card.is-empty .tp-v,
+.tp-card.is-pending .tp-v { color: var(--muted); font-size: 20px; }
+.tp-card.is-pending { border-style: dashed; box-shadow: none; background: transparent; }
+.tp-card.is-loading .tp-v {
+  color: transparent;
+  width: 60%;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--paper-2) 0%, var(--rule) 50%, var(--paper-2) 100%);
+  background-size: 200% 100%;
+  animation: tp-shimmer 1.2s linear infinite;
+}
+@keyframes tp-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+.tp-axis {
+  margin-top: 12px;
+  padding: 14px 18px 10px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.tp-axis[hidden] { display: none; }
+.tp-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+}
+.tp-row-k { font: 600 12px/1 var(--display); color: var(--muted); }
+.tp-track {
+  position: relative;
+  margin: 0 6px; /* the end dots stay inside */
+  height: 8px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.tp-band { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
+.tp-mid {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--paper);
+  transform: translate(-50%, -50%);
+}
+html[dir="rtl"] .tp-mid { transform: translate(50%, -50%); }
+.tp-row.is-model .tp-band { background: color-mix(in srgb, var(--mk-own) 35%, transparent); }
+.tp-row.is-model .tp-mid { background: var(--mk-own); }
+.tp-row.is-market .tp-band { background: color-mix(in srgb, var(--mk-ask) 35%, transparent); }
+.tp-row.is-market .tp-mid { background: var(--mk-ask); }
+.tp-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+  margin-inline-start: 108px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 860px) {
+  .tp-grid { grid-template-columns: 1fr; }
+}

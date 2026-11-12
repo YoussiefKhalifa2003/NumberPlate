@@ -9,12 +9,16 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app13" />
-  <link rel="stylesheet" href="/static/entry.css?v=app24" />
+  <link rel="stylesheet" href="/static/styles.css?v=fx1" />
+  <link rel="stylesheet" href="/static/entry.css?v=fx1" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
         document.documentElement.classList.add("market-night");
+      }
+      if (localStorage.getItem("plate-lang") === "ar") {
+        document.documentElement.lang = "ar";
+        document.documentElement.dir = "rtl";
       }
     } catch (e) {}
   </script>
@@ -48,7 +52,7 @@
       <p class="lede" data-i18n="land_lede">See what sold. Price a number. Plan the next auction. Own through Mulkiya.</p>
       <div class="land-cta">
         <button type="button" class="stamp" id="land-signin" data-i18n="land_signin">Sign in</button>
-        <button type="button" class="paper-btn" id="land-demo" data-i18n="land_demo">Open demo</button>
+        <button type="button" class="paper-btn" id="land-demo" data-i18n="land_create">Create account</button>
       </div>
       <ul class="land-trust">
         <li data-i18n="land_trust_1">English and Arabic</li>
@@ -146,11 +150,11 @@
     <div class="mesh" aria-hidden="true"></div>
     <div class="land-band-copy">
       <h2 data-i18n="land_cta_title">Open the desk.</h2>
-      <p data-i18n="land_cta_lede">Sign in with UAE Pass or pick a demo seat.</p>
+      <p data-i18n="land_cta_lede">Sign in, or create an account to get started.</p>
     </div>
     <div class="land-cta">
       <button type="button" class="stamp" data-go="signin" data-i18n="land_signin">Sign in</button>
-      <button type="button" class="paper-btn" data-go="demo" data-i18n="land_demo">Open demo</button>
+      <button type="button" class="paper-btn" data-go="signup" data-i18n="land_create">Create account</button>
     </div>
   </section>
 
@@ -159,9 +163,9 @@
     <p class="land-foot-range" id="land-range"></p>
   </footer>
 
-  <script src="/static/i18n.js?v=ai181"></script>
-  <script src="/static/session.js?v=app14"></script>
+  <script src="/static/i18n.js?v=fx1"></script>
+  <script src="/static/session.js?v=fx1"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/entry.js?v=app25"></script>
+  <script src="/static/entry.js?v=fx1"></script>
 </body>
 </html>

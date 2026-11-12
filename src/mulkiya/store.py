@@ -26,7 +26,11 @@ def seed_dir() -> Path:
 
 
 def mulkiya_dir() -> Path:
-    return _dir if _dir is not None else seed_dir()
+    """data/mulkiya, or PLATE_MULKIYA_DIR for a staging copy, or a test folder."""
+    if _dir is not None:
+        return _dir
+    env = (os.environ.get("PLATE_MULKIYA_DIR") or "").strip()
+    return Path(env) if env else seed_dir()
 
 
 def reset_dir(path: Path | None) -> None:

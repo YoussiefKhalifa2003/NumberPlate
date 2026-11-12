@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TABS = ("market", "odesk", "books", "book", "available", "pattern", "value", "compare", "own")
+TABS = ("market", "odesk", "books", "book", "available", "marketplace", "pattern", "value", "compare", "own")
 KINDS = ("all", "private", "classic", "motorcycle")
 SEARCH_KINDS = ("private", "classic", "motorcycle")
 PATTERNS = ("palindrome", "repdigit", "round", "sequence", "paired", "alternating", "year", "run", "combination", "any")
@@ -35,12 +35,19 @@ def _iso_date(v: str) -> str:
 
 class Navigate(Frozen):
     name: Literal["navigate"] = "navigate"
-    tab: Literal["market", "odesk", "books", "book", "available", "pattern", "value", "compare", "own"]
+    tab: Literal["market", "odesk", "books", "book", "available", "marketplace", "pattern", "value", "compare", "own"]
 
 
 class SetLanguage(Frozen):
     name: Literal["set_language"] = "set_language"
     lang: Literal["en", "ar"]
+
+
+class SetTheme(Frozen):
+    """The desk's Light / Dark switch."""
+
+    name: Literal["set_theme"] = "set_theme"
+    theme: Literal["paper", "night"]
 
 
 class StrategySetKind(Frozen):
@@ -160,6 +167,19 @@ class UnsoldSearch(Frozen):
     plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     digits: int | None = None
     q: str | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "alternating",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
+    category_id: int | None = None
 
 
 class SoldSearch(Frozen):
@@ -207,6 +227,7 @@ class MarketFilter(Frozen):
     ] | None = None
     group_by: Literal["digits", "category", "channel", "pattern", "kind"] | None = None
     metric: Literal["aed", "n"] | None = None
+    category_id: int | None = Field(default=None, ge=1, le=50)
     reset: bool = False
 
     @field_validator("month")
@@ -365,6 +386,18 @@ class DataCountUnsold(Frozen):
     digits: int | None = None
     q: str | None = None
     category_id: int | None = None
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "alternating",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
 
 
 class DataCountSold(Frozen):
@@ -389,6 +422,9 @@ class DataCountSold(Frozen):
     ] | None = None
     sort: Literal["date", "price"] | None = None
     category_id: int | None = None
+    min_price: int | None = Field(default=None, ge=0)  # sold for more than this (AED)
+    max_price: int | None = Field(default=None, ge=0)  # sold for less than this (AED)
+    month: int | None = Field(default=None, ge=1, le=12)  # with year: "how many sold in December 2025"
 
 
 class DataMeta(Frozen):
@@ -451,7 +487,67 @@ class DataAuctionCatalog(Frozen):
     name: Literal["data.auction_catalog"] = "data.auction_catalog"
     plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
     year: int | None = None
-    limit: int = 5
+    limit: int | None = None  # set only when they asked for a top N ("top 3 auctions"); the tool lists 5 otherwise
+    ask: Literal["biggest", "latest", "count"] | None = None  # which answer: biggest (default), the latest one, how many
+
+
+class DataMarketPulse(Frozen):
+    """What sells and what is rising: the last 12 months of the sold book against the 12 before."""
+
+    name: Literal["data.market_pulse"] = "data.market_pulse"
+    plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
+    digits: int | None = Field(default=None, ge=1, le=5)
+
+
+class _SliceArgs(Frozen):
+    """The same slice of the sold book Auction Dashboard can show."""
+
+    plate_type: Literal["private", "classic", "motorcycle", "all"] = "all"
+    digits: int | None = Field(default=None, ge=1, le=5)
+    pattern: Literal[
+        "repdigit",
+        "palindrome",
+        "round",
+        "paired",
+        "alternating",
+        "sequence",
+        "year",
+        "run",
+        "combination",
+        "other",
+    ] | None = None
+    channel: Literal["live", "electronic"] | None = None
+    category_id: int | None = Field(default=None, ge=1, le=50)
+    year: int | None = Field(default=None, ge=2000, le=2100)
+    min_price: int | None = Field(default=None, ge=0)  # sales over this price (AED)
+    max_price: int | None = Field(default=None, ge=0)  # sales under this price (AED)
+
+
+class DataTrend(_SliceArgs):
+    """Sales over time for a slice: by month (of one year, or every month on file) or by year. Drawn as a chart."""
+
+    name: Literal["data.trend"] = "data.trend"
+    by: Literal["month", "year"] = "month"
+    metric: Literal["aed", "n", "avg"] = "aed"
+    month: int | None = Field(default=None, ge=1, le=12)  # one calendar month: "how did palindromes do in December"
+
+
+class DataBreakdown(_SliceArgs):
+    """One bar per pattern, digit length, kind, category, channel, or calendar month for a slice. Drawn as a chart."""
+
+    name: Literal["data.breakdown"] = "data.breakdown"
+    by: Literal["pattern", "digits", "kind", "category", "channel", "month"] = "pattern"
+    metric: Literal["aed", "n", "avg"] = "aed"
+    focus: list[str] | None = Field(default=None, max_length=2)  # the two asked about: "repdigits vs palindromes"
+    month: int | None = Field(default=None, ge=1, le=12)  # one calendar month across the years: "which pattern sells in December"
+
+
+class DataTopSales(_SliceArgs):
+    """The highest auction sales for a slice, highest first. Drawn as a ranked list."""
+
+    name: Literal["data.top_sales"] = "data.top_sales"
+    n: int = Field(default=10, ge=3, le=25)
+    order: Literal["desc", "asc"] | None = None  # "asc": the lowest sales ("cheapest plate ever sold")
 
 
 class DataEstimate(Frozen):
@@ -479,6 +575,16 @@ class DataEstimate(Frozen):
         return _iso_date(v)
 
 
+class DataBooks(Frozen):
+    """Ownership books (no prices): the titled list, grant records, or transfers, as a total, a split, or over time."""
+
+    name: Literal["data.books"] = "data.books"
+    source: Literal["stock", "grants", "transfers"] = "stock"
+    by: Literal["total", "category", "digits", "pattern", "kind", "year", "month"] = "total"
+    year: int | None = Field(default=None, ge=2000, le=2100)
+    repeat: bool | None = None  # transfers: plates that moved more than once
+
+
 class DataPrefsEcho(Frozen):
     """Read back saved preferences (from ui_state.prefs) so the bot can say them."""
 
@@ -490,6 +596,7 @@ Action = Annotated[
     Union[
         Navigate,
         SetLanguage,
+        SetTheme,
         StrategySetKind,
         StrategySetKindMix,
         StrategySetLots,
@@ -513,8 +620,13 @@ Action = Annotated[
         DataMarketSummary,
         DataCompareSummary,
         DataAuctionCatalog,
+        DataMarketPulse,
+        DataTrend,
+        DataBreakdown,
+        DataTopSales,
         DataEstimate,
         DataPrefsEcho,
+        DataBooks,
     ],
     Field(discriminator="name"),
 ]
@@ -529,6 +641,33 @@ class PlanOut(BaseModel):
     confirm: bool = False
     lang: Literal["en", "ar"] = "en"
     tool_results: list[dict[str, Any]] | None = None
+    # What "Show on page" does for an answer drawn in the chat. Never run automatically.
+    show: list[Action] | None = None
+    # Presentation extras for the panel. None of these drive the page.
+    cards: list[dict[str, Any]] | None = None  # curated answers (knowledge base) shown as cards
+    suggest: list[dict[str, Any]] | None = None  # follow-up chips: {"label": ..., "send": ...} or {"topic": ...}
+    read_as: str | None = None  # the turn after typo repair, when it changed
+    source: str | None = None  # rules | kb | model | clarify | smalltalk
+    ms: int | None = None  # server time for the turn
+
+
+def _topic_ids() -> tuple[str, ...]:
+    from .knowledge import TOPICS
+
+    return tuple(t.id for t in TOPICS)
+
+
+TOPIC_IDS = _topic_ids()
+
+
+class ModelPlan(BaseModel):
+    """What the local model fills in. Smaller than PlanOut: the server decides the rest."""
+
+    model_config = ConfigDict(extra="forbid")
+    reply: str = ""
+    actions: list[Action] = Field(default_factory=list, max_length=10)
+    ask: str | None = None
+    topic: Literal[TOPIC_IDS] | None = None  # type: ignore[valid-type]
 
 
 class ChatIn(BaseModel):
@@ -550,4 +689,5 @@ def action_from_dict(raw: dict[str, Any]) -> Action:
 
 
 def plan_json_schema() -> dict[str, Any]:
-    return PlanOut.model_json_schema()
+    """The JSON shape the local model must return (Ollama `format`)."""
+    return ModelPlan.model_json_schema()

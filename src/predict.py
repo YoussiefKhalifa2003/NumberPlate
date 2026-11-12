@@ -65,57 +65,125 @@ def _similar_unsold_count(inv: pd.DataFrame, plate_type: str, category_id: int, 
 
 def load_artifacts():
     global _ART, _SOLD, _INV, _SOLD_IX, _INV_IX
+    from src.mulkiya.patterns import attach_pattern_family
+
     if _ART is None:
         _ART = joblib.load(MODEL_PATH)
-        _SOLD = pd.read_parquet(DATA_DIR / "sold.parquet")
-        _SOLD["sale_date"] = pd.to_datetime(_SOLD["sale_date"])
-        _SOLD = _attach_auction_proof(_SOLD)
+    if _SOLD is None:
+        sold = pd.read_parquet(DATA_DIR / "sold.parquet")
+        sold["sale_date"] = pd.to_datetime(sold["sale_date"])
+        sold = _attach_auction_proof(sold)
+        sold = _merge_manual_sales(sold)
+        sold = _annotate_sold_patterns(sold)
+        _SOLD = attach_pattern_family(sold)
+        _SOLD_IX = _build_plate_index(_SOLD)
+    elif "_trend_pattern" not in _SOLD.columns:
         _SOLD = _annotate_sold_patterns(_SOLD)
-        _SOLD = _merge_manual_sales(_SOLD)
-        from src.mulkiya.patterns import attach_pattern_family
-
-        _SOLD = attach_pattern_family(_SOLD)
+    if _INV is None:
         if not INV_PATH.exists():
             build_inventory(_SOLD)
-        _INV = pd.read_parquet(INV_PATH)
-        _INV = attach_pattern_family(_INV)
-        _SOLD_IX = _build_plate_index(_SOLD)
+        _INV = attach_pattern_family(pd.read_parquet(INV_PATH))
         _INV_IX = _build_plate_index(_INV)
-    elif _SOLD is not None and "_trend_pattern" not in _SOLD.columns:
-        _SOLD = _annotate_sold_patterns(_SOLD)
     return _ART, _SOLD, _INV
 
 
-def remember_manual_sale(record: dict) -> None:
-    """Keep a hand-entered auction sale until ITC provides an API."""
-    global _SOLD
-    path = DATA_DIR / "manual_sales.json"
-    rows = []
-    if path.exists():
-        try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                rows = loaded
-        except json.JSONDecodeError:
-            rows = []
+# Hand-entered sales until ITC sends a feed. Kept beside the sold book, not inside it.
+MANUAL_PATH = DATA_DIR / "manual_sales.json"
+
+
+def _read_manual() -> list[dict]:
+    if not MANUAL_PATH.exists():
+        return []
+    try:
+        rows = json.loads(MANUAL_PATH.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    return rows if isinstance(rows, list) else []
+
+
+def remember_manual_sale(record: dict) -> dict:
+    """Keep a hand-entered auction sale and make every page see it on the next request."""
+    rows = _read_manual()
     rows.append(record)
-    path.write_text(json.dumps(rows), encoding="utf-8")
+    MANUAL_PATH.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    reload_sales()
+    return record
+
+
+def reload_sales() -> None:
+    """Forget the sold book and everything derived from it. The next call reads it again."""
+    global _SOLD, _SOLD_IX
     _SOLD = None
+    _SOLD_IX = None
+    for cache in (_ESTIMATE_CACHE, _TREND, _SEASON, _KIND_POOLS, _SIMILAR_LEFT):
+        cache.clear()
+    try:
+        from src import strategy
+
+        strategy._TYPICAL = None
+        strategy._TYPICAL_DIGITS = None
+    except ImportError:
+        pass
+    from src.mulkiya import books, history, model
+
+    history.reset_sales()
+    books.reset_books()
+    model._art = model._sold = model._inv = None
+
+
+def _manual_frame(rows: list[dict]) -> pd.DataFrame:
+    """Give hand-entered rows every column the sold book has, so lists and charts can read them."""
+    out = []
+    for r in rows:
+        try:
+            n = int(str(r["plate_number"]).strip())
+            kind = str(r.get("plate_type") or "private")
+            cid = 0 if kind == "classic" else 1 if kind == "motorcycle" else int(r["category_id"])
+            value = int(r["sale_value"])
+            day = pd.Timestamp(r["sale_date"]).normalize()
+        except (KeyError, TypeError, ValueError):
+            continue
+        feats = extract_number_features(n)
+        echo = category_echo_features(n, cid, kind)
+        channel = str(r.get("auction_type") or "").lower()
+        out.append(
+            {
+                "plate_number": n,
+                "plate_display": feats["plate_display"],
+                "plate_type": kind,
+                "category_id": cid,
+                "category_title": CATEGORY_TITLES.get(cid, f"Category {cid}"),
+                "sale_value": value,
+                "sale_date": day,
+                "n_digits": feats["n_digits"],
+                "is_repdigit": feats["is_repdigit"],
+                "is_palindrome": feats["is_palindrome"],
+                "is_ascending": feats["is_ascending"],
+                "is_descending": feats["is_descending"],
+                "trailing_zeros": feats["trailing_zeros"],
+                "max_freq": feats["max_freq"],
+                "max_run": feats["max_run"],
+                "signature": feats["signature"],
+                "pattern_id": -1,
+                "auction_type": "Electronic Auction" if channel.startswith("electronic") else "Auction",
+                "auction_number": int(r.get("auction_number") or 0),
+                "distinction_code": 0,
+                "cat_prestige": category_prestige(cid, kind),
+                "cat_echo_score": echo["cat_echo_score"],
+                "cat_wrap": echo["cat_wrap"],
+                "cat_repeat": echo["cat_repeat"],
+                "plate_source": "Abu Dhabi",
+                "color_raw": "",
+                "manual": True,
+            }
+        )
+    return pd.DataFrame(out)
 
 
 def _merge_manual_sales(sold: pd.DataFrame) -> pd.DataFrame:
-    path = DATA_DIR / "manual_sales.json"
-    if not path.exists():
+    extra = _manual_frame(_read_manual())
+    if extra.empty:
         return sold
-    try:
-        rows = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return sold
-    if not isinstance(rows, list) or not rows:
-        return sold
-    extra = pd.DataFrame(rows)
-    extra["sale_date"] = pd.to_datetime(extra["sale_date"])
-    extra["manual"] = True
     return pd.concat([sold, extra], ignore_index=True)
 
 

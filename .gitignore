@@ -16,6 +16,9 @@ env/
 # Office lock files
 ~$*
 
+# Accounts, sessions, and the reset-code outbox. Never commit these.
+data/auth/
+
 # Chat debug and local sales overrides. Workbooks and ownership JSON ship with the desk.
 data/uncovered_turns.jsonl
 data/mulkiya/*.tmp
@@ -41,3 +44,11 @@ _zip_ui/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Plate AI fine-tuning: generated data, caches, weights
+training/data/
+training/cache/
+training/out/
+*.gguf
+data/assistant_feedback.jsonl
+training/review.csv

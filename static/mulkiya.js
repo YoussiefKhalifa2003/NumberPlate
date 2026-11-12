@@ -121,9 +121,10 @@
     if (draft.entity_name && draft.entity_name.trim()) return draft.entity_name.trim();
     if (typeof Session !== "undefined" && Session.get) {
       const s = Session.get();
+      if (s && s.org) return s.org;
       if (s && s.name) return s.name;
     }
-    return "Al Ain Motors";
+    return "";
   }
 
   function statusLabel(s) {
@@ -176,8 +177,10 @@
   }
 
   function emptyState(msg, compact) {
-    const ico = !compact && typeof Marks !== "undefined" ? Marks.tile("own", "mark-lg") : "";
-    return `<div class="own-empty${compact ? " is-compact" : ""}">
+    // "row": one line with a small mark, for a queue that is simply empty right now.
+    const row = compact === "row";
+    const ico = !compact || row ? (typeof Marks !== "undefined" ? Marks.tile("own", row ? "mark-sm" : "mark-lg") : "") : "";
+    return `<div class="own-empty${row ? " is-row" : compact ? " is-compact" : ""}">
       ${ico}
       <p>${esc(msg)}</p>
     </div>`;
@@ -544,14 +547,31 @@
     </ul>`;
   }
 
+  const fmtN = (n) => Number(n || 0).toLocaleString("en-AE");
+
+  function packPatChips(r) {
+    const parts = String(packPatLabel(r) || "").split(" · ").filter(Boolean);
+    return `<span class="own-pat-chips">${parts.map((p) => `<span class="own-pat-chip">${esc(p)}</span>`).join("")}</span>`;
+  }
+
+  // A pack where nothing could be priced has no price, not a price of zero.
+  function packPriceCell(tot) {
+    if (!(Number(tot.n_priced) > 0)) return `<span class="own-noprice">${esc(t("own_not_priced"))}</span>`;
+    const part =
+      Number(tot.n_empty) > 0
+        ? `<small class="own-priced-of">${esc(t("own_priced_of", { n: fmtN(tot.n_priced), total: fmtN(tot.n_plates) }))}</small>`
+        : "";
+    return `${esc(money(tot.sum_ownership))}${part}`;
+  }
+
   function packKpis(r) {
     const tot = r.totals || {};
     const cell = (lab, n, mark) =>
       `<article class="kpi"><div class="kpi-head">${typeof Marks !== "undefined" ? Marks.tile(mark, "mark-sm") : ""}<p class="kpi-label">${esc(lab)}</p></div><p class="kpi-value">${n}</p></article>`;
     return `<div class="kpi-strip own-kpis">
-      ${cell(t("own_kpi_plates"), tot.n_plates || 0, "waiting")}
-      ${cell(t("own_sum_eval"), money(tot.sum_evaluation), "review")}
-      ${cell(t("own_price"), money(tot.sum_ownership), "approved")}
+      ${cell(t("own_kpi_plates"), esc(fmtN(tot.n_plates)), "waiting")}
+      ${cell(t("own_sum_eval"), Number(tot.n_priced) > 0 ? esc(money(tot.sum_evaluation)) : esc(t("dash")), "review")}
+      ${cell(t("own_price"), packPriceCell(tot), "approved")}
     </div>`;
   }
 
@@ -572,10 +592,10 @@
             .map((r) => {
               const tot = r.totals || {};
               return `<tr data-own-open-pack="${esc(r.id)}">
-                <td>${esc(packPatLabel(r))}</td>
+                <td>${packPatChips(r)}</td>
                 <td>${esc(packCatLabel(r))}</td>
-                <td>${esc(tot.n_plates || 0)}</td>
-                <td class="paid">${esc(money(tot.sum_ownership))}</td>
+                <td class="own-num">${esc(fmtN(tot.n_plates))}</td>
+                <td class="paid">${packPriceCell(tot)}</td>
                 <td>${statusChip(r.status)}</td>
                 <td class="own-act-cell">${canDeletePack(r) ? `<span class="own-row-actions">${deleteBtn(r.id, "pack")}</span>` : ""}</td>
               </tr>`;
@@ -695,9 +715,9 @@
             .map((r) => {
               const tot = r.totals || {};
               return `<tr data-own-open-pack="${esc(r.id)}">
-                <td>${esc(packPatLabel(r))}</td>
-                <td>${esc(tot.n_plates || 0)}</td>
-                <td class="paid">${esc(money(tot.sum_ownership))}</td>
+                <td>${packPatChips(r)}</td>
+                <td class="own-num">${esc(fmtN(tot.n_plates))}</td>
+                <td class="paid">${packPriceCell(tot)}</td>
                 <td>${statusChip(r.status)}</td>
               </tr>`;
             })
@@ -937,6 +957,8 @@
     </article>`;
   }
 
+  let saleNote = { kind: "", text: "" };
+
   function adminView() {
     if (view === "case" && caseRow) return adminCase(caseRow);
     const s = meta.settings || {};
@@ -967,45 +989,60 @@
           )
           .join("")}
       </tbody></table>`
-      : emptyState(t("own_itc_empty"));
+      : emptyState(t("own_itc_empty"), "row");
     return `${kpiStrip()}
       <h2 class="own-h">${esc(t("own_itc_queue"))}</h2>
       <p class="chart-lead">${esc(t("own_itc_docs_lead"))}</p>
       <div class="sheet-card">${serviceTable}</div>
       <form class="sk-card own-card" data-own-settings>
       <h2>${esc(t("own_settings"))}</h2>
-      <div class="own-grid">
+      <div class="own-grid own-grid-4">
         <label class="own-field"><span>${esc(t("own_year_options"))}</span>
-          <input data-own-set="year_options" type="text" value="${esc((s.year_options || []).join(", "))}" />
+          <input data-own-set="year_options" dir="ltr" type="text" value="${esc((s.year_options || []).join(", "))}" />
         </label>
         <label class="own-field"><span>${esc(t("own_percent_options"))}</span>
-          <input data-own-set="percent_options" type="text" value="${esc((s.percent_options || []).join(", "))}" />
+          <input data-own-set="percent_options" dir="ltr" type="text" value="${esc((s.percent_options || []).join(", "))}" />
         </label>
         <label class="own-field"><span>${esc(t("own_support"))}</span>
           <input data-own-set="support_contact" type="text" value="${esc(s.support_contact || "")}" />
         </label>
         <label class="own-field"><span>${esc(t("own_reviewer_n"))}</span>
-          <input data-own-set="reviewer_count" type="number" min="1" max="7" value="${esc(s.reviewer_count)}" />
+          <input data-own-set="reviewer_count" dir="ltr" type="number" min="1" max="7" value="${esc(s.reviewer_count)}" />
         </label>
-        <label class="own-field"><span>${esc(t("own_users"))}</span>
-          <textarea data-own-users rows="6">${esc((s.users || []).map((u) => u.name + " | " + u.role).join("\n"))}</textarea>
-        </label>
-        <label class="own-field"><span>${esc(t("own_extra_docs"))}</span>
+      </div>
+      <div class="own-set-pair">
+        <div class="own-field">
+          <span class="own-names-lab">${esc(t("own_reviewer_names"))}</span>
+          <div class="own-names">${names}</div>
+        </div>
+        <label class="own-field own-extras"><span>${esc(t("own_extra_docs"))}</span>
           <textarea data-own-extras rows="4">${esc((s.extra_docs || []).map((d) => (d.entity_type || "all") + " | " + d.label).join("\n"))}</textarea>
         </label>
       </div>
-      <p class="own-names-lab">${esc(t("own_reviewer_names"))}</p>
-      <div class="own-names">${names}</div>
       <button type="submit" class="stamp">${esc(t("own_save_settings"))}</button>
     </form>
     <form class="sk-card own-card" data-manual-sale>
       <h2>${esc(t("own_manual_sale"))}</h2>
-      <div class="own-grid">
-        <label class="own-field"><span>${esc(t("plate_number"))}</span><input name="plate" required /></label>
-        <label class="own-field"><span>${esc(t("category"))}</span><input name="category_id" type="number" min="1" required /></label>
-        <label class="own-field"><span>${esc(t("col_price"))}</span><input name="sale_value" type="number" min="1" required /></label>
-        <label class="own-field"><span>${esc(t("col_date"))}</span><input name="sale_date" type="date" required /></label>
+      <p class="table-hint">${esc(t("own_manual_lead"))}</p>
+      <div class="own-grid own-grid-sale">
+        <label class="own-field"><span>${esc(t("kind"))}</span>
+          <select name="plate_type">
+            <option value="private">${esc(I18n.kind("private"))}</option>
+            <option value="classic">${esc(I18n.kind("classic"))}</option>
+            <option value="motorcycle">${esc(I18n.kind("motorcycle"))}</option>
+          </select></label>
+        <label class="own-field"><span>${esc(t("plate_number"))}</span><input name="plate" inputmode="numeric" maxlength="5" pattern="[0-9]{1,5}" required dir="ltr" /></label>
+        <label class="own-field"><span>${esc(t("category"))}</span><input name="category_id" type="number" min="1" max="50" value="17" dir="ltr" /></label>
+        <label class="own-field"><span>${esc(t("col_price"))}</span><input name="sale_value" type="number" min="1" step="1" required dir="ltr" /></label>
+        <label class="own-field"><span>${esc(t("col_date"))}</span><input name="sale_date" type="date" max="${new Date().toISOString().slice(0, 10)}" required /></label>
+        <label class="own-field"><span>${esc(t("sold_via"))}</span>
+          <select name="channel">
+            <option value="electronic">${esc(t("channel_electronic"))}</option>
+            <option value="live">${esc(t("channel_live"))}</option>
+          </select></label>
+        <label class="own-field"><span>${esc(t("own_manual_auction"))}</span><input name="auction_number" type="number" min="1" dir="ltr" /></label>
       </div>
+      <p class="acct-note${saleNote.kind ? " is-" + esc(saleNote.kind) : ""}" aria-live="polite">${esc(saleNote.text)}</p>
       <button type="submit" class="stamp">${esc(t("own_manual_add"))}</button>
     </form>
     <div class="own-split">
@@ -1573,24 +1610,31 @@
       if (sale) {
         e.preventDefault();
         const data = new FormData(sale);
+        const kind = String(data.get("plate_type") || "private");
+        const btn = sale.querySelector("button[type=submit]");
+        if (btn) btn.disabled = true;
         try {
-          await api("/api/admin/sales", {
+          const res = await api("/api/admin/sales", {
             method: "POST",
             json: {
-              plate: String(data.get("plate") || ""),
-              category_id: Number(data.get("category_id")),
+              plate: String(data.get("plate") || "").trim(),
+              category_id: kind === "private" ? Number(data.get("category_id")) : 0,
               sale_value: Number(data.get("sale_value")),
               sale_date: String(data.get("sale_date") || ""),
-              plate_type: "private",
-              channel: "live",
+              plate_type: kind,
+              channel: String(data.get("channel") || "electronic"),
+              auction_number: data.get("auction_number") ? Number(data.get("auction_number")) : null,
             },
           });
-          err = "";
-          sale.reset();
+          const row = res.sale || {};
+          saleNote = {
+            kind: "good",
+            text: t("own_manual_done", { plate: row.plate_number, price: money(row.sale_value), date: row.sale_date }),
+          };
         } catch (ex) {
-          err = ex.message;
-          paint();
+          saleNote = { kind: "bad", text: I18n.tx(ex.message) };
         }
+        paint();
         return;
       }
       const form = e.target.closest("[data-own-settings]");
@@ -1603,13 +1647,6 @@
           .filter((n) => n > 0);
       const years = nums('[data-own-set="year_options"]');
       const pcts = nums('[data-own-set="percent_options"]');
-      const users = String((form.querySelector("[data-own-users]") || {}).value || "")
-        .split("\n")
-        .map((line) => {
-          const bits = line.split("|");
-          return { name: (bits[0] || "").trim(), role: (bits[1] || "").trim() };
-        })
-        .filter((u) => u.name && u.role);
       const extraDocs = String((form.querySelector("[data-own-extras]") || {}).value || "")
         .split("\n")
         .map((line) => {
@@ -1626,7 +1663,6 @@
         reviewer_count: Number(form.querySelector('[data-own-set="reviewer_count"]').value),
         reviewer_names: [...form.querySelectorAll("[data-own-rname]")].map((i) => i.value.trim()),
         support_contact: form.querySelector('[data-own-set="support_contact"]').value.trim(),
-        users,
         extra_docs: extraDocs,
       };
       try {
@@ -1653,6 +1689,8 @@
   }
 
   function refresh() {
+    // A language switch before Ownership was ever opened: nothing loaded yet, nothing to repaint.
+    if (!meta) return;
     paint();
   }
 

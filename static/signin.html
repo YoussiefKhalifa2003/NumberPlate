@@ -7,14 +7,19 @@
   <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=app13" />
-  <link rel="stylesheet" href="/static/entry.css?v=app24" />
+  <link rel="stylesheet" href="/static/styles.css?v=fx1" />
+  <link rel="stylesheet" href="/static/entry.css?v=fx1" />
+  <link rel="stylesheet" href="/static/account.css?v=fx1" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
         document.documentElement.classList.add("market-night");
+      }
+      if (localStorage.getItem("plate-lang") === "ar") {
+        document.documentElement.lang = "ar";
+        document.documentElement.dir = "rtl";
       }
     } catch (e) {}
   </script>
@@ -46,95 +51,190 @@
       <h1 data-i18n="in_brand">One desk for every plate.</h1>
       <p data-i18n="in_brand_lede">Price, plan, and own — in English and Arabic.</p>
       <div class="in-fan" id="in-fan" aria-hidden="true"></div>
+      <ul class="in-points">
+        <li data-i18n="auth_point_price">Auction estimates from real sales</li>
+        <li data-i18n="auth_point_plan">Lot lists built against a sales target</li>
+        <li data-i18n="auth_point_own">Ownership requests from evaluation to approval</li>
+      </ul>
     </aside>
 
     <section class="in-main">
-      <div class="in-card">
-        <h1 data-i18n="in_title">Welcome</h1>
-        <p class="lede" data-i18n="in_lede">Sign in with UAE Pass, or try a demo seat.</p>
-        <button type="button" class="in-uae" id="in-uae">
-          <span class="uae-flag" aria-hidden="true">
-            <svg viewBox="0 0 12 8" xmlns="http://www.w3.org/2000/svg">
-              <rect width="12" height="8" fill="#00732f"/>
-              <rect y="2.67" width="12" height="2.66" fill="#fff"/>
-              <rect y="5.33" width="12" height="2.67" fill="#000"/>
-              <rect width="3.2" height="8" fill="#ce1126"/>
-            </svg>
-          </span>
-          <span data-i18n="in_uae">Continue with UAE Pass</span>
-        </button>
-        <p class="in-note" data-i18n="in_uae_note">Simulation. Not connected to UAE Pass.</p>
-
-        <p class="in-div" data-i18n="in_demo">Demo access</p>
-        <div class="in-roles">
-          <button type="button" class="in-role" data-demo-role="company">
-            <span class="mark mark-company" data-mark="company"></span>
-            <span class="in-role-copy">
-              <strong data-i18n="own_role_company">Company</strong>
-              <em data-i18n="in_demo_company">Request a plate</em>
-            </span>
-          </button>
-          <button type="button" class="in-role" data-demo-role="committee">
-            <span class="mark mark-reviewer" data-mark="reviewer"></span>
-            <span class="in-role-copy">
-              <strong data-i18n="own_committee">Committee</strong>
-              <em data-i18n="in_demo_reviewer">Vote on evaluations</em>
-            </span>
-          </button>
-          <button type="button" class="in-role" data-demo-role="dg">
-            <span class="mark mark-dg" data-mark="dg"></span>
-            <span class="in-role-copy">
-              <strong data-i18n="own_role_dg">Director General</strong>
-              <em data-i18n="in_demo_dg">Make the final decision</em>
-            </span>
-          </button>
-          <button type="button" class="in-role" data-demo-role="admin">
-            <span class="mark mark-admin" data-mark="admin"></span>
-            <span class="in-role-copy">
-              <strong data-i18n="own_role_admin">ITC admin</strong>
-              <em data-i18n="in_demo_admin">Run the desk</em>
-            </span>
-          </button>
+      <div class="in-card auth-card" data-view="signin">
+        <div class="auth-tabs" role="tablist" data-i18n-aria="auth_tabs">
+          <button type="button" class="auth-tab is-on" role="tab" aria-selected="true" data-go-view="signin" data-i18n="auth_tab_signin">Sign in</button>
+          <button type="button" class="auth-tab" role="tab" aria-selected="false" data-go-view="signup" data-i18n="auth_tab_signup">Create account</button>
         </div>
+
+        <p class="auth-banner" id="auth-banner" hidden></p>
+
+        <!-- Sign in -->
+        <form class="auth-form" id="form-signin" data-form="signin" novalidate>
+          <header class="auth-head">
+            <h1 data-i18n="auth_signin_title">Welcome back</h1>
+            <p class="lede" data-i18n="auth_signin_lede">Sign in to price plates, plan auctions, and run ownership.</p>
+          </header>
+          <label class="auth-field" data-field="email">
+            <span data-i18n="auth_email">Email</span>
+            <input type="email" name="email" autocomplete="username" inputmode="email" dir="ltr" required />
+            <em class="field-err"></em>
+          </label>
+          <div class="auth-field" data-field="password">
+            <div class="auth-field-top">
+              <span id="lab-signin-pw" data-i18n="auth_password">Password</span>
+              <button type="button" class="auth-link" data-go-view="forgot" data-i18n="auth_forgot_link">Forgot password?</button>
+            </div>
+            <div class="auth-pw">
+              <input type="password" name="password" autocomplete="current-password" dir="ltr" aria-labelledby="lab-signin-pw" required />
+              <button type="button" class="auth-eye" data-eye data-i18n="auth_show">Show</button>
+            </div>
+            <em class="field-err"></em>
+          </div>
+          <label class="auth-check">
+            <input type="checkbox" name="remember" />
+            <span data-i18n="auth_remember">Keep me signed in for 30 days</span>
+          </label>
+          <p class="auth-alert" role="alert" hidden></p>
+          <button type="submit" class="auth-submit">
+            <span data-i18n="auth_signin_btn">Sign in</span>
+          </button>
+          <p class="auth-switch">
+            <span data-i18n="auth_no_account">New to Plates?</span>
+            <button type="button" class="auth-link" data-go-view="signup" data-i18n="auth_tab_signup">Create account</button>
+          </p>
+        </form>
+
+        <!-- Create account -->
+        <form class="auth-form" id="form-signup" data-form="signup" novalidate hidden>
+          <header class="auth-head">
+            <h1 data-i18n="auth_signup_title">Create your account</h1>
+            <p class="lede" data-i18n="auth_signup_lede">It takes a minute. Your administrator gives staff roles after you join.</p>
+          </header>
+          <p class="auth-first" id="auth-first" hidden data-i18n="auth_first_admin">This is the first account on this desk, so it becomes the administrator.</p>
+          <div class="auth-row">
+            <label class="auth-field" data-field="name">
+              <span data-i18n="auth_name">Full name</span>
+              <input type="text" name="name" autocomplete="name" maxlength="80" required />
+              <em class="field-err"></em>
+            </label>
+            <label class="auth-field" data-field="org">
+              <span data-i18n="auth_org">Organisation</span>
+              <input type="text" name="org" autocomplete="organization" maxlength="120" data-i18n-placeholder="auth_org_hint" placeholder="Company or department (optional)" />
+              <em class="field-err"></em>
+            </label>
+          </div>
+          <label class="auth-field" data-field="email">
+            <span data-i18n="auth_email">Email</span>
+            <input type="email" name="email" autocomplete="email" inputmode="email" dir="ltr" required />
+            <em class="field-err"></em>
+          </label>
+          <div class="auth-field" data-field="password">
+            <span id="lab-signup-pw" data-i18n="auth_password">Password</span>
+            <div class="auth-pw">
+              <input type="password" name="password" autocomplete="new-password" dir="ltr" aria-labelledby="lab-signup-pw" required />
+              <button type="button" class="auth-eye" data-eye data-i18n="auth_show">Show</button>
+            </div>
+            <div class="pw-slot" data-pw-slot="signup"></div>
+            <em class="field-err"></em>
+          </div>
+          <label class="auth-field" data-field="confirm">
+            <span data-i18n="auth_confirm">Confirm password</span>
+            <input type="password" name="confirm" autocomplete="new-password" dir="ltr" required />
+            <em class="field-err"></em>
+          </label>
+          <p class="auth-alert" role="alert" hidden></p>
+          <button type="submit" class="auth-submit">
+            <span data-i18n="auth_signup_btn">Create account</span>
+          </button>
+          <p class="auth-switch">
+            <span data-i18n="auth_have_account">Already have an account?</span>
+            <button type="button" class="auth-link" data-go-view="signin" data-i18n="auth_tab_signin">Sign in</button>
+          </p>
+        </form>
+
+        <!-- Forgot password: ask for the email -->
+        <form class="auth-form" id="form-forgot" data-form="forgot" novalidate hidden>
+          <button type="button" class="auth-back" data-go-view="signin">
+            <span aria-hidden="true" class="auth-back-arrow">←</span>
+            <span data-i18n="auth_back_signin">Back to sign in</span>
+          </button>
+          <header class="auth-head">
+            <span class="auth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+            </span>
+            <h1 data-i18n="auth_forgot_title">Reset your password</h1>
+            <p class="lede" data-i18n="auth_forgot_lede">Enter your account email. We'll send a 6-digit code.</p>
+          </header>
+          <label class="auth-field" data-field="email">
+            <span data-i18n="auth_email">Email</span>
+            <input type="email" name="email" autocomplete="email" inputmode="email" dir="ltr" required />
+            <em class="field-err"></em>
+          </label>
+          <p class="auth-alert" role="alert" hidden></p>
+          <button type="submit" class="auth-submit">
+            <span data-i18n="auth_send_code">Send code</span>
+          </button>
+          <p class="auth-mail-note" data-mail-note hidden data-i18n="auth_mail_outbox">Email isn't connected on this desk yet, so the code goes to the server's outbox. Ask your administrator for it.</p>
+        </form>
+
+        <!-- Forgot password: code and new password -->
+        <form class="auth-form" id="form-reset" data-form="reset" novalidate hidden>
+          <button type="button" class="auth-back" data-go-view="forgot">
+            <span aria-hidden="true" class="auth-back-arrow">←</span>
+            <span data-i18n="auth_change_email">Use a different email</span>
+          </button>
+          <header class="auth-head">
+            <span class="auth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>
+            </span>
+            <h1 data-i18n="auth_reset_title">Enter the code</h1>
+            <p class="lede" id="reset-lede"></p>
+          </header>
+          <div class="auth-field" data-field="code">
+            <span id="lab-code" data-i18n="auth_code">6-digit code</span>
+            <div class="code-boxes" role="group" aria-labelledby="lab-code" dir="ltr">
+              <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" data-code="0" aria-label="1" />
+              <input type="text" inputmode="numeric" maxlength="1" data-code="1" aria-label="2" />
+              <input type="text" inputmode="numeric" maxlength="1" data-code="2" aria-label="3" />
+              <span class="code-gap" aria-hidden="true"></span>
+              <input type="text" inputmode="numeric" maxlength="1" data-code="3" aria-label="4" />
+              <input type="text" inputmode="numeric" maxlength="1" data-code="4" aria-label="5" />
+              <input type="text" inputmode="numeric" maxlength="1" data-code="5" aria-label="6" />
+            </div>
+            <em class="field-err"></em>
+          </div>
+          <div class="auth-field" data-field="password">
+            <span id="lab-reset-pw" data-i18n="auth_new_password">New password</span>
+            <div class="auth-pw">
+              <input type="password" name="password" autocomplete="new-password" dir="ltr" aria-labelledby="lab-reset-pw" required />
+              <button type="button" class="auth-eye" data-eye data-i18n="auth_show">Show</button>
+            </div>
+            <div class="pw-slot" data-pw-slot="reset"></div>
+            <em class="field-err"></em>
+          </div>
+          <label class="auth-field" data-field="confirm">
+            <span data-i18n="auth_confirm">Confirm password</span>
+            <input type="password" name="confirm" autocomplete="new-password" dir="ltr" required />
+            <em class="field-err"></em>
+          </label>
+          <p class="auth-alert" role="alert" hidden></p>
+          <button type="submit" class="auth-submit">
+            <span data-i18n="auth_reset_btn">Set new password</span>
+          </button>
+          <p class="auth-switch">
+            <span data-i18n="auth_no_code">No code?</span>
+            <button type="button" class="auth-link" id="auth-resend" data-i18n="auth_resend">Send a new code</button>
+          </p>
+          <p class="auth-mail-note" data-mail-note hidden data-i18n="auth_mail_outbox">Email isn't connected on this desk yet, so the code goes to the server's outbox. Ask your administrator for it.</p>
+        </form>
+
+        <p class="auth-foot" data-i18n="auth_secure_note">Passwords are stored as one-way hashes. Sessions end after 8 hours without activity.</p>
       </div>
     </section>
   </div>
 
-  <div id="uae-overlay" class="uae-overlay" hidden>
-    <div class="uae-card" role="dialog" aria-modal="true" aria-labelledby="uae-title">
-      <div class="uae-step" data-uae-step="1">
-        <h2 id="uae-title">UAE PASS</h2>
-        <p data-i18n="in_uae_redirect">Redirecting to UAE Pass</p>
-      </div>
-      <div class="uae-step" data-uae-step="2" hidden>
-        <h2>UAE PASS</h2>
-        <p data-i18n="in_uae_approve">Approve on your device</p>
-        <div class="uae-phone" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <rect x="7" y="2" width="10" height="20" rx="2"/>
-            <path d="M11 18h2"/>
-          </svg>
-        </div>
-        <p data-i18n="in_uae_app">Open the UAE Pass app and approve this request.</p>
-        <div class="uae-id">
-          <span data-i18n="in_uae_id">Emirates ID</span>
-          784-1990-*******-1
-        </div>
-        <div class="uae-actions">
-          <button type="button" class="uae-ok" id="uae-ok" data-i18n="in_uae_ok">Approve</button>
-          <button type="button" class="uae-cancel" id="uae-cancel" data-i18n="in_uae_cancel">Cancel</button>
-        </div>
-      </div>
-      <div class="uae-step" data-uae-step="3" hidden>
-        <h2>UAE PASS</h2>
-        <p data-i18n="in_uae_done">Signed in</p>
-      </div>
-    </div>
-  </div>
-
-  <script src="/static/i18n.js?v=ai181"></script>
-  <script src="/static/session.js?v=app14"></script>
+  <script src="/static/i18n.js?v=fx1"></script>
+  <script src="/static/session.js?v=fx1"></script>
   <script src="/static/marks.js?v=app14"></script>
-  <script src="/static/entry.js?v=app25"></script>
+  <script src="/static/entry.js?v=fx1"></script>
 </body>
 </html>

@@ -1205,10 +1205,10 @@ select, .ledger-bar input, .ledger-bar select {
 .status.available { background: #e8f6ee; }
 .status.already_sold, .status.sold_but_listed { background: #fdeceb; }
 .status.ordinary, .status.not_listed, .status.not_transferable { background: var(--paper-2); }
-.status .sold-hist { margin: 8px 0 0; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+.status .sold-hist { margin: 8px 0 0; font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace; font-size: 12px; }
 
 .comps-lead, .honest, .note, .slip-head, .slip-id {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1280,7 +1280,7 @@ select, .ledger-bar input, .ledger-bar select {
   align-items: center;
   gap: 10px;
   margin: 8px 0 2px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 34px;
   font-weight: 600;
   letter-spacing: -0.04em;
@@ -1339,7 +1339,7 @@ select, .ledger-bar input, .ledger-bar select {
 .forecast-copy { min-width: 0; flex: 1; }
 .forecast-kicker {
   margin: 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1367,7 +1367,7 @@ select, .ledger-bar input, .ledger-bar select {
 .asof.is-thin { color: var(--muted); }
 .asof-kicker {
   margin: 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1380,7 +1380,7 @@ html[dir="rtl"] .asof-range {
 }
 .asof-money {
   margin: 4px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -1388,7 +1388,7 @@ html[dir="rtl"] .asof-range {
 }
 .asof-range {
   margin: 2px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1416,7 +1416,7 @@ html[dir="rtl"] .asof-range {
 }
 .signal-label {
   margin: 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1430,7 +1430,7 @@ html[dir="rtl"] .asof-range {
 }
 .signal-sub {
   margin: 4px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   color: var(--muted);
   line-height: 1.4;
@@ -1653,7 +1653,7 @@ html[dir="rtl"] .delta-strip .kpi-value {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1673,7 +1673,7 @@ html[dir="rtl"] .delta-strip .kpi-value {
 .prefs-patterns { margin-top: 12px; }
 .prefs-label {
   display: block;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1701,7 +1701,7 @@ html[dir="rtl"] .delta-strip .kpi-value {
 }
 .prefs-saved {
   margin: 10px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
   color: var(--muted);
   min-height: 1.4em;
@@ -1726,7 +1726,7 @@ html.market-night .prefs-grid input { background: #152338; color: inherit; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -1768,7 +1768,7 @@ html.market-night .prefs-grid input { background: #152338; color: inherit; }
   line-height: 1.35;
   color: var(--muted);
   white-space: normal;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   letter-spacing: 0.02em;
 }
 
@@ -1783,7 +1783,7 @@ html.market-night .prefs-grid input { background: #152338; color: inherit; }
 
 .conf {
   margin: 10px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 13px;
   letter-spacing: 0.02em;
   line-height: 1.45;
@@ -2005,7 +2005,7 @@ table.ledger td { vertical-align: middle; }
 
 .sold-kicker {
   margin: 10px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 10px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2014,7 +2014,7 @@ table.ledger td { vertical-align: middle; }
 
 .sold-for {
   margin: 2px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 22px;
   font-weight: 600;
   color: var(--red);
@@ -2040,7 +2040,7 @@ table.ledger td { vertical-align: middle; }
 }
 
 .sale-proof dt {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -2070,7 +2070,7 @@ table.ledger.proof { font-size: 16px; }
 
 table.ledger.proof td:nth-child(3),
 table.ledger.proof td:nth-child(5) {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2078,7 +2078,7 @@ table.ledger.proof td:nth-child(5) {
 
 .raw-color {
   display: block;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   color: var(--muted);
 }
@@ -2303,7 +2303,7 @@ table.plain td, table.ledger td {
 
 #available-table td:nth-child(4),
 #available-table td:nth-child(5) {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 13px;
   letter-spacing: 0.04em;
 }
@@ -2353,7 +2353,7 @@ table.ledger tbody tr:hover {
   justify-content: space-between;
   align-items: center;
   margin-top: 12px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
 }
 
@@ -2428,7 +2428,7 @@ body.modal-open { overflow: hidden; }
   right: 14px;
   background: transparent;
   border: 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2498,7 +2498,7 @@ body.modal-open { overflow: hidden; }
 
 .kpi-sub {
   margin: 4px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   color: var(--muted);
 }
@@ -2627,7 +2627,7 @@ body.modal-open { overflow: hidden; }
 }
 
 .pie-center strong {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.1;
@@ -2635,7 +2635,7 @@ body.modal-open { overflow: hidden; }
 }
 
 .pie-center span {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 9px;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -2686,7 +2686,7 @@ body.modal-open { overflow: hidden; }
 }
 
 .pie-copy em {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   font-style: normal;
   color: var(--muted);
@@ -2780,7 +2780,7 @@ body.modal-open { overflow: hidden; }
   display: flex;
   align-items: baseline;
   gap: 9px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
   white-space: nowrap;
 }
@@ -2831,7 +2831,7 @@ body.modal-open { overflow: hidden; }
 
 .chart-empty {
   margin: 8px 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
   color: var(--muted);
 }
@@ -2864,7 +2864,7 @@ body.modal-open { overflow: hidden; }
   background: transparent;
   border: 0;
   padding: 10px 4px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
 }
 
@@ -2939,7 +2939,7 @@ body.modal-open { overflow: hidden; }
 
 .usage-stats {
   margin: 6px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -2956,7 +2956,7 @@ body.modal-open { overflow: hidden; }
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -2970,7 +2970,7 @@ body.modal-open { overflow: hidden; }
 .usage-reset[hidden] { display: none; }
 .usage-controls select {
   min-width: 118px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 13px;
   padding: 7px 10px;
   background: var(--paper);
@@ -3000,7 +3000,7 @@ html[dir="rtl"] .col-chart.has-months { --col-axis: 52px; }
   justify-content: space-between;
   align-items: flex-end;
   padding: 4px 0 var(--col-axis);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   color: var(--muted);
 }
@@ -3099,7 +3099,7 @@ html[dir="rtl"] .col-chart.has-months { --col-axis: 52px; }
   height: var(--col-axis);
   overflow: hidden;
   line-height: 20px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 10px;
   color: var(--ink);
   text-align: center;
@@ -3172,7 +3172,7 @@ html[dir="rtl"] .col-year {
 
 .chart-tip .tip-head {
   margin: 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -3193,7 +3193,7 @@ html[dir="rtl"] .col-year {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   margin-top: 3px;
 }
@@ -3553,7 +3553,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
   min-height: 2px;
 }
 .hist-val, .hist-label {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 10px;
   color: var(--muted);
   text-align: center;
@@ -3597,7 +3597,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
   align-items: stretch;
 }
 .heat-y, .heat-cell {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 10px;
   text-align: center;
 }
@@ -3643,7 +3643,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
 .mosaic-cell strong { font-size: 14px; font-weight: 600; }
 .mosaic-cell em {
   font-style: normal;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 11px;
   opacity: 0.85;
 }
@@ -3686,7 +3686,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
 .slope-head {
   display: flex;
   justify-content: space-between;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 12px;
   color: var(--muted);
   margin-bottom: 6px;
@@ -3712,7 +3712,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
 .slope-end {
   position: absolute;
   transform: translateY(-50%);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 11px;
   line-height: 1.2;
 }
@@ -3732,7 +3732,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
   display: flex;
   justify-content: space-between;
   max-width: 420px;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 11px;
   color: var(--muted);
 }
@@ -3756,7 +3756,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
   padding: 8px 10px;
 }
 .funnel-inner strong { display: block; font-size: 14px; }
-.funnel-inner em { font-style: normal; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; opacity: 0.85; }
+.funnel-inner em { font-style: normal; font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace; font-size: 11px; opacity: 0.85; }
 
 .scatter {
   position: relative;
@@ -3778,7 +3778,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
   left: 100%;
   top: 50%;
   transform: translate(4px, -50%);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 9px;
   color: var(--ink);
   white-space: nowrap;
@@ -3790,7 +3790,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
   bottom: 4px;
   display: flex;
   justify-content: space-between;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 10px;
   color: var(--muted);
 }
@@ -3817,7 +3817,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
 .ring {
   width: 88px;
   text-align: center;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
 }
 .ring svg { display: block; width: 72px; height: 72px; margin: 0 auto 4px; }
 .ring strong { display: block; font-size: 14px; }
@@ -3830,7 +3830,7 @@ table.ledger .plate.mini.skin-classic .plate-digits-ar {
   gap: 3px;
 }
 .matrix-lab, .matrix-h, .matrix-cell {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   font-size: 10px;
   text-align: center;
 }
@@ -4135,6 +4135,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 #pattern-tally {
   letter-spacing: 0.04em;
 }
+#pattern-tally.is-stale { color: var(--muted); }
 
 .sk-rail {
   display: grid;
@@ -4169,7 +4170,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 }
 .sk-rail-dot span {
   flex: 0 0 auto;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--red);
@@ -4229,7 +4230,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 .sk-idx {
   flex: 0 0 auto;
   margin-top: 6px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.16em;
   color: var(--red);
@@ -4344,7 +4345,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
   background: var(--field);
 }
 .sk-split-label {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -4364,7 +4365,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
   border: 1px solid var(--rule);
   background: var(--paper);
   color: var(--ink);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 16px;
   direction: ltr;
 }
@@ -4417,7 +4418,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 .sk-kicker {
   display: block;
   margin: 0 0 8px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -4438,7 +4439,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
   border: 1px solid var(--rule);
 }
 .sk-date-day {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 48px;
   font-weight: 600;
   letter-spacing: -0.04em;
@@ -4459,7 +4460,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 }
 .sk-date-meta em {
   font-style: normal;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 13px;
   color: var(--muted);
 }
@@ -4504,7 +4505,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
   border: 0;
   background: transparent;
   color: var(--ink);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 40px;
   font-weight: 600;
   letter-spacing: -0.04em;
@@ -4514,7 +4515,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 .sk-amount:focus { outline: none; }
 .sk-amount-row:focus-within { border-bottom-color: var(--red); }
 .sk-unit {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 14px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -4532,7 +4533,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
   background: var(--paper);
   border: 1px solid var(--rule);
   color: var(--ink);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 13px;
   font-variant-numeric: lining-nums tabular-nums;
   cursor: pointer;
@@ -4588,7 +4589,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
   outline-offset: 2px;
 }
 .sk-pat-num {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -4699,7 +4700,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 }
 .sk-lots-block em {
   font-style: normal;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -4791,7 +4792,7 @@ html[dir="rtl"] #pattern-table td.sk-fig {
 }
 .strategy-chip {
   display: inline-block;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.04em;
   padding: 4px 8px;
@@ -4910,7 +4911,7 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
 }
 .sk-build-mark {
   margin: 0 0 10px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 13px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -4938,7 +4939,7 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
 }
 .sk-build-figure {
   margin: 0 0 4px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 56px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -4951,7 +4952,7 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
 .sk-build-kind[hidden] { display: none !important; }
 .sk-build-kind {
   margin: 0 0 14px;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -4991,7 +4992,7 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
   font-size: 16px;
 }
 .sk-build-steps li span {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--red);
@@ -5001,7 +5002,7 @@ html.market-night .sk-card-when-target.is-building .sk-when-target {
 }
 .sk-build-nowtag {
   display: none;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 10px;
   font-style: normal;
   font-weight: 600;
@@ -5416,481 +5417,6 @@ html[dir="rtl"] .sk-build-figure {
   75% { content: "..."; }
 }
 
-/* Plate AI: side-rail chatbot. Cream / ink / red, Tidio-style layout. */
-.ai-launch {
-  position: fixed;
-  z-index: 60;
-  inset-inline-end: 18px;
-  inset-block-end: 18px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 16px 0 6px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(180deg, var(--ai-from), var(--ai-to));
-  color: var(--num);
-  font-family: "IBM Plex Sans", "Noto Naskh Arabic", sans-serif;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 10px 24px color-mix(in srgb, var(--ai-from) 40%, transparent);
-}
-body.ai-open .ai-launch { display: none; }
-.ai-launch-label { white-space: nowrap; }
-.ai-launch .ai-avatar {
-  width: 34px;
-  height: 34px;
-  box-shadow: none;
-}
-.ai-launch .av-tile { fill: transparent; }
-.ai-avatar {
-  display: block;
-  flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  overflow: hidden;
-  line-height: 0;
-  background: color-mix(in srgb, #fff 22%, transparent);
-}
-.ai-avatar.is-lg { width: 32px; height: 32px; }
-.ai-avatar svg { display: block; width: 100%; height: 100%; }
-.ai-avatar .av-tile { fill: color-mix(in srgb, #fff 18%, transparent); }
-.ai-avatar .av-bar { fill: var(--num); opacity: 0.9; }
-.ai-avatar .av-mark {
-  fill: var(--num);
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 20px;
-  font-weight: 600;
-  text-anchor: middle;
-}
-.ai-panel {
-  position: fixed;
-  z-index: 61;
-  top: auto;
-  bottom: 16px;
-  inset-inline-end: 12px;
-  width: var(--ai-rail);
-  height: var(--ai-win);
-  max-height: var(--ai-win);
-  display: flex;
-  flex-direction: column;
-  background: var(--ai-face);
-  color: var(--ink);
-  border: 1px solid var(--rule);
-  border-radius: 24px;
-  overflow: hidden;
-  font-family: "IBM Plex Sans", "Noto Naskh Arabic", sans-serif;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.28) inset,
-    8px 12px 0 rgba(28, 20, 12, 0.16);
-  transform-origin: bottom right;
-  transition: height 0.28s ease, max-height 0.28s ease, top 0.28s ease;
-}
-html[dir="rtl"] .ai-panel { transform-origin: bottom left; }
-.ai-panel.is-open {
-  animation: ai-pop 0.24s ease;
-}
-@keyframes ai-pop {
-  from { opacity: 0; transform: scale(0.78); }
-  to { opacity: 1; transform: scale(1); }
-}
-.ai-panel.is-wide {
-  top: 16px;
-  bottom: 16px;
-  height: auto;
-  max-height: none;
-}
-body.fit .ai-panel {
-  bottom: 12px;
-}
-body.fit .ai-panel.is-wide {
-  top: 12px;
-  bottom: 12px;
-}
-.ai-panel[hidden] { display: none !important; }
-.ai-head {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 16px 14px 28px 16px;
-  background: linear-gradient(165deg, var(--ai-from) 0%, var(--ai-to) 100%);
-  color: var(--num);
-}
-.ai-head-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding-top: 2px;
-}
-.ai-head-copy { min-width: 0; }
-.ai-head-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-}
-.ai-presence {
-  margin: 2px 0 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #5ee08a;
-}
-.ai-presence::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 32%, transparent);
-}
-.ai-presence.is-on::before {
-  animation: ai-dot 1.4s ease-in-out infinite;
-}
-.ai-presence.is-off {
-  color: color-mix(in srgb, var(--num) 72%, transparent);
-}
-@keyframes ai-dot {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.2; }
-}
-.ai-icon-btn {
-  appearance: none;
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: color-mix(in srgb, #fff 16%, transparent);
-  color: var(--num);
-  cursor: pointer;
-}
-.ai-icon-btn svg { width: 15px; height: 15px; display: block; }
-.ai-head-actions { display: flex; align-items: center; gap: 6px; }
-.ai-icon-btn .ai-i-shrink { display: none; }
-.ai-panel.is-wide .ai-icon-btn .ai-i-expand { display: none; }
-.ai-panel.is-wide .ai-icon-btn .ai-i-shrink { display: block; }
-.ai-wave {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  width: 100%;
-  height: 22px;
-  display: block;
-  color: var(--ai-face);
-}
-.ai-wave path { fill: currentColor; }
-.ai-offline {
-  margin: 8px 14px 0;
-  padding: 10px 12px;
-  font-size: 13px;
-  line-height: 1.4;
-  background: var(--paper);
-  border-radius: 12px;
-}
-.ai-offline span { display: block; }
-.ai-log {
-  flex: 1 1 auto;
-  overflow: auto;
-  padding: 8px 14px 12px;
-  min-height: 80px;
-  scrollbar-width: none;
-}
-.ai-log::-webkit-scrollbar { width: 0; height: 0; }
-.ai-msg {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  margin: 0 0 12px;
-  max-width: 92%;
-}
-.ai-msg.is-assistant {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 8px;
-  max-width: 100%;
-}
-.ai-msg-body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  max-width: calc(100% - 36px);
-}
-.ai-msg .ai-face {
-  width: 28px;
-  height: 28px;
-  margin-top: 2px;
-  background: var(--red);
-  border: 1px solid var(--ink);
-  box-shadow: 1px 1px 0 var(--ink);
-}
-.ai-msg .ai-face .av-tile { fill: var(--red); }
-.ai-msg .ai-face .av-mark,
-.ai-msg .ai-face .av-bar { fill: var(--paper); }
-.ai-bubble {
-  padding: 10px 14px;
-  font-size: 14px;
-  line-height: 1.45;
-}
-.ai-msg p { margin: 0; }
-.ai-msg.is-assistant .ai-bubble {
-  background: var(--paper);
-  color: var(--ink);
-  border: 1px solid var(--rule);
-  border-radius: 16px 16px 16px 6px;
-}
-html.market-night .ai-msg.is-assistant .ai-bubble {
-  background: #1c2c48;
-  border-color: #2c3d5c;
-}
-html.market-night .ai-msg .ai-face {
-  border-color: #c4b8a4;
-  box-shadow: 1px 1px 0 #0b1220;
-}
-.ai-meta {
-  margin: 4px 2px 0;
-  font-size: 11px;
-  color: var(--muted);
-}
-.ai-msg.is-user {
-  margin-left: auto;
-  align-items: flex-end;
-}
-.ai-msg.is-user .ai-bubble {
-  background: linear-gradient(90deg, var(--ai-from), var(--ai-to));
-  color: var(--num);
-  border-radius: 16px 16px 6px 16px;
-}
-.ai-msg.is-thinking {
-  max-width: 100%;
-}
-.ai-think {
-  min-width: 188px;
-  padding: 10px 14px 12px;
-  background: var(--paper-2);
-  color: var(--ink);
-  border: 1px solid var(--rule);
-  border-radius: 16px 16px 16px 6px;
-  box-shadow: 2px 2px 0 rgba(28, 20, 12, 0.08);
-}
-html.market-night .ai-think {
-  background: #1c2c48;
-  border-color: #2c3d5c;
-  box-shadow: none;
-}
-.ai-think-kicker {
-  margin: 0 0 4px;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--red);
-}
-.ai-think-line {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--ink);
-  min-height: 1.35em;
-}
-html.market-night .ai-think-line { color: var(--num); }
-.ai-think-dots {
-  display: flex;
-  gap: 5px;
-  margin-top: 8px;
-}
-.ai-think-dots i {
-  display: block;
-  width: 6px;
-  height: 6px;
-  border-radius: 1px;
-  background: var(--red);
-  opacity: 0.22;
-  animation: ai-think-dot 1.05s ease-in-out infinite;
-}
-.ai-think-dots i:nth-child(2) { animation-delay: 0.16s; }
-.ai-think-dots i:nth-child(3) { animation-delay: 0.32s; }
-@keyframes ai-think-dot {
-  0%, 100% { opacity: 0.2; }
-  40% { opacity: 1; }
-}
-.ai-dots::after {
-  content: "";
-  display: inline-block;
-  width: 1.1em;
-  margin-inline-start: 1px;
-  animation: ai-ellipsis 1.2s steps(4, end) infinite;
-}
-.ai-status {
-  font-size: 12px;
-  margin: 0 0 10px;
-  margin-inline-start: 36px;
-  color: var(--muted);
-}
-.ai-status.is-run { color: var(--red); }
-.ai-status.is-think::after {
-  content: "";
-  display: inline-block;
-  width: 0.55em;
-  margin-inline-start: 2px;
-  animation: ai-ellipsis 1.2s steps(4, end) infinite;
-}
-.ai-status.is-done { color: var(--up); }
-.ai-status.is-fail { color: var(--red); }
-.ai-gate { padding: 4px 14px 12px; }
-.ai-langs { display: flex; gap: 8px; }
-.ai-langs .stamp {
-  flex: 1;
-  border-radius: 999px;
-  padding: 8px 12px;
-}
-.ai-tips { padding: 0 14px 8px; }
-.ai-tips[hidden] { display: none !important; }
-.ai-tips-label {
-  margin: 0 0 6px;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.ai-tips-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.ai-tip {
-  appearance: none;
-  max-width: 100%;
-  padding: 6px 10px;
-  background: var(--paper-2);
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  text-align: start;
-  cursor: pointer;
-}
-html.market-night .ai-tip { background: #1c2c48; }
-.ai-tip:hover {
-  color: var(--red);
-  border-color: var(--red);
-}
-.ai-change-picks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.ai-form {
-  position: relative;
-  display: flex;
-  align-items: center;
-  padding: 10px 56px 16px 14px;
-  border-top: 1px solid var(--rule);
-}
-html[dir="rtl"] .ai-form { padding: 10px 14px 16px 56px; }
-.ai-form input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  padding: 10px 4px;
-  outline: none;
-  box-shadow: none;
-  caret-color: var(--red);
-}
-.ai-form input:focus,
-.ai-form input:focus-visible {
-  outline: none;
-  box-shadow: none;
-  border: 0;
-}
-.ai-send {
-  appearance: none;
-  position: absolute;
-  inset-inline-end: 14px;
-  bottom: 12px;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: linear-gradient(180deg, var(--ai-from), var(--ai-to));
-  color: var(--num);
-  cursor: pointer;
-  box-shadow: 0 8px 16px color-mix(in srgb, var(--ai-from) 35%, transparent);
-}
-.ai-send svg { width: 18px; height: 18px; display: block; }
-.ai-send:disabled { opacity: 0.4; cursor: default; }
-.ai-confirm {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--paper-2);
-  border: 1px solid var(--rule);
-  color: var(--ink);
-}
-html.market-night .ai-confirm { background: #1c2c48; }
-.ai-confirm-title {
-  margin: 0 0 8px;
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 11px !important;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.ai-confirm-grid {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 12px;
-  margin: 0 0 12px;
-}
-.ai-confirm-grid dt {
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-  padding-top: 3px;
-}
-.ai-confirm-grid dd {
-  margin: 0;
-  font-size: 14px;
-}
-.ai-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ai-confirm-actions .stamp { border-radius: 999px; padding: 8px 14px; }
-html[dir="rtl"] .ai-bubble,
-html[dir="rtl"] .ai-confirm,
-html[dir="rtl"] .ai-form input,
-html[dir="rtl"] .ai-offline,
-html[dir="rtl"] .ai-tip,
-html[dir="rtl"] .ai-head-title,
-html[dir="rtl"] .ai-think-line,
-html[dir="rtl"] .ai-presence {
-  font-family: "Noto Naskh Arabic", "IBM Plex Sans", sans-serif;
-}
-html[dir="rtl"] .ai-msg.is-user {
-  margin-left: 0;
-  margin-right: auto;
-}
-html[dir="rtl"] .ai-msg.is-assistant .ai-bubble,
-html[dir="rtl"] .ai-think { border-radius: 16px 16px 6px 16px; }
-html[dir="rtl"] .ai-msg.is-user .ai-bubble { border-radius: 16px 16px 16px 6px; }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -5900,43 +5426,6 @@ html[dir="rtl"] .ai-msg.is-user .ai-bubble { border-radius: 16px 16px 16px 6px; 
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   border: 0;
-}
-html.market-night .ai-launch,
-html.market-night .ai-panel {
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-}
-@media (max-width: 900px) {
-  body.ai-open,
-  body.fit.ai-open {
-    padding-inline-end: 16px;
-    padding-block-end: min(46vh, 380px);
-  }
-  body.ai-open .sheet {
-    margin-inline: auto;
-  }
-  .ai-panel {
-    top: auto;
-    bottom: 12px;
-    inset-inline-start: 16px;
-    inset-inline-end: 16px;
-    width: auto;
-    height: min(58vh, 480px);
-    max-height: min(58vh, 480px);
-  }
-  .ai-panel.is-wide {
-    height: min(78vh, 620px);
-    max-height: min(78vh, 620px);
-    top: auto;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ai-panel,
-  .ai-panel.is-open { transition: none; animation: none; }
-  .ai-status.is-think::after,
-  .ai-dots::after,
-  .ai-think-dots i,
-  .ai-presence.is-on::before { animation: none; }
-  .ai-think-dots i { opacity: 0.7; }
 }
 
 /* Grey secondary copy: readable in EN and AR. Does not touch bold figures or plate graphics. */
@@ -6980,7 +6469,7 @@ table.books-table td { padding: 9px 12px; vertical-align: middle; }
 .book-row:hover { background: color-mix(in srgb, var(--red) 7%, var(--paper)); }
 .book-row.is-open { background: color-mix(in srgb, var(--red) 10%, var(--paper)); }
 .book-plate {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -7044,7 +6533,7 @@ table.books-table td { padding: 9px 12px; vertical-align: middle; }
 }
 .book-pattern {
   margin: 8px 0 0;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", monospace;
   font-size: 12px;
   color: var(--muted);
 }
@@ -7759,17 +7248,17 @@ html[lang="ar"] .insight-kicker { letter-spacing: 0; }
 }
 .mix-year.is-on { background: #2563eb; color: #fff; }
 .mix-years.is-off { opacity: 0.45; pointer-events: none; }
+/* A footnote under the card row, not a box inside one card. */
 .mix-pat-note {
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 12px;
+  margin: 10px 4px 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted, #475569);
+  font-size: 12.5px;
   line-height: 1.45;
 }
 html.market-night .mix-pat-note {
-  background: #1e293b;
+  background: transparent;
   color: #94a3b8;
 }
 .combo-cols {
@@ -7823,7 +7312,7 @@ html.market-night .mix-pat-note {
   font-variant-numeric: normal;
 }
 .combo-x-code {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: "IBM Plex Mono", "Noto Naskh Arabic", ui-monospace, monospace;
   letter-spacing: 0.06em;
 }
 .combo-bar,
@@ -8442,3 +7931,364 @@ html.market-night .dtree-node { background: var(--paper); border-color: var(--da
 }
 
 
+
+/* ------------------------------------------------------------------ Auction strategy: one figure per card, one chart per step.
+   Desk look: hairlines, ink text, neutral bars. The accent marks only the user's own number (the dashed line). */
+.sk-pager .sk-rail { padding-bottom: 12px; }
+.sk-sum {
+  margin: 14px 12px 0;
+  padding: 12px 12px 4px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.sk-sum .sk-kicker { margin: 0 0 8px; }
+.sk-sum-list { margin: 0; display: grid; gap: 9px; }
+.sk-sum-list > div { min-width: 0; }
+.sk-sum-list dt {
+  margin: 0 0 1px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sk-sum-list dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.sk-sum-list dd.is-empty { color: var(--muted); font-weight: 400; }
+.sk-sum-list > div[hidden] { display: none; }
+
+/* Kind cards: plates in stock, under a hairline. */
+.sk-kind-stats {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  color: var(--muted);
+}
+.sk-kind-stats:empty { display: none; }
+.sk-kind-stats b {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+html.market-night .sk-pick.is-on .sk-kind-stats,
+html.market-night .sk-pick.is-on .sk-kind-stats span { color: var(--muted); }
+html.market-night .sk-pick.is-on .sk-kind-stats b { color: var(--ink); }
+
+/* Pattern cards: a stock badge in the corner. */
+.sk-pat { position: relative; }
+.sk-pat-stats {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 10px;
+  padding: 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sk-pat-stats:empty { display: none; }
+.sk-pat.is-on .sk-pat-stats { background: var(--paper); }
+.sk-pat.is-empty .sk-pat-stats { color: var(--muted); font-weight: 500; }
+.sk-pat.is-empty:not(.is-on) .sk-pat-num { opacity: 0.45; }
+
+/* Step 2: do the picks cover the list? One big number, one line. */
+.sk-cover {
+  grid-column: span 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 12px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-2);
+  transition: opacity 0.15s ease;
+}
+.sk-cover[hidden] { display: none; }
+.sk-cover.is-stale { opacity: 0.45; }
+.sk-cover-fig {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.sk-cover-fig[hidden] { display: none; }
+.sk-cover-text { min-width: 0; }
+.sk-cover-label { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.sk-cover-say { margin: 2px 0 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.sk-cover.is-short .sk-cover-say { color: var(--ink); }
+
+/* Step 1: the list size as one row, the plates sold at recent auctions under it. */
+.sk-pager .sk-go-row {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap; /* the base row wraps; stacked, a wrap would push the chart into a second column */
+  align-items: stretch; /* the base row aligns to the end, which stacked means the right edge */
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.sk-pager .sk-lots-block {
+  flex: 0 0 auto;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.55fr);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 8px 28px;
+}
+.sk-go-row > .sk-chart { flex: 1 1 auto; padding-top: 14px; border-top: 1px solid var(--rule); }
+
+/* The chart on steps 1 and 3: recent auctions as bars, the user's own number dashed across them. */
+.sk-chart { min-width: 0; }
+.sk-chart[hidden] { display: none; }
+.sk-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+.sk-chart-title { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
+.sk-chart-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.sk-chart-key:empty { display: none; }
+.sk-key-line { display: inline-block; width: 20px; height: 0; border-top: 2px dashed var(--red); }
+.sk-chart-say { margin: 12px 0 0; font-size: 14px; font-weight: 500; color: var(--ink); }
+.sk-chart-say:empty { display: none; }
+.sk-card-when-target > .sk-chart {
+  flex: 1 1 auto;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+/* Each step fills the panel with what it has: the chart grows on steps 1 and 3, the tiles share the height on step 2. */
+.sk-pager .sk-setup > .sk-card:not([hidden]) {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.sk-pager .sk-card[data-step="1"] > .sk-go-row { flex: 1 1 auto; }
+/* One face height for every kind card, so the four titles and stock lines sit on the same lines. */
+.sk-pager .sk-card[data-step="1"] .sk-kind-face { min-height: 0; height: 84px; }
+.sk-pager .sk-card[data-step="1"] > .sk-split-row { margin-top: 12px; }
+/* Step 2 tiles: digits and stock on top, the name at the foot; they share the height up to a sensible size. */
+.sk-pager .sk-card[data-step="2"] > .sk-pats {
+  flex: 1 1 auto;
+  max-height: 700px;
+  grid-auto-rows: minmax(min-content, 1fr);
+}
+.sk-pager .sk-card[data-step="2"] .sk-pat { padding: 14px 14px 12px; }
+.sk-pager .sk-card[data-step="2"] .sk-pat-num { font-size: 20px; }
+.sk-pager .sk-card[data-step="2"] .sk-pat strong { margin-top: auto; padding-top: 10px; }
+.sk-card-when-target.is-building > .sk-chart { display: none; }
+.sk-chart { display: flex; flex-direction: column; }
+.sk-nplot { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.sk-nplot-area {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr));
+  grid-template-rows: minmax(84px, 1fr) auto;
+  column-gap: 14px;
+}
+.sk-ncol-plot {
+  grid-row: 1;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+  padding-top: 22px;
+  border-bottom: 1px solid var(--rule);
+}
+.sk-ncol-lab {
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding-top: 6px;
+}
+.sk-ncol-bar {
+  position: relative;
+  width: min(52px, 68%);
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--muted) 42%, var(--paper));
+  transition: background 0.15s ease;
+}
+.sk-ncol-plot:hover .sk-ncol-bar { background: color-mix(in srgb, var(--muted) 62%, var(--paper)); }
+.sk-ncol-bar b {
+  position: absolute;
+  z-index: 4; /* over the dashed line, on a paper chip, so the two never cross */
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sk-ncol-x {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sk-ncol-n {
+  max-width: 100%;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sk-nline-wrap {
+  grid-row: 1;
+  position: relative;
+  z-index: 2;
+  padding-top: 22px;
+  border-bottom: 1px solid transparent; /* same box as a plot cell, so the line sits on the bars' scale */
+  pointer-events: none;
+}
+.sk-nline-box { position: relative; height: 100%; }
+.sk-nline {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  border-top: 2px dashed var(--red);
+}
+.sk-when-col #pattern-hint { margin: 10px 0 0; }
+
+/* Preview: the trend pill alone; how it was worked out is in its tooltip. */
+#pattern-table .sk-trend-basis { display: none; }
+
+@media (max-width: 1100px) {
+  .sk-pager .sk-lots-block { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .sk-sum { display: none; }
+  .sk-cover { grid-column: 1 / -1; }
+}
+/* Short screens (a 768 px laptop): the plate faces and the pattern masks already say what each card is, so the
+   one-line descriptions go and the spacing tightens; each step still fits without scrolling. */
+@media (max-height: 820px) {
+  .sk-pager .sk-card { margin: 12px; padding: 14px 18px 16px; }
+  .sk-pager .sk-card-head { margin-bottom: 10px; }
+  .sk-pager .sk-card[data-step="1"] .sk-pick em,
+  .sk-pager .sk-card[data-step="2"] .sk-pat em { display: none; }
+  .sk-pager .sk-card[data-step="1"] .sk-kind-face { height: 76px; }
+  .sk-pager .sk-card[data-step="1"] .sk-pick > .sk-kind-face > .plate.nano { transform: scale(0.78); }
+  .sk-pager .sk-card[data-step="1"] .sk-kind-stats { margin-top: 8px; padding-top: 8px; }
+  .sk-pager .sk-card[data-step="1"] .sk-lots-num { font-size: 38px; }
+  .sk-pager .sk-go-row { margin-top: 12px; padding-top: 12px; gap: 12px; }
+  .sk-go-row > .sk-chart { padding-top: 10px; }
+  .sk-nplot-area { grid-template-rows: minmax(64px, 1fr) auto; }
+  .sk-pager .sk-card[data-step="2"] .sk-pat { padding: 10px 12px; }
+  .sk-pager .sk-card[data-step="2"] .sk-pat-num { font-size: 17px; }
+  .sk-pager .sk-card[data-step="2"] .sk-pat strong { padding-top: 6px; }
+}
+
+/* ------------------------------------------------------------------ Ownership workflow, ITC desk: no tall empty boxes. */
+.own-empty.is-row {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 18px;
+  text-align: start;
+}
+.own-empty.is-row .mark { margin: 0; }
+.own-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.own-grid-sale { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.own-set-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 16px;
+  margin: 14px 0 16px;
+  align-items: stretch;
+}
+.own-set-pair .own-names { margin: 0; }
+.own-set-pair .own-names-lab { margin: 0; }
+.own-extras textarea { flex: 1 1 auto; min-height: 120px; resize: vertical; }
+/* The two POC logs: same height, newest first, scroll inside. */
+.own-split { align-items: stretch; }
+.own-split .own-card { display: flex; flex-direction: column; margin-bottom: 0; }
+.own-split .own-feed {
+  flex: 1 1 auto;
+  max-height: 340px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-inline-end: 6px;
+}
+@media (max-width: 1100px) {
+  .own-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .own-grid-sale { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}
+@media (max-width: 760px) {
+  .own-grid-4, .own-set-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Past sales and Unsold: the filter bar spans the table it filters. */
+#book-filters.sales-filters,
+#panel-available .sales-filters.is-compact {
+  width: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+}
+#book-filters.sales-filters label,
+#panel-available .sales-filters.is-compact label {
+  width: auto;
+  flex: none;
+}
+
+/* Ownership Dashboard month box: the pinned month on top, three plain figures under a hairline. */
+.odesk-callout { justify-content: space-between; }
+.odesk-facts {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, #0d9488 18%, var(--rule, #e5e7eb));
+}
+.odesk-facts dt { font-size: 11.5px; color: var(--muted, #64748b); }
+.odesk-facts dd { margin: 1px 0 0; font-size: 13px; color: var(--dash-ink, var(--ink)); }
+.odesk-facts .odesk-fact-n { font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.odesk-facts .odesk-fact-sub { color: var(--muted, #64748b); }

@@ -18,7 +18,7 @@ const avState = {
   table: "available-table",
 };
 
-const FIT_TABS = ["book", "available", "pattern"];
+const FIT_TABS = ["book", "available", "pattern", "marketplace"];
 const BOOK_PATTERNS = ["repdigit", "palindrome", "round", "sequence", "paired", "alternating", "year", "run", "combination", "other"];
 const API_MAX_LIMIT = 100;
 const MIN_FIT_ROWS = 5;
@@ -398,6 +398,11 @@ function bindTabs() {
       if (name === "books") loadBooks();
       if (name === "odesk") loadOdesk();
       if (name === "own" && typeof Mulkiya !== "undefined") Mulkiya.load();
+      // The live feed runs while its page is open, and closes when another page opens.
+      if (typeof Marketplace !== "undefined") {
+        if (name === "marketplace") Marketplace.load();
+        else Marketplace.stop();
+      }
       if (typeof Assistant !== "undefined" && Assistant.onTab) Assistant.onTab(name);
     });
   });
@@ -429,6 +434,22 @@ function currentEstimateDate() {
   return el ? cleanIsoDate(el.value) : "";
 }
 
+let estimateSeq = 0;
+
+function showEstimateError(msg) {
+  const el = $("value-error");
+  if (!el) return;
+  el.hidden = !msg;
+  el.textContent = msg || "";
+}
+
+function estimateBusy(on) {
+  const btn = document.querySelector("#value-form button[type=submit]");
+  if (!btn) return;
+  btn.disabled = on;
+  btn.classList.toggle("is-busy", on);
+}
+
 async function valuePlate(number, type, categoryId, targetDate) {
   setEstimateNumber(number);
   $("plate-type").value = type;
@@ -445,7 +466,23 @@ async function valuePlate(number, type, categoryId, targetDate) {
     category_id: Number(categoryId),
   };
   if (date) body.target_date = date;
-  const data = await jpost("/api/predict", body);
+  // Two quick estimates: only the newest one may paint the slip.
+  const seq = ++estimateSeq;
+  showEstimateError("");
+  estimateBusy(true);
+  let data;
+  try {
+    data = await jpost("/api/predict", body);
+  } catch (err) {
+    if (seq === estimateSeq) {
+      estimateBusy(false);
+      const raw = (err && err.message) || "";
+      showEstimateError(raw && raw !== "Failed to fetch" ? I18n.tx(raw) : t("err_estimate_net"));
+    }
+    throw err;
+  }
+  if (seq !== estimateSeq) return;
+  estimateBusy(false);
   renderResult(data);
   if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
 }
@@ -765,6 +802,108 @@ function renderResult(data) {
     .map((c) => saleCard(c, I18n.tx(c.match_why || t("match_similar")), t("why_this_sale")))
     .join("");
   bindSaleCards(compsBox);
+  renderThreePrices(data);
+}
+
+/* ------------------------------------------------------------------ three prices
+   The model's estimate, what the marketplace asks (PlateWatch), and social media (not connected yet). The
+   marketplace price loads after the estimate, so a slow or missing feed never holds the estimate up. */
+
+let tpSeq = 0;
+
+function renderThreePrices(data) {
+  const box = $("three-prices");
+  if (!box || !data || data.mid == null) return;
+  box.hidden = false;
+  $("tp-model-v").textContent = aed(data.mid);
+  $("tp-model-sub").textContent = t("range_to", { low: aed(data.low), high: aed(data.high) });
+  const card = $("tp-market");
+  card.classList.add("is-loading");
+  card.classList.remove("is-empty");
+  $("tp-market-v").textContent = "…";
+  $("tp-market-sub").textContent = t("tp_market_loading");
+  $("tp-axis").hidden = true;
+  const seq = ++tpSeq;
+  const q = new URLSearchParams({ number: String(data.plate || ""), plate_type: data.plate_type || "private" });
+  if (data.plate_type === "private" && data.category_id) q.set("category_id", String(data.category_id));
+  jget("/api/market/price?" + q.toString())
+    .then((m) => {
+      if (seq === tpSeq) paintMarketPrice(m, data);
+    })
+    .catch(() => {
+      if (seq === tpSeq) paintMarketPrice({ up: false }, data);
+    });
+}
+
+function paintMarketPrice(m, data) {
+  const card = $("tp-market");
+  card.classList.remove("is-loading");
+  let value = "—";
+  let sub = "";
+  let band = null;
+  const ex = m && m.exact;
+  const sim = m && m.similar;
+  const simLine =
+    sim && sim.median != null
+      ? t(sim.basis === "category" ? "tp_similar_cat" : "tp_similar_any", { low: aed(sim.low), high: aed(sim.high), n: sim.n.toLocaleString("en-AE") })
+      : "";
+  if (!m || !m.up) {
+    sub = t("tp_market_down");
+  } else if (ex && ex.listed && ex.low) {
+    value = ex.low === ex.high ? aed(ex.low) : `${aed(ex.low)} – ${aed(ex.high)}`;
+    sub = ex.listings > 1 ? t("tp_listed_now_n", { n: ex.listings }) : t("tp_listed_now");
+    band = { low: ex.low, high: ex.high, mid: ex.low, exact: true };
+  } else if (ex && ex.listed) {
+    value = t("tp_on_request");
+    sub = [t("tp_listed_hidden"), simLine].filter(Boolean).join(" · ");
+    if (sim && sim.median != null) band = { low: sim.low, high: sim.high, mid: sim.median };
+  } else if (sim && sim.median != null) {
+    value = aed(sim.median);
+    sub = simLine;
+    if (ex && ex.last_ask) sub += " · " + t("tp_was_listed", { price: aed(ex.last_ask) });
+    band = { low: sim.low, high: sim.high, mid: sim.median };
+  } else if (ex && ex.last_ask) {
+    value = aed(ex.last_ask);
+    sub = t("tp_was_listed", { price: aed(ex.last_ask) });
+  } else {
+    sub = t("tp_too_few");
+  }
+  card.classList.toggle("is-empty", value === "—");
+  $("tp-market-v").textContent = value;
+  $("tp-market-sub").textContent = sub;
+  paintPriceAxis(data, band);
+}
+
+/** The estimate's range and the marketplace's asks on one scale, so the gap between them is seen, not read. */
+function paintPriceAxis(data, band) {
+  const axis = $("tp-axis");
+  if (!axis) return;
+  if (!band || band.low == null || data.low == null || data.high == null) {
+    axis.hidden = true;
+    axis.innerHTML = "";
+    return;
+  }
+  const rows = [
+    { key: "model", label: t("tp_model"), low: Number(data.low), high: Number(data.high), mid: Number(data.mid) },
+    { key: "market", label: t("tp_market"), low: Number(band.low), high: Number(band.high), mid: Number(band.mid) },
+  ];
+  // The scale runs from the lowest price shown to the highest, and its two ends are labelled with them.
+  const lo = Math.min(...rows.map((r) => r.low));
+  let hi = Math.max(...rows.map((r) => r.high));
+  if (!(hi > lo)) hi = lo + 1;
+  const at = (v) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+  axis.innerHTML =
+    rows
+      .map((r) => {
+        const left = at(r.low);
+        const width = Math.max(0.8, at(r.high) - left);
+        return `<div class="tp-row is-${r.key}">
+          <span class="tp-row-k">${r.label}</span>
+          <span class="tp-track"><i class="tp-band" style="inset-inline-start:${left}%;width:${width}%"></i><i class="tp-mid" style="inset-inline-start:${at(r.mid)}%" title="${aed(r.mid)}"></i></span>
+        </div>`;
+      })
+      .join("") + `<div class="tp-ends"><span>${aed(lo)}</span><span>${aed(hi)}</span></div>`;
+  axis.hidden = false;
 }
 
 function catCell(c) {
@@ -778,7 +917,7 @@ function catCell(c) {
 }
 
 function renderBookHeader(meta) {
-  const n = (meta.n_sales || 0).toLocaleString();
+  const n = (meta.n_sales || 0).toLocaleString("en-AE");
   $("book-cite").textContent = t("book_cite", { n, min: meta.date_min, max: meta.date_max });
 }
 
@@ -849,10 +988,10 @@ async function loadLedger(opts = {}) {
   $("page-info").textContent = t("page_of", {
     from,
     to,
-    total: state.total.toLocaleString(),
+    total: state.total.toLocaleString("en-AE"),
   });
   $("sales-count").textContent = state.total
-    ? t("sales_in_file", { n: state.total.toLocaleString(), kind, extra })
+    ? t($("book-type").value === "all" ? "sales_in_file_all" : "sales_in_file", { n: state.total.toLocaleString("en-AE"), kind, extra })
     : t("sales_none", { kind });
   $("prev-page").disabled = state.offset === 0;
   $("next-page").disabled = state.offset + state.limit >= state.total;
@@ -919,10 +1058,10 @@ async function loadAvailable(opts = {}) {
   $("av-page-info").textContent = t("page_of", {
     from,
     to,
-    total: avState.total.toLocaleString(),
+    total: avState.total.toLocaleString("en-AE"),
   });
   $("av-count").textContent = avState.total
-    ? t("unsold_in_file", { n: avState.total.toLocaleString(), kind: avKind })
+    ? t($("av-type").value === "all" ? "unsold_in_file_all" : "unsold_in_file", { n: avState.total.toLocaleString("en-AE"), kind: avKind })
     : t("unsold_none", { kind: avKind });
   $("av-prev").disabled = avState.offset === 0;
   $("av-next").disabled = avState.offset + avState.limit >= avState.total;
@@ -1008,6 +1147,7 @@ function marketSliceQuery(extra) {
 }
 
 function applyMarketSlice() {
+  syncMarketPickSelects();
   marketUi.hidden = new Set();
   marketUi.eventKey = null;
   marketUi.events = {};
@@ -1356,6 +1496,23 @@ function renderDigitCliff(ov) {
 function clearMarketPicks() {
   marketUi.channelPick = null;
   marketUi.patternPick = null;
+  syncMarketPickSelects();
+}
+
+// Chart clicks, the dropdowns, and Plate AI all set the same two picks. Show them in the dropdowns.
+function syncMarketPickSelects() {
+  const pat = $("market-pattern");
+  const ch = $("market-channel");
+  if (pat) pat.value = marketUi.patternPick || "";
+  if (ch) ch.value = marketUi.channelPick || "";
+}
+
+function metricValue() {
+  return $("usage-metric") && $("usage-metric").value === "n" ? "n" : "aed";
+}
+
+function setMetric(metric) {
+  if ($("usage-metric")) $("usage-metric").value = metric === "n" ? "n" : "value";
 }
 
 function renderChannel(ov) {
@@ -1736,6 +1893,7 @@ async function fillEventDrawer(year, auction) {
 }
 
 function renderOverview(ov) {
+  syncMarketPickSelects();
   renderKpis(ov);
   renderDigitCliff(ov);
   renderChannel(ov);
@@ -1763,11 +1921,6 @@ async function loadMarket(opts = {}) {
     }
     const [ov, tl] = await Promise.all(jobs);
     if (seq !== marketUi.loadSeq) return;
-    try {
-      ov.ownership = await jget("/api/mulkiya/counts");
-    } catch (e) {
-      ov.ownership = null;
-    }
     marketUi.ov = ov;
     if (tl) {
       marketUi.tl = tl;
@@ -1811,7 +1964,8 @@ async function loadRecentSales() {
     return;
   }
   try {
-    const data = await jget("/api/sold?sort=date&limit=4&mix=false");
+    // Two rows of four: the latest eight sales fill the page under the plate instead of empty paper.
+    const data = await jget("/api/sold?sort=date&limit=8&mix=false");
     const rows = data.rows || [];
     if (!rows.length) {
       box.hidden = true;
@@ -1833,10 +1987,10 @@ async function loadRecentSales() {
 }
 
 function renderFooter(meta) {
-  $("meta-range").textContent = `${meta.date_min} to ${meta.date_max}`;
+  $("meta-range").textContent = t("range_to", { low: meta.date_min, high: meta.date_max });
   $("meta-count").textContent = t("footer_count", {
-    unsold: (meta.n_unsold || 0).toLocaleString(),
-    sold: meta.n_sales.toLocaleString(),
+    unsold: (meta.n_unsold || 0).toLocaleString("en-AE"),
+    sold: meta.n_sales.toLocaleString("en-AE"),
   });
   renderBasedOn(meta);
 }
@@ -1886,8 +2040,9 @@ function bindTheme() {
         renderUsage();
         renderTimeline();
       }
-      if (typeof PatternPlan !== "undefined" && PatternPlan.refresh) PatternPlan.refresh();
+      if (typeof PatternPlan !== "undefined" && PatternPlan.refresh) PatternPlan.refresh({ theme: true });
       if (odeskUi.data) renderOdesk(odeskUi.data);
+      redrawBooks();
     });
   });
   applyTheme();
@@ -2047,7 +2202,7 @@ async function loadStory() {
     data = await booksGet("/api/mulkiya/moves/story" + (storyParams().toString() ? "?" + storyParams().toString() : ""));
   } catch (e) {
     const lead = $("books-story-lead");
-    if (lead) lead.textContent = e.message || "story failed";
+    if (lead) lead.textContent = e.message || t("err_story");
     return;
   }
   if (seq !== booksUi.storySeq) return;
@@ -2352,6 +2507,35 @@ function odeskKpiGo(key) {
   if (key === "both") revealChart("odesk-mix");
 }
 
+let odeskMonthFacts = "";
+
+/** Three plain figures under the pinned month: the average month, the quietest, and the latest (marked partial). */
+function odeskFacts(months, lastDay) {
+  if (!months || !months.length) return "";
+  const num = (n) => Number(n || 0).toLocaleString("en-AE");
+  const label = (row) => `${I18n.monthName(row.month)} ${row.year}`;
+  const latest = months.reduce((a, b) => (b.year * 12 + b.month > a.year * 12 + a.month ? b : a));
+  const m = String(lastDay || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  let partial = false;
+  if (m && Number(m[1]) === latest.year && Number(m[2]) === latest.month) {
+    const end = new Date(latest.year, latest.month, 0).getDate();
+    partial = Number(m[3]) < end;
+  }
+  // A month still running is not "quiet": leave it out of the low and the average.
+  const whole = months.filter((row) => !(partial && row === latest));
+  const pool = whole.length ? whole : months;
+  const low = pool.reduce((a, b) => (b.n < a.n ? b : a));
+  const avg = Math.round(pool.reduce((s, row) => s + Number(row.n || 0), 0) / pool.length);
+  const latestLabel = partial ? t("odesk_fact_partial", { month: label(latest), date: prettyDate(lastDay) }) : label(latest);
+  // Spans, not <b>/<strong>: the box's own title and figure are its only bold elements.
+  const row = (k, v, sub) => `<div><dt>${k}</dt><dd><span class="odesk-fact-n">${v}</span>${sub ? ` <span class="odesk-fact-sub">${sub}</span>` : ""}</dd></div>`;
+  return `<dl class="odesk-facts">
+    ${row(t("odesk_fact_avg"), num(avg), "")}
+    ${row(t("odesk_fact_low"), num(low.n), label(low))}
+    ${row(t("odesk_fact_latest"), num(latest.n), latestLabel)}
+  </dl>`;
+}
+
 function paintOdeskMonthNote(row, peak) {
   const box = $("odesk-month-note");
   if (!box) return;
@@ -2361,7 +2545,7 @@ function paintOdeskMonthNote(row, peak) {
   }
   const isPeak = Boolean(peak && row.year === peak.year && row.month === peak.month);
   const n = Number(row.n || 0).toLocaleString("en-AE");
-  box.innerHTML = `<span class="insight-kicker">${t(isPeak ? "odesk_top_month" : "odesk_this_month")}</span><b>${I18n.monthName(row.month)} ${row.year}</b><strong>${n}</strong><p>${t(isPeak ? "odesk_peak_note" : "odesk_month_note")}</p>`;
+  box.innerHTML = `<div class="odesk-pin"><span class="insight-kicker">${t(isPeak ? "odesk_top_month" : "odesk_this_month")}</span><b>${I18n.monthName(row.month)} ${row.year}</b><strong>${n}</strong><p>${t(isPeak ? "odesk_peak_note" : "odesk_month_note")}</p></div>${odeskMonthFacts}`;
 }
 
 function renderOdesk(data) {
@@ -2398,6 +2582,7 @@ function renderOdesk(data) {
     });
   };
   paintOdeskHeadKpis(data);
+  odeskMonthFacts = odeskFacts(months, data.grant_max);
   paintOdeskMonthNote(peak, peak);
   drawMonths(peak);
   drawOdeskMix(data);
@@ -2548,45 +2733,28 @@ function movesChoice() {
   return { moves: null, min: Number.isFinite(n) && n >= 2 ? n : 2 };
 }
 
+// "How often they moved" is drawn from the story (renderStory), which follows every filter.
+// The movers list used to redraw the same box from a different source, and the last response won.
 function renderMoveSpread(facets, byMoves) {
-  const source = byMoves || (facets && facets.by_moves) || [];
-  const choice = movesChoice();
-  const rows = source.map((r, i) => ({
-    label: t("books_n_moves", { n: r.moves }),
-    value: r.n,
-    moves: r.moves,
-    color: Charts.PALETTE[i % Charts.PALETTE.length],
-    on: choice.moves === r.moves,
-  }));
-  Charts.barList($("books-moves-list"), rows, {
-    format: "count",
-    labelWidth: "110px",
-    onClick: (row) => {
-      const sel = $("books-min");
-      const value = "eq:" + row.moves;
-      if (![...sel.options].some((opt) => opt.value === value)) {
-        const opt = document.createElement("option");
-        opt.value = value;
-        opt.textContent = t("books_moves_exact", { n: row.moves });
-        sel.appendChild(opt);
-      }
-      sel.value = value;
-      booksUi.offset = 0;
-      loadMovers();
-    },
-  });
+  if (byMoves) booksUi.spread = byMoves;
 }
 
 function checkedValues(id) {
   return [...document.querySelectorAll(`#${id} input:checked`)].map((el) => el.value);
 }
 
+function redrawBooks() {
+  if (!$("panel-books") || !$("panel-books").classList.contains("is-on")) return;
+  if (booksUi.story) renderStory(booksUi.story);
+  loadMoveLine();
+}
+
 function refreshBooksLang() {
   if (!booksUi.activity || !booksUi.facets) return;
   renderBooksHead(booksUi.activity, booksUi.facets);
   fillBooksFilters(booksUi.facets);
-  if (booksUi.spread) renderMoveSpread(booksUi.facets, booksUi.spread);
   if (booksUi.story) renderStory(booksUi.story);
+  loadMoveLine();
   if (booksUi.rows) {
     booksUi.open = null;
     renderMovers(booksUi.rows);
@@ -2845,7 +3013,7 @@ function bindBooks() {
   });
 }
 
-const APP_TABS = ["market", "odesk", "books", "book", "available", "pattern", "value", "compare", "own"];
+const APP_TABS = ["market", "odesk", "books", "book", "available", "marketplace", "pattern", "value", "compare", "own"];
 
 function showTab(tab) {
   const name = String(tab || "");
@@ -2879,6 +3047,8 @@ function getUiState() {
       plate_type: $("av-type") ? $("av-type").value : "all",
       digits: $("av-digits") && $("av-digits").value ? Number($("av-digits").value) : null,
       q: $("av-q") ? $("av-q").value.trim() : "",
+      pattern: $("av-pattern") ? $("av-pattern").value : "",
+      category_id: $("av-category") && $("av-category").value ? Number($("av-category").value) : null,
       total: avState.total,
     },
     book: {
@@ -2889,6 +3059,7 @@ function getUiState() {
       year: $("book-year") ? $("book-year").value.trim() : "",
       channel: $("book-channel") ? $("book-channel").value : "",
       pattern: $("book-pattern") ? $("book-pattern").value : "",
+      category_id: $("book-category") && $("book-category").value ? Number($("book-category").value) : null,
       sort: $("book-sort") ? $("book-sort").value : "date",
       total: state.total,
     },
@@ -2900,7 +3071,7 @@ function getUiState() {
       year: marketUi.year === ALL_YEARS ? "all" : marketUi.year,
       month: marketUi.month,
       group_by: $("usage-group") ? $("usage-group").value : "digits",
-      metric: $("usage-metric") ? $("usage-metric").value : "aed",
+      metric: metricValue(),
       years: ((marketUi.tl && marketUi.tl.years) || []).map((y) => y.year),
     },
     estimate: {
@@ -2974,6 +3145,9 @@ async function searchUnsold(opts) {
   if (o.plate_type && kinds.includes(o.plate_type)) $("av-type").value = o.plate_type;
   $("av-digits").value = o.digits != null && o.digits !== "" ? String(o.digits) : "";
   $("av-q").value = o.q != null && o.q !== "" ? String(o.q).replace(/\D/g, "").slice(0, 5) : "";
+  const patterns = ["", ...BOOK_PATTERNS];
+  if ($("av-pattern")) $("av-pattern").value = patterns.includes(o.pattern || "") ? o.pattern || "" : "";
+  if ($("av-category")) $("av-category").value = o.category_id != null && o.category_id !== "" ? String(o.category_id) : "";
   avState.offset = 0;
   showTab("available");
   await loadAvailable();
@@ -3023,8 +3197,7 @@ async function filterMarket(opts) {
     syncGroupOptions();
     if (o.group_by && groups.includes(o.group_by) && $("usage-group")) $("usage-group").value = o.group_by;
     else if ($("usage-group")) $("usage-group").value = "digits";
-    if (o.metric === "aed" || o.metric === "n") $("usage-metric").value = o.metric;
-    else if ($("usage-metric")) $("usage-metric").value = "aed";
+    setMetric(o.metric === "n" ? "n" : "aed");
     await loadMarket({ force: true, timeline: true });
     await loadSeries();
     return {
@@ -3037,7 +3210,7 @@ async function filterMarket(opts) {
         year: "all",
         month: null,
         group_by: $("usage-group") ? $("usage-group").value : "digits",
-        metric: $("usage-metric") ? $("usage-metric").value : "aed",
+        metric: metricValue(),
       },
     };
   }
@@ -3085,7 +3258,7 @@ async function filterMarket(opts) {
     $("usage-group").value = o.group_by;
     marketUi.hidden = new Set();
   }
-  if (o.metric === "aed" || o.metric === "n") $("usage-metric").value = o.metric;
+  if (o.metric === "aed" || o.metric === "n") setMetric(o.metric);
   if (o.year != null && o.year !== "") {
     const years = (marketUi.tl && marketUi.tl.years) || [];
     const want = Number(o.year);
@@ -3114,7 +3287,7 @@ async function filterMarket(opts) {
       year: marketUi.year === ALL_YEARS ? "all" : marketUi.year,
       month: marketUi.month,
       group_by: $("usage-group").value,
-      metric: $("usage-metric").value,
+      metric: metricValue(),
     },
   };
 }
@@ -3126,7 +3299,15 @@ async function estimateFromApp(number, plateType, categoryId, targetDate) {
   $("plate-type").value = type;
   setSkin(type);
   if (type === "private" && categoryId != null && categoryId !== "") {
-    $("category").value = String(categoryId);
+    const sel = $("category");
+    // The list is built from unsold stock; a category priced from the sold book may not be in it.
+    if (![...sel.options].some((o) => o.value === String(categoryId))) {
+      const opt = document.createElement("option");
+      opt.value = String(categoryId);
+      opt.textContent = I18n.categoryTitle(Number(categoryId), "");
+      sel.appendChild(opt);
+    }
+    sel.value = String(categoryId);
     $("plate-cat-chip").textContent = String(categoryId);
   }
   if (targetDate != null && targetDate !== "") {
@@ -3173,6 +3354,22 @@ async function estimateFromApp(number, plateType, categoryId, targetDate) {
         }
       : {},
   };
+}
+
+/** Plate AI: the same as clicking Light or Dark in the top bar. */
+function setTheme(theme) {
+  const next = theme === "night" ? "night" : "paper";
+  const btn = document.querySelector(`.theme-seg[data-theme="${next}"]`);
+  if (btn) btn.click();
+  else {
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (e) {
+      /* ignore */
+    }
+    applyTheme();
+  }
+  return { ok: true, result: { theme: next } };
 }
 
 function setLanguage(lang) {
@@ -3344,32 +3541,21 @@ function renderCompareSide(side, s) {
 function deltaCell(label, d, isMoney) {
   if (!d) return "";
   const abs = Number(d.abs || 0);
-  const sign = abs > 0 ? "+" : abs < 0 ? "-" : "";
-  const shown = isMoney ? aed(Math.abs(abs)) : Math.abs(abs).toLocaleString();
+  const sign = abs > 0 ? "+" : abs < 0 ? "\u2212" : "";
+  const shown = isMoney ? aed(Math.abs(abs)) : Math.abs(abs).toLocaleString("en-AE");
   const cls = abs > 0 ? "is-up" : abs < 0 ? "is-down" : "";
+  const pct = d.pct == null || !Number.isFinite(Number(d.pct)) ? null : Number(d.pct);
+  const pctText =
+    pct == null
+      ? ""
+      : `<p class="delta-pct"><span aria-hidden="true">${pct > 0 ? "\u25B2" : pct < 0 ? "\u25BC" : "\u2022"}</span> ${t("compare_pct", {
+          pct: `\u2066${pct > 0 ? "+" : pct < 0 ? "\u2212" : ""}${Math.abs(pct).toLocaleString("en-AE", { maximumFractionDigits: 1 })}%\u2069`,
+        })}</p>`;
   return `<div class="kpi delta ${cls}">
     <p class="kpi-label">${label}</p>
-    <p class="kpi-value">${sign}${shown}</p>
+    <p class="kpi-value"><bdi>${sign}${shown}</bdi></p>
+    ${pctText}
   </div>`;
-}
-
-function mergeRows(aRows, bRows, keyOf, labelOf, valueOf) {
-  const map = new Map();
-  (aRows || []).forEach((r) => {
-    const k = keyOf(r);
-    map.set(k, { id: k, label: labelOf(r), a: valueOf(r), b: 0, n: Number(r.n) || 0 });
-  });
-  (bRows || []).forEach((r) => {
-    const k = keyOf(r);
-    const cur = map.get(k) || { id: k, label: labelOf(r), a: 0, b: 0, n: 0 };
-    cur.b = valueOf(r);
-    cur.n = Math.max(cur.n || 0, Number(r.n) || 0);
-    map.set(k, cur);
-  });
-  return [...map.values()].filter((r) => r.a || r.b).map((r) => {
-    if ((r.n || 0) < 25) return { ...r, a: 0, b: 0, thin: true };
-    return r;
-  });
 }
 
 function renderCompareCharts() {}
@@ -3525,8 +3711,13 @@ async function compareFromApp(opts) {
   if (o.a) compareUi.a = sideFromAction(o.a);
   if (o.b) compareUi.b = sideFromAction(o.b);
   compareUi.catalog = null;
+  // The first visit to Compare seeds "last year vs this year" after an await. Plate AI already
+  // chose both sides, so mark it seeded or that default overwrites them and cancels this load.
+  compareUi.seeded = true;
+  compareUi.data = null;
   showTab("compare");
   await loadCompare();
+  if (!compareUi.data) await loadCompare(); // a load that started on tab open finished last: run ours again
   const d = compareUi.data;
   if (!d) return { ok: false, error: $("compare-note").textContent || t("err_market") };
   return {
@@ -3789,11 +3980,14 @@ function flashPrefs(msg) {
 const App = {
   showTab,
   getUiState,
+  aed,
+  valuePlate,
   searchUnsold,
   searchSold,
   filterMarket,
   estimate: estimateFromApp,
   setLanguage,
+  setTheme,
   compare: compareFromApp,
   prefsSave: prefsSaveFromApp,
   prefsApply: applyPrefs,
@@ -3870,7 +4064,7 @@ async function boot() {
     if (!n) return;
     const type = $("plate-type").value;
     const cat = type === "classic" ? 0 : type === "motorcycle" ? 1 : $("category").value;
-    valuePlate(n, type, cat);
+    valuePlate(n, type, cat).catch(() => {});
   });
   $("book-filters").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -4021,6 +4215,8 @@ async function boot() {
         }
         if (marketUi.series) renderUsage();
       }
+      if ($("panel-books") && $("panel-books").classList.contains("is-on")) redrawBooks();
+      if ($("panel-odesk") && $("panel-odesk").classList.contains("is-on") && odeskUi.data) renderOdesk(odeskUi.data);
       if ($("panel-book").classList.contains("is-on")) {
         if (syncLimit(state)) loadLedger();
         else applyRowFit(state);

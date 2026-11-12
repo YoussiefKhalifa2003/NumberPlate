@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from datetime import date
 from typing import Any
 
@@ -278,7 +279,7 @@ def _apply_kind_mix(
     for kind, n in kind_mix.items():
         if n <= 0:
             continue
-        kind_q = {k: v for k, v in quotas.items() if k[0] == kind}
+        kind_q = {k: v for k, v in quotas.items() if k[0] == kind and v > 0}
         if not kind_q and not candidates.empty:
             lens = candidates.loc[candidates["plate_type"] == kind, "n_digits"]
             if not lens.empty:
@@ -340,11 +341,51 @@ def _shortlist(scored: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def _trim_for_pricing(short: pd.DataFrame, quotas: dict[tuple[str, int], int], n_lots: int) -> pd.DataFrame:
-    """Keep enough plates per mix bucket to fill seats and swap. Do not Estimate the whole shortlist."""
+def _trim_for_pricing(
+    short: pd.DataFrame,
+    quotas: dict[tuple[str, int], int],
+    n_lots: int,
+    prefer: list[str] | None = None,
+) -> pd.DataFrame:
+    """Keep enough plates per mix bucket to fill seats and swap. Do not Estimate the whole shortlist.
+
+    With asked-for patterns the score order runs premium to plain (a repdigit before a plain palindrome),
+    so taking its head would price only the dearest matches and the list could never come down to the
+    target. A spread along that order is priced instead, plus a few plain plates per bucket as backup."""
     if short.empty:
         return short
     reserve = max(8, (int(n_lots) + 3) // 4)
+    want = {p for p in (prefer or []) if p and p != "any"}
+    if want:
+        order = ["cheap_score", "tie_break"]
+        hit = short["plate_s"].map(lambda s: bool(_pattern_hits(s) & want))
+        seats: dict[str, int] = {}
+        for (ptype, _digits), q in quotas.items():
+            seats[str(ptype)] = seats.get(str(ptype), 0) + int(q)
+        parts = []
+        thin: set[str] = {k for k, n in seats.items() if n > 0}
+        # Per kind, so a fixed split (say 10 motorcycles) has motorcycle matches priced, not just privates.
+        for ptype, g in short[hit].groupby("plate_type", sort=False):
+            need = seats.get(str(ptype), 0) + reserve
+            size = need + need // 2
+            ordered = g.sort_values(order, ascending=[False, True])
+            if len(ordered) > size:
+                at = np.unique(np.linspace(0, len(ordered) - 1, num=size).round().astype(int))
+                ordered = ordered.iloc[at]
+            if len(ordered) >= need:
+                thin.discard(str(ptype))
+            parts.append(ordered)
+        # Plain plates as backup: a few per bucket, the usual amount where the matches run short.
+        for (ptype, digits), g in short[~hit].groupby(["plate_type", "n_digits"], sort=False):
+            quota = int(quotas.get((str(ptype), int(digits)), 0))
+            if quota <= 0:
+                continue
+            keep = max(quota + reserve, quota * 2, reserve) if str(ptype) in thin else reserve
+            parts.append(g.sort_values(order, ascending=[False, True]).head(keep))
+        if not parts:
+            return short.iloc[0:0]
+        both = pd.concat(parts, ignore_index=True)
+        return both.drop_duplicates(subset=["plate_type", "plate_number", "category_id"]).reset_index(drop=True)
     parts = []
     for (ptype, digits), g in short.groupby(["plate_type", "n_digits"], sort=False):
         quota = int(quotas.get((str(ptype), int(digits)), 0))
@@ -389,13 +430,32 @@ def _price_shortlist(short: pd.DataFrame, on_stage: Any | None = None) -> pd.Dat
     return pd.DataFrame(rows)
 
 
-def _optimize(packed: pd.DataFrame, priced: pd.DataFrame, target: int, lock_kind: bool = False) -> pd.DataFrame:
-    """Swap lots so the mid total sits nearer the sales target, keeping mix when we can."""
+def _wanted(row: dict[str, Any], want: set[str]) -> bool:
+    return bool(want) and bool(_pattern_hits(_row_plate_s(row)) & want)
+
+
+def _optimize(
+    packed: pd.DataFrame,
+    priced: pd.DataFrame,
+    target: int,
+    lock_kind: bool = False,
+    prefer: list[str] | None = None,
+) -> pd.DataFrame:
+    """Swap lots so the mid total sits nearer the sales target, keeping mix when we can.
+
+    A plate with an asked-for pattern is never swapped out for one without it: the patterns are the
+    user's instruction, the target is a goal the list may miss."""
     if packed.empty or priced.empty:
         return packed
     chosen = packed.to_dict("records")
     used = {r["uid"] for r in chosen}
     unused = [r for r in priced.to_dict("records") if r["uid"] not in used]
+    want = {p for p in (prefer or []) if p and p != "any"}
+    if want:
+        for r in chosen:
+            r["_want"] = _wanted(r, want)
+        for r in unused:
+            r["_want"] = _wanted(r, want)
     target_i = int(target)
     close = max(25_000, int(target_i * 0.015))
 
@@ -412,6 +472,8 @@ def _optimize(packed: pd.DataFrame, priced: pd.DataFrame, target: int, lock_kind
             for j, b in enumerate(unused):
                 if lock_kind and a["plate_type"] != b["plate_type"]:
                     continue
+                if want and a.get("_want") and not b.get("_want"):
+                    continue
                 new = cur - int(a["mid"]) + int(b["mid"])
                 new_gap = abs(target_i - new)
                 if new_gap >= gap:
@@ -425,7 +487,10 @@ def _optimize(packed: pd.DataFrame, priced: pd.DataFrame, target: int, lock_kind
             break
         _, i, j = best
         chosen[i], unused[j] = unused[j], chosen[i]
-    return pd.DataFrame(chosen)
+    out = pd.DataFrame(chosen)
+    if "_want" in out.columns:
+        out = out.drop(columns=["_want"])
+    return out
 
 
 def _filter_sold(sold: pd.DataFrame, plate_type: str, month: int | None) -> pd.DataFrame:
@@ -444,12 +509,25 @@ def historic_hint(month: int | None = None, plate_type: str = "all", auction_dat
     n = int(len(slice_))
     avg = 0
     n_auctions = 0
+    by_year: list[dict[str, Any]] = []
     if n:
         m = slice_["sale_value"].mean()
         avg = int(round(float(m))) if pd.notna(m) else 0
         if "auction_number" in slice_.columns:
             n_auctions = int(slice_["auction_number"].nunique())
+        for year, g in slice_.groupby(slice_["sale_date"].dt.year):
+            by_year.append(
+                {
+                    "year": int(year),
+                    "n": int(len(g)),
+                    "mean": int(round(float(g["sale_value"].mean()))),
+                    "total": int(g["sale_value"].sum()),
+                    "n_auctions": int(g["auction_number"].nunique()) if "auction_number" in g.columns else 0,
+                }
+            )
+        by_year.sort(key=lambda r: r["year"], reverse=True)
     return {
+        "by_year": by_year,
         "month": params["month"],
         "auction_date": params["auction_date"],
         "plate_type": params["plate_type"],
@@ -458,6 +536,145 @@ def historic_hint(month: int | None = None, plate_type: str = "all", auction_dat
         "median": avg,
         "n_auctions": n_auctions,
         "thin": n < THIN_SALES,
+    }
+
+
+_CTX: dict[str, Any] = {}
+_CTX_LOCK = threading.Lock()
+
+
+def _ctx_base() -> dict[str, Any]:
+    """Pattern masks over the saleable stock and the sold book, built once per loaded file set.
+
+    Patterns use the builder's own test (_pattern_hits), so a count on the page is what the builder can draw on."""
+    _, sold, inv = load_artifacts()
+    key = (id(inv), len(inv), id(sold), len(sold))
+    if _CTX.get("key") == key:
+        return _CTX["base"]
+    with _CTX_LOCK:
+        if _CTX.get("key") == key:
+            return _CTX["base"]
+        return _ctx_build(key, sold, inv)
+
+
+def _ctx_build(key: tuple, sold: pd.DataFrame, inv: pd.DataFrame) -> dict[str, Any]:
+    pool = _pool(inv, "all")
+    stock_hits = pool["plate_number"].astype("int64").astype(str).map(_pattern_hits)
+    sold_hits = sold["plate_number"].astype("int64").astype(str).map(_pattern_hits)
+    base = {
+        "stock_kind": pool["plate_type"].astype(str).to_numpy(),
+        "stock_masks": {p: stock_hits.map(lambda h, p=p: p in h).to_numpy() for p in VALID_PATTERNS},
+        "sold": sold,
+        "sold_kind": sold["plate_type"].astype(str).to_numpy(),
+        "sold_masks": {p: sold_hits.map(lambda h, p=p: p in h).to_numpy() for p in VALID_PATTERNS},
+    }
+    _CTX.update(key=key, base=base)
+    return base
+
+
+def _mean(values: pd.Series) -> int | None:
+    """Average sale, the figure the rest of the desk quotes (saleAvg prefers the mean)."""
+    if values.empty:
+        return None
+    m = values.mean()
+    return int(round(float(m))) if pd.notna(m) else None
+
+
+def strategy_context(plate_type: str = "all", prefer: Any = None) -> dict[str, Any]:
+    """What each step of the wizard decides on, honestly labeled, for every kind at once:
+
+    kinds              - saleable stock, sales in the last 12 months of the sold book, their average
+    by_kind[k].patterns - stock of kind k with the pattern, sales on file with it, their average
+    by_kind[k].picked   - the chosen patterns together: stock that matches any of them, and their sales
+    by_kind[k].auctions - the latest auction nights for kind k (lots sold and money), newest first
+    """
+    kind = str(plate_type or "all").strip().lower()
+    if kind not in KIND_SET:
+        raise StrategyError("Kind must be all, private, classic, or motorcycle")
+    out: dict[str, Any] = {}
+    by_kind: dict[str, Any] = {}
+    for k in ("all", *KINDS):
+        one = _kind_context(k, prefer)
+        by_kind[k] = {"patterns": one["patterns"], "picked": one["picked"], "auctions": one["auctions"]}
+        out = one
+    return {
+        "plate_type": kind,
+        "as_of": out["as_of"],
+        "since": out["since"],
+        "kinds": out["kinds"],
+        "by_kind": by_kind,
+    }
+
+
+def _kind_context(kind: str, prefer: Any) -> dict[str, Any]:
+    from .dashboard import auction_catalog
+
+    want = [p for p in _parse_prefer(prefer) if p in VALID_PATTERNS]
+    base = _ctx_base()
+    sold = base["sold"]
+    last = pd.Timestamp(sold["sale_date"].max())
+    start = last - pd.DateOffset(months=12)
+    recent = (sold["sale_date"] > start).to_numpy()
+    values = sold["sale_value"]
+
+    def kind_mask(arr, k):
+        return arr == k if k != "all" else np.ones(len(arr), dtype=bool)
+
+    kinds: dict[str, Any] = {}
+    for k in ("all", *KINDS):
+        sm = kind_mask(base["sold_kind"], k) & recent
+        kinds[k] = {
+            "stock": int(kind_mask(base["stock_kind"], k).sum()),
+            "sold_12m": int(sm.sum()),
+            "avg_12m": _mean(values[sm]),
+        }
+    stock_k = kind_mask(base["stock_kind"], kind)
+    sold_k = kind_mask(base["sold_kind"], kind)
+    patterns: dict[str, Any] = {}
+    for p in VALID_PATTERNS:
+        sm = base["sold_masks"][p] & sold_k
+        patterns[p] = {
+            "stock": int((base["stock_masks"][p] & stock_k).sum()),
+            "sold": int(sm.sum()),
+            "avg": _mean(values[sm]),
+        }
+    picked = None
+    if want:
+        any_stock = np.zeros(len(stock_k), dtype=bool)
+        any_sold = np.zeros(len(sold_k), dtype=bool)
+        for p in want:
+            any_stock |= base["stock_masks"][p]
+            any_sold |= base["sold_masks"][p]
+        sm = any_sold & sold_k
+        picked = {
+            "patterns": want,
+            "stock": int((any_stock & stock_k).sum()),
+            # Per kind too: with a fixed split each kind's seats can only take that kind's matches.
+            "stock_by_kind": {k: int((any_stock & (base["stock_kind"] == k)).sum()) for k in KINDS},
+            "sold": int(sm.sum()),
+            "avg": _mean(values[sm]),
+        }
+    nights_cache = base.setdefault("nights", {})
+    if kind not in nights_cache:
+        nights_cache[kind] = [
+            {
+                "auction_number": int(r.get("auction_number") or 0),
+                "date": r.get("date"),
+                "n": int(r.get("n") or 0),
+                "total": int(r.get("total") or 0),
+                "avg": int(r.get("mean") or 0),
+            }
+            for r in auction_catalog(kind)[:6]
+        ]
+    nights = nights_cache[kind]
+    return {
+        "plate_type": kind,
+        "as_of": str(last.date()),
+        "since": str((start + pd.Timedelta(days=1)).date()),
+        "kinds": kinds,
+        "patterns": patterns,
+        "picked": picked,
+        "auctions": nights,
     }
 
 
@@ -477,8 +694,12 @@ def _largest_remainder(shares: dict[tuple[str, int], float], n_lots: int) -> dic
     q = {k: int(math.floor(raw[k])) for k in keys}
     leftover = n_lots - sum(q.values())
     order = sorted(keys, key=lambda k: (raw[k] - q[k], k[0], k[1]), reverse=True)
-    for k in order[: max(leftover, 0)]:
-        q[k] += 1
+    # Round the buckets as often as needed: with all-zero shares the leftover can exceed the bucket count.
+    i = 0
+    while leftover > 0 and order:
+        q[order[i % len(order)]] += 1
+        leftover -= 1
+        i += 1
     return q
 
 
@@ -500,6 +721,8 @@ def _pack(
     quotas: dict[tuple[str, int], int],
     n_lots: int,
     prefer: list[str] | None = None,
+    lock_kind: bool = False,
+    target: int | None = None,
 ) -> pd.DataFrame:
     if priced.empty or n_lots <= 0:
         return priced.iloc[0:0]
@@ -507,6 +730,14 @@ def _pack(
     picked_idx: list[int] = []
     used: set[int] = set()
     want = [p for p in (prefer or []) if p and p != "any"]
+    if want:
+        if target:
+            # Seat first the matches whose value is nearest what each lot has to bring in.
+            per_lot = float(target) / float(n_lots)
+            gap = (ranked["mid"].astype(float) - per_lot).abs()
+            ranked = ranked.assign(_gap=gap).sort_values(["_gap", "cheap_score", "tie_break"], ascending=[True, False, True])
+            ranked = ranked.drop(columns=["_gap"])
+        return _pack_preferred(ranked, quotas, n_lots, want, lock_kind)
     if len(want) > 1:
         cap = max(1, math.ceil(n_lots / len(want)) + 1)
     elif not want:
@@ -550,6 +781,22 @@ def _pack(
         if got < quota:
             try_take(bucket.index, use_cap=False, limit=quota - got)
 
+    if lock_kind:
+        # A fixed split is a promise per kind: a length bucket that ran dry hands its seats to the
+        # same kind's other lengths before any other kind may take them.
+        seats: dict[str, int] = {}
+        for (ptype, _digits), q in quotas.items():
+            seats[str(ptype)] = seats.get(str(ptype), 0) + int(q)
+        for kind, n in seats.items():
+            have = sum(1 for i in picked_idx if str(ranked.loc[i, "plate_type"]) == kind)
+            if n - have <= 0:
+                continue
+            same = ranked[(ranked["plate_type"] == kind) & ~ranked.index.isin(used)]
+            try_take(same.index, use_cap=True, limit=n - have)
+            have = sum(1 for i in picked_idx if str(ranked.loc[i, "plate_type"]) == kind)
+            if n - have > 0:
+                same = ranked[(ranked["plate_type"] == kind) & ~ranked.index.isin(used)]
+                try_take(same.index, use_cap=False, limit=n - have)
     if len(picked_idx) < n_lots:
         rest = ranked.loc[~ranked.index.isin(used)]
         try_take(rest.index, use_cap=True)
@@ -560,6 +807,113 @@ def _pack(
     if not picked_idx:
         return priced.iloc[0:0]
     return priced.loc[picked_idx].copy()
+
+
+def _uid_series(df: pd.DataFrame) -> pd.Series:
+    return (
+        df["plate_type"].astype(str)
+        + ":"
+        + df["plate_number"].astype("int64").astype(str)
+        + ":"
+        + df["category_id"].astype("int64").astype(str)
+    )
+
+
+def _more_wanted(short: pd.DataFrame, already: pd.DataFrame, want: set[str], under: bool, k: int) -> pd.DataFrame:
+    """Unpriced shortlist plates with an asked-for pattern, from the premium end when the list is under
+    its target and from the plain end when it is over."""
+    if short.empty or k <= 0:
+        return short.iloc[0:0]
+    hit = short["plate_s"].map(lambda s: bool(_pattern_hits(s) & want))
+    pool = short[hit]
+    if pool.empty:
+        return pool
+    have = set(_uid_series(already)) if not already.empty else set()
+    pool = pool[~_uid_series(pool).isin(have)]
+    return pool.sort_values(["cheap_score", "tie_break"], ascending=[not under, True]).head(int(k))
+
+
+def _pack_preferred(
+    ranked: pd.DataFrame,
+    quotas: dict[tuple[str, int], int],
+    n_lots: int,
+    want: list[str],
+    lock_kind: bool,
+) -> pd.DataFrame:
+    """The user named patterns: those plates take the seats first, then the rest.
+
+    1. Each length bucket fills its share from plates with an asked-for pattern.
+    2. Seats a bucket could not fill that way go to asked-for plates of other lengths
+       (same kind when the user fixed a kind split).
+    3. Only then plates without those patterns, buckets under their share first.
+    With two or more patterns a soft cap keeps one from taking every seat while the others have stock."""
+    want_set = set(want)
+    cap = max(1, math.ceil(n_lots / len(want)) + 1) if len(want) > 1 else n_lots
+    hits = {int(i): _pattern_hits(_row_plate_s(ranked.loc[i])) for i in ranked.index}
+    primary = {i: _primary_pattern(h, want) for i, h in hits.items()}
+    wanted = {i: bool(h & want_set) for i, h in hits.items()}
+    ptype_of = {int(i): str(t) for i, t in ranked["plate_type"].items()}
+    digits_of = {int(i): int(d) for i, d in ranked["n_digits"].items()}
+    picked: list[int] = []
+    used: set[int] = set()
+    pat_counts: dict[str, int] = {}
+    kind_seats: dict[str, int] | None = None
+    if lock_kind:
+        kind_seats = {}
+        for (ptype, _digits), q in quotas.items():
+            kind_seats[ptype] = kind_seats.get(ptype, 0) + int(q)
+    kind_used: dict[str, int] = {}
+
+    def bucket_count(ptype: str, digits: int) -> int:
+        return sum(1 for i in picked if ptype_of[i] == ptype and digits_of[i] == digits)
+
+    def take(indices, *, use_cap: bool, only_wanted: bool, limit: int | None = None, kind_limit: bool = False) -> None:
+        got = 0
+        for idx in indices:
+            if len(picked) >= n_lots or (limit is not None and got >= limit):
+                return
+            i = int(idx)
+            if i in used or (only_wanted and not wanted[i]):
+                continue
+            kind = ptype_of[i]
+            if kind_limit and kind_seats is not None and kind_used.get(kind, 0) >= kind_seats.get(kind, 0):
+                continue
+            pat = primary[i]
+            if use_cap and pat and pat_counts.get(pat, 0) >= cap:
+                continue
+            picked.append(i)
+            used.add(i)
+            got += 1
+            kind_used[kind] = kind_used.get(kind, 0) + 1
+            if pat:
+                pat_counts[pat] = pat_counts.get(pat, 0) + 1
+
+    buckets = {
+        key: ranked[(ranked["plate_type"] == key[0]) & (ranked["n_digits"] == key[1])].index
+        for key, q in quotas.items()
+        if q > 0
+    }
+    for key, idx in buckets.items():
+        take(idx, use_cap=True, only_wanted=True, limit=quotas[key])
+        short = quotas[key] - bucket_count(*key)
+        if short > 0:
+            take(idx, use_cap=False, only_wanted=True, limit=short)
+    take(ranked.index, use_cap=True, only_wanted=True, kind_limit=True)
+    take(ranked.index, use_cap=False, only_wanted=True, kind_limit=True)
+    for key, idx in buckets.items():
+        short = quotas[key] - bucket_count(*key)
+        if short > 0:
+            take(idx, use_cap=True, only_wanted=False, limit=short, kind_limit=True)
+            short = quotas[key] - bucket_count(*key)
+            if short > 0:
+                take(idx, use_cap=False, only_wanted=False, limit=short, kind_limit=True)
+    take(ranked.index, use_cap=True, only_wanted=False, kind_limit=True)
+    take(ranked.index, use_cap=False, only_wanted=False, kind_limit=True)
+    # Last resort, a kind with no stock left: any plate rather than a short list.
+    take(ranked.index, use_cap=False, only_wanted=False)
+    if not picked:
+        return ranked.iloc[0:0]
+    return ranked.loc[picked].copy()
 
 
 def _digits_phrase(n: int, ar: bool) -> str:
@@ -659,6 +1013,7 @@ def plan_lots(
     kind_mix: dict[str, int] | None = None,
     prefer_patterns: list[str] | None = None,
     on_stage: Any | None = None,
+    exclude: list[str] | None = None,
 ) -> dict[str, Any]:
     def note(stage: str, **extra: Any) -> None:
         if on_stage:
@@ -680,6 +1035,11 @@ def plan_lots(
     _, sold, inv = load_artifacts()
     historic = historic_hint(params["month"], params["plate_type"], params["auction_date"])
     pool = _pool(inv, params["plate_type"])
+    # Plates the user removed from an earlier list stay off; their seats go to other plates.
+    skip = {str(x).strip() for x in (exclude or []) if str(x).strip()}
+    if skip and not pool.empty:
+        uid = pool["plate_type"].astype(str) + ":" + pool["plate_number"].astype(int).astype(str) + ":" + pool["category_id"].astype(int).astype(str)
+        pool = pool[~uid.isin(skip)]
     note("stock", n=int(len(pool)))
     if pool.empty:
         return _empty_plan(params, historic, True)
@@ -690,11 +1050,31 @@ def plan_lots(
     quotas, used_all_year = _quotas_for(sold, params["plate_type"], params["month"], params["n_lots"], short)
     quotas = _apply_kind_mix(quotas, kind_split, short)
     note("mix")
-    to_price = _trim_for_pricing(short, quotas, params["n_lots"])
+    to_price = _trim_for_pricing(short, quotas, params["n_lots"], prefer)
     priced = _price_shortlist(to_price, on_stage=on_stage)
     note("price", done=int(len(to_price)), of=int(len(to_price)))
-    packed = _pack(priced, quotas, params["n_lots"], prefer)
-    packed = _optimize(packed, priced, params["target_aed"], lock_kind=bool(kind_split))
+    packed = _pack(priced, quotas, params["n_lots"], prefer, lock_kind=bool(kind_split), target=params["target_aed"])
+    packed = _optimize(packed, priced, params["target_aed"], lock_kind=bool(kind_split), prefer=prefer)
+    want_set = {p for p in prefer if p and p != "any"}
+    if want_set and not packed.empty:
+        total = int(packed["mid"].sum())
+        target_i = int(params["target_aed"])
+        if abs(total - target_i) > max(25_000, int(target_i * 0.10)):
+            # Far off with the patterns kept: price more matches from the side that moves the total
+            # toward the target (premium when under, plain when over), then swap again.
+            k = int(params["n_lots"]) + max(8, (int(params["n_lots"]) + 3) // 4)
+            more = _more_wanted(short, to_price, want_set, under=total < target_i, k=k)
+            if not more.empty:
+                base_n = int(len(to_price))
+
+                def on_more(ev: dict[str, Any]) -> None:
+                    if on_stage and ev.get("stage") == "price":
+                        on_stage({**ev, "done": base_n + int(ev.get("done", 0)), "of": base_n + int(ev.get("of", 0))})
+
+                extra = _price_shortlist(more, on_stage=on_more if on_stage else None)
+                if not extra.empty:
+                    priced = pd.concat([priced, extra], ignore_index=True).drop_duplicates(subset=["uid"]).reset_index(drop=True)
+                    packed = _optimize(packed, priced, target_i, lock_kind=bool(kind_split), prefer=prefer)
     if packed.empty:
         return _empty_plan(params, historic, used_all_year)
     packed = packed.sort_values("mid", ascending=False)
@@ -747,6 +1127,13 @@ def plan_lots(
         for (a, b), v in sorted(mix_map.items(), key=lambda kv: (kv[0][0], kv[0][1]))
     ]
     mid_total = int(sum(r["mid"] for r in rows))
+    want = {p for p in prefer if p and p != "any"}
+    prefer_hits = sum(1 for r in rows if want and (_pattern_hits(_row_plate_s(r)) & want)) if want else None
+    prefer_stock = None
+    if want and prefer_hits is not None and prefer_hits < len(rows):
+        # Short of matches: say how many the stock holds, so "only 33 of 40" has its reason next to it.
+        plate_s = pool["plate_number"].astype("int64").astype(str)
+        prefer_stock = int(plate_s.map(lambda s: bool(_pattern_hits(s) & want)).sum())
     return {
         "plate_type": params["plate_type"],
         "month": params["month"],
@@ -757,6 +1144,9 @@ def plan_lots(
         "lang": params["lang"],
         "kind_mix": kind_split,
         "prefer_patterns": prefer,
+        # How many lots carry an asked-for pattern; the window says it when it is not all of them.
+        "prefer_hits": prefer_hits,
+        "prefer_stock": prefer_stock,
         "mid_total": mid_total,
         "shortfall": mid_total < params["target_aed"],
         "overshoot": mid_total > int(params["target_aed"] * 1.12),

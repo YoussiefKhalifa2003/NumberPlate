@@ -10,8 +10,9 @@ from typing import Any, Protocol
 import httpx
 
 DEFAULT_URL = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen3:14b"
-FALLBACK_MODELS = ("qwen3:8b", "qwen3-vl:8b")
+# plate-ai is qwen3:8b with the desk's QLoRA adapter (training/). Without it, the base model still works.
+DEFAULT_MODEL = "plate-ai"
+FALLBACK_MODELS = ("qwen3:8b", "qwen3:14b")
 
 # ASSISTANT_LLM=rules (default) never talks to a model. ASSISTANT_LLM=ollama uses the local GPU.
 RULES_MODE = "rules"
@@ -39,6 +40,9 @@ _SMALLTALK_REPLY = {
 
 class RulesLLM:
     """No model. The rule extractors already produce every action; this only greets back."""
+
+    handles_uncovered = False
+    prompt_style = "full"
 
     def plan(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]:
         last_user = next((m.get("content") or "" for m in reversed(messages) if m.get("role") == "user"), "")
@@ -70,9 +74,11 @@ def default_llm() -> "LLM":
 
 
 class FakeLLM:
-    def __init__(self, responses: list[dict[str, Any]] | None = None):
+    def __init__(self, responses: list[dict[str, Any]] | None = None, *, handles_uncovered: bool = False):
         self.responses = list(responses or [])
         self.calls: list[list[dict[str, str]]] = []
+        self.handles_uncovered = handles_uncovered
+        self.prompt_style = "full"
 
     def plan(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(messages)
@@ -88,12 +94,36 @@ class OllamaError(RuntimeError):
     pass
 
 
+def _env_num(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
 class OllamaClient:
-    def __init__(self, base_url: str | None = None, model: str | None = None, timeout: float = 120.0):
+    # The rules answer most turns in milliseconds; the model takes the ones they could not read.
+    handles_uncovered = True
+
+    def __init__(self, base_url: str | None = None, model: str | None = None, timeout: float | None = None):
         self.base_url = (base_url or os.environ.get("OLLAMA_URL") or DEFAULT_URL).rstrip("/")
         self.model = model or os.environ.get("ASSISTANT_MODEL") or DEFAULT_MODEL
-        self.timeout = timeout
+        self.timeout = timeout if timeout is not None else _env_num("ASSISTANT_TIMEOUT", 25.0)
+        self.num_predict = int(_env_num("ASSISTANT_NUM_PREDICT", 400))
         self._resolved: str | None = None
+
+    @property
+    def prompt_style(self) -> str:
+        """The fine-tuned model was trained on the compact prompt; a base model reads the long one."""
+        forced = (os.environ.get("ASSISTANT_PROMPT") or "").strip().lower()
+        if forced in ("compact", "full"):
+            return forced
+        if not self._resolved:
+            try:
+                self._resolved = self.resolve_model()
+            except OllamaError:
+                return "full"
+        return "compact" if str(self._resolved).startswith("plate-ai") else "full"
 
     def _client(self) -> httpx.Client:
         return httpx.Client(base_url=self.base_url, timeout=self.timeout)
@@ -133,7 +163,17 @@ class OllamaClient:
         except OllamaError:
             return {"ok": False, "detail": "assistant_offline", "model": self.model, "models": []}
         model = self.resolve_model(names)
-        return {"ok": True, "model": model, "models": names}
+        return {"ok": True, "model": model, "models": names, "tuned": str(model).startswith("plate-ai")}
+
+    def warm(self) -> None:
+        """Load the model into GPU memory so the first real question does not wait for it."""
+        try:
+            model = self._resolved or self.resolve_model()
+            self._resolved = model
+            with self._client() as c:
+                c.post("/api/generate", json={"model": model, "prompt": "", "keep_alive": "30m"})
+        except Exception:
+            return
 
     def plan(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]:
         model = self._resolved
@@ -143,13 +183,20 @@ class OllamaClient:
             except OllamaError:
                 raise
             self._resolved = model
+        # The tuned model learned the exact shape, so plain JSON mode is enough. A full schema grammar
+        # over the 28-way action union corrupts its action names (measured: 38% -> ~80% right with
+        # "json"). The server validates every action and the topic itself. A base model still needs
+        # the schema to know the argument shapes.
+        tuned = str(model).startswith("plate-ai")
         body = {
             "model": model,
             "messages": messages,
             "stream": False,
             "think": False,
             "keep_alive": "30m",
-            "format": schema,
+            "format": "json" if tuned else schema,
+            # Without a cap a small model can loop inside the JSON until the timeout.
+            "options": {"num_predict": self.num_predict, "temperature": 0.1, "num_ctx": 8192},
         }
         try:
             with self._client() as c:

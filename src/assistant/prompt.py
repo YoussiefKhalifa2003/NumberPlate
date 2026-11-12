@@ -93,6 +93,7 @@ ACK = {
         "export": "Saved the file.",
         "estimate": "Here's the estimate.",
         "language": "Switched.",
+        "theme": "Done, the look is switched.",
         "done": "Done.",
         "confirm_again": "Here's the list again.",
         "compare": "Here's the comparison.",
@@ -108,6 +109,7 @@ ACK = {
         "export": "حفظت الملف.",
         "estimate": "هذا هو التقدير.",
         "language": "حوّلت اللغة.",
+        "theme": "تم، غيّرت المظهر.",
         "done": "ماشي.",
         "confirm_again": "هذه هي القائمة مجدداً.",
         "compare": "هذه هي المقارنة.",
@@ -160,13 +162,13 @@ def screen_playbook(tab: str | None) -> str:
             "A bare kind with no filter words still belongs to Auction strategy (this is the home screen)."
         ),
         "available": (
-            "Screen: Unsold. Follow-ups change this list with unsold.search (kind, digit length, or an exact plate). "
+            "Screen: Unsold. Follow-ups change this list with unsold.search (kind, digit length, pattern, category, or an exact plate). "
             "A lone number or \"try 555\" is the plate field. Search is exact match. "
             "\"How many\" counts the current filters via data.count_unsold."
         ),
         "book": (
             "Screen: Past sales. Follow-ups change this list with sold.search "
-            "(plate, auction, year, live/electronic, pattern, sort). A lone number is the plate. "
+            "(plate, auction, year, live/electronic, pattern, category, sort). A lone number is the plate. "
             "\"How many\" counts matching sales via data.count_sold."
         ),
         "value": (
@@ -332,3 +334,60 @@ Current UI state:
 Extracted from this user turn (rules, not guesses):
 {json.dumps(entities, ensure_ascii=False, default=str)}
 """
+
+
+_TAB_NAMES = (
+    "market=Auction Dashboard, book=Past sales, available=Unsold, value=Estimate, compare=Compare, "
+    "pattern=Auction strategy, odesk=Ownership Dashboard, books=Transfers Dashboard, own=Ownership (mulkiya)"
+)
+
+
+def _compact_ui(ui_state: dict[str, Any]) -> str:
+    """Only what changes the answer: the screen, its filters, the strategy form, saved prefs."""
+    keep: dict[str, Any] = {"tab": ui_state.get("tab")}
+    tab = str(ui_state.get("tab") or "")
+    for key in (tab, "strategy", "prefs"):
+        val = ui_state.get(key)
+        if isinstance(val, dict) and val:
+            keep[key] = {k: v for k, v in val.items() if v not in (None, "", [], {}, "all")}
+    if ui_state.get("visible_summary"):
+        keep["visible_summary"] = str(ui_state.get("visible_summary"))[:300]
+    if isinstance(ui_state.get("last_query"), dict):
+        keep["last_chart"] = ui_state["last_query"]  # "and 2024?" refers to this
+    return json.dumps(keep, ensure_ascii=False, default=str)[:1100]
+
+
+def compact_prompt(
+    ui_state: dict[str, Any],
+    entities: dict[str, Any],
+    lang: str,
+    missing: list[str],
+    filling_strategy: bool = False,
+) -> str:
+    """Short system prompt for the fine-tuned plate-ai model. Training uses this exact text."""
+    from .knowledge import TOPICS
+
+    lang_name = "Arabic (Gulf-leaning MSA)" if lang == "ar" else "English"
+    actions = "; ".join(t["name"] for t in TOOLS)
+    topics = "; ".join(f"{t.id}={t.title['en']}" for t in TOPICS)
+    hints = {k: v for k, v in entities.items() if v not in (None, False, "", [], {})}
+    wizard = ""
+    if filling_strategy and missing:
+        wizard = f"\nAuction strategy is being filled. Missing next: {missing[0]}. Ask only for that."
+    return (
+        "You are Plate AI on the NumberPlate desk (Abu Dhabi number plate auctions). "
+        "You drive the site with JSON actions and answer in one or two short, warm sentences.\n"
+        f"Reply in {lang_name}. Never invent plates, prices, counts, dates, or tabs; numbers come from tools.\n"
+        "Search is an exact plate number. Do not build or export unless the user clearly said so.\n"
+        "If they ask how, why, or what about the desk, set `topic` and keep `reply` short; the server adds the answer.\n"
+        "Show or draw: 'show/open/filter/take me' changes the page (navigate, market.filter, sold.search, unsold.search, compare.show); "
+        "a question about numbers ('how did', 'how much', 'which sells', 'compare', 'trend') uses data.* tools and is drawn in the chat. "
+        "A follow-up like 'and 2024?' redraws last_chart with the new value.\n"
+        "If the request is unclear, emit no actions and ask one short question in `ask`.\n"
+        f"Tabs: {_TAB_NAMES}.\n"
+        f"Actions: {actions}.\n"
+        f"Topics: {topics}.\n"
+        f"Screen now: {_compact_ui(ui_state)}\n"
+        f"Rule hints: {json.dumps(hints, ensure_ascii=False, default=str)[:600]}"
+        f"{wizard}"
+    )

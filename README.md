@@ -8,7 +8,7 @@ The desk does three jobs:
 - **Read the market** as medians, counts, and comparisons. Nothing on those charts is a bid or a reserve.
 - **Run an ownership request** whose price is a sample average, not the auction model.
 
-The interface is English and Arabic, with a light theme and a dark theme. A session lives in the browser and expires after eight hours of inactivity.
+The interface is English and Arabic, with a light theme and a dark theme. People sign in with their own account. A session is an HttpOnly cookie that ends after eight hours of inactivity, or after 30 days with "Keep me signed in".
 
 **Typical** always means the **median**. Half of the sales in view were higher, and half were lower.
 
@@ -26,12 +26,41 @@ py -3.12 -m uvicorn app:app --host 0.0.0.0 --port 8766
 | Address | Page |
 | --- | --- |
 | http://127.0.0.1:8766/ | Landing |
-| http://127.0.0.1:8766/signin | Sign-in. The session is stored in the browser. |
+| http://127.0.0.1:8766/signin | Sign in, create an account, or reset a password. |
 | http://127.0.0.1:8766/app | The desk |
 
 `0.0.0.0` is what makes the desk reachable from other machines on the network. `python app.py` serves the same app on port **8765**.
 
 Static files are read from disk. HTML is sent with `Cache-Control: no-store`. After a pull, refresh the desk if a script looks old. Script URLs carry a version query so a changed file is fetched again.
+
+---
+
+## Accounts
+
+Everything except the landing page, the sign-in page, and `/api/meta` needs a signed-in account. `/app` sends a visitor without a session to `/signin`; an API call without one gets `401`.
+
+- **Create account.** Name, optional organisation, email, and a password of 8 or more characters with a letter and a number. The **first account on a fresh desk becomes the administrator.** Every later sign-up is a Company account.
+- **Roles.** The administrator opens the account menu (bottom of the sidebar) → **Manage users** and sets each person's role: Company, Evaluator, Committee seat 1…N (one seat per member, so one person cannot cast every vote), Director General, or ITC admin. An account can be turned off, which signs it out at once. The desk always keeps one active administrator.
+- **Forgot password.** The person enters their email and gets a 6-digit code that works once and expires in 15 minutes. Five wrong codes kill it. The form answers the same way whether or not the email has an account.
+- **Email.** The administrator connects a mailbox under account menu → **Email settings**, then uses **Send test** to check a Gmail and an Outlook inbox. Codes reach any inbox; the setting only decides which mailbox sends them.
+  - **Gmail / Google Workspace:** the Gmail address and a 16-character App Password (turn on 2-Step Verification, then myaccount.google.com/apppasswords). The normal password is refused.
+  - **Microsoft 365 / Outlook:** an Entra app registration with the Microsoft Graph **Mail.Send** application permission and admin consent: tenant ID, client ID, client secret value, and the sending mailbox. Graph is used because Exchange Online turns password SMTP off by default from December 2026.
+  - **Other SMTP:** host, port, STARTTLS / SSL / none, login, from address (for an ITC relay).
+  - Settings live in the accounts database. Secrets are never sent back to the browser. `SMTP_HOST` (with `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS=0`) still works when nothing is chosen on the page.
+  - With no mailbox, or when a send fails, the message goes to `data/auth/outbox.jsonl` and the server log, the reset screen tells the person to ask their administrator, and the Email tab shows the last error.
+- **Lockout.** Five wrong passwords lock the account for 15 minutes.
+- **Change password.** Account menu → Change password. Other devices on that account are signed out.
+- **Storage.** `data/auth/accounts.sqlite3` is a SQLite database with four tables: `users` (scrypt password hashes), `sessions` (token hashes), `resets` (code hashes), and `settings` (the mail connection). The folder is not in git; back it up with the rest of `data/`. `PLATE_AUTH_DIR` moves it.
+
+Operator commands, for when nobody can sign in as administrator:
+
+```bash
+py -3.12 -m src.auth users
+py -3.12 -m src.auth set-role someone@example.com admin
+py -3.12 -m src.auth set-password someone@example.com
+```
+
+`PLATE_AUTH=off` turns the sign-in gate off. The test suite uses it so API tests can switch roles with `X-Mulkiya-Role`; the Playwright walkthroughs in `tests/test_*_ui.py` only run against a desk started that way on :8766 (with sign-in off, `/api/auth/me` answers `{"user": null, "auth": "off"}` so the page keeps its local session). Point `PLATE_MULKIYA_DIR` at a scratch folder for those runs: the ownership walkthrough creates and deletes packs. They launch Playwright's Chromium (`playwright install chromium` once). Do not run a shared desk with it.
 
 ---
 
@@ -50,11 +79,12 @@ The other pages sit beside Dashboard.
 | --- | --- |
 | **Past sales** | The sold book. Search is an exact plate number. When every kind is in view, kinds are mixed rather than stacked in one stripe. |
 | **Unsold** | Distinctive plates still listed. Search is an exact plate number, filtered as you type. The estimated price is the model’s mid for that plate. |
+| **Marketplace** | Abu Dhabi plates listed for sale on public websites, live from PlateWatch: for sale, new today, price changes, gone. Asking prices, not sale prices. Only admins can see which website a listing came from. |
 | **Compare** | Two sides: years, auctions, or live against electronic. A thin slice says there are not enough sales for that filter. |
-| **Auction strategy** | A four-step list from unsold stock. A row can be removed and the list rebuilt without it. |
-| **Estimate** | Type a plate. Distinctive numbers are priced from the premium book. Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams. The slip states the mid and the range in plain language. |
+| **Auction strategy** | A four-step list from unsold stock. Every step shows the stock and past sales it decides on. A row can be removed and the list rebuilt without it. |
+| **Estimate** | Type a plate. Distinctive numbers are priced from the premium book. Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams. The slip states the mid and the range in plain language. Under it, three prices: the estimate, the marketplace's asking price, and social media (not connected yet). |
 | **Ownership** | The mulkiya workflow. This is not Estimate, and it is not Ownership books. |
-| **Plate AI** | The copilot at the bottom right. It follows the page language. It can open pages and fill Auction strategy. It does not invent plates or prices, and it does not vote or submit an ownership request. |
+| **Plate AI** | The copilot at the bottom right, or Ctrl+K anywhere. It follows the page language, repairs typos, opens pages, filters, values plates, compares, fills Auction strategy, and explains how the desk works. It does not invent plates or prices, and it does not vote or submit an ownership request. |
 
 Signing in as a company does not hide the rest of the desk.
 
@@ -67,10 +97,35 @@ Signing in as a company does not hide the rest of the desk.
 | What would this plate sell for at auction? | The estimate. A quantile model on the premium sold book, or the general-lot figure for an ordinary 5-digit plate. | Sold book, LightGBM |
 | What is the ownership figure? | The average of sample sales for the same category and pattern, over the years the evaluator picks, times a percentage from the admin list. | `data/mulkiya/sample_sales.json` |
 | Has this plate been titled, granted, or transferred? | Facts from the ADTR extracts. Identity is **plate + category**. The same number in another category is a different plate. | The three workbooks below |
+| What do sellers ask for it today? | The marketplace: the plate's own asking price when it is listed, else what similar plates ask. An asking price is not a sale price. | PlateWatch (public listing websites) |
 
 An auction sale of the same plate is labelled as an auction price. It is never stored as a grant price or a transfer price. The ADTR files have no amounts.
 
 A plate already on the titled-stock extract, or one that already has a grant, cannot be submitted as a new ownership. Transfers alone do not block a new request. The category has to be one the ownership service allows (4 through 10), and there have to be similar sample sales so a price can be calculated.
+
+---
+
+## Marketplace
+
+The desk shows plates listed for sale on public websites. It never fetches a website itself: **PlateWatch**
+(a separate app, `Desktop\PlateWatch`) runs the agents and keeps their data, and the desk reads its local API
+(`PLATEWATCH_URL`, default `http://127.0.0.1:8790`). When PlateWatch is not running, the page and the marketplace
+price say the feed is offline; nothing else on the desk depends on it.
+
+- **Marketplace page.** Four numbers that are also the views (for sale, new today, price changes today, gone today),
+  filters (kind, category, digits, pattern, plate, asking price, sort), the table, and a *Just in* rail that updates
+  live as the agents find new plates, price changes and plates that went (`/api/market/stream`, relayed from
+  PlateWatch). New rows wait behind a "3 new · Show" pill instead of moving the list under the reader. Click a plate
+  to estimate it.
+- **Sources are for admins.** Everyone sees "Marketplace". The server removes the website and the link from every
+  answer for anyone who is not an admin, so they never reach that browser. An admin gets a **Sources** switch: a
+  Source column, a source line in the rail, and a link to the original listing.
+- **Three prices on Estimate.** The model's estimate and range; the marketplace's asking price (the plate itself when
+  listed, else the middle half of what similar plates ask: same kind, length and pattern, the same category when at
+  least three are priced, asks under AED 1,000 left out); and social media, which shows "No data yet" until that
+  feed is connected. A small scale puts the estimate's range and the marketplace's asks side by side.
+
+PlateWatch is the admin's own tool: it keeps the website names, the links and the per-site Excel tabs.
 
 ---
 
@@ -107,7 +162,7 @@ The price starts with the evaluator, not with the company.
 7. A company then finishes at the service centre. ITC records the signature and the payment, and the desk stores a second sample ADTR record for the ownership itself.
 8. An individual finishes on TAMM after that approval (open, choose the plate, pay). That path is not offered on the company form. Nothing is sent to TAMM.
 
-Roles are company, evaluator, reviewer, Director General, and admin. The role is the `X-Mulkiya-Role` header, not a login system. Demo names and the admin’s user list switch the role in the header menu.
+Roles are company, evaluator, committee seat, Director General, and admin. The role comes from the signed-in account, set by the administrator under Manage users. A request header cannot change it.
 
 Recalculate rebuilds the sample-average price for an approved request. It does not read the ADTR extracts.
 
@@ -130,29 +185,111 @@ Pattern names used across the desk: palindrome, all same digits, round (three or
 
 The builder packs unsold stock toward a sales target, using the historic mix for that month when the file is thick enough.
 
-1. **Kind.** Private, classic, motorcycle, or all, and how many lots (8–80).
-2. **Pattern.** One of the pattern names above, or any distinctive plate.
+1. **Kind.** Private, classic, motorcycle, or all, and how many lots (8–200). With all kinds, a custom split fixes how many of each.
+2. **Pattern.** One or more of the pattern names above, or any distinctive plate.
 3. **Target.** The amount needed from the sale, and the auction day.
 4. **Preview.** Estimated mid, the sale path, and why the plate is on the list. A row can be removed. The next build leaves it out.
 
-Build list streams real stages: stock, score, shortlist, mix, price, pack, trend. If that stream is missing, the same plan still returns as one JSON payload. Export writes a CSV of the current list.
+Each step carries one figure per card and at most one chart, from the same saleable stock, sold book and pattern test the builder uses (`/api/strategy/context`):
+
+- **Kind:** each card shows the plates in stock. Under the list size, a bar chart of the plates of that kind sold at the last six auctions, with your list size as a dashed line.
+- **Pattern:** each card has an "in stock" badge for the chosen kind. One box says whether the picked patterns cover the list ("43 matching plates in stock · Enough for your 40 plates", or how many they cover, naming the kind that runs short when the split is fixed).
+- **Target:** a bar chart of the money that kind raised at the last six auctions, with your target as a dashed line, and one sentence ("2 of the last 6 auctions reached your target"). The month's line from the sold book sits under the date.
+
+Each step fills the panel: the charts grow with the screen and the pattern tiles share the height; on a short screen (768 px) the one-line descriptions under the kind and pattern names drop so every step still fits. The rail keeps **Your list** (kind, split, plates, patterns, target, date) up to date as the steps or Plate AI change it, and a split set by Plate AI opens on step 1. When the inputs no longer match the built list, the header reads "Last built: …". The preview shows the trend as a single pill; how it was worked out is in its tooltip.
+
+Picked patterns fill the seats first, across lengths if one length runs short, and other plates only take the seats the stock cannot fill. The swap that moves the total toward the target never trades a matching plate for one without the pattern; when the total is still far off, a second batch of matches is priced from the side that helps (premium when under, plain when over). A fixed kind split is exact. Classic, 40 lots, palindromes and repdigits used to come back 24 of 40 matching; it is now 40 of 40, because classic stock holds 43.
+
+Build list streams real stages: stock, score, shortlist, mix, price, pack, trend. If that stream is missing, the same plan still returns as one JSON payload. Export writes a CSV of the current list. After Plate AI builds a list it reports the real result: lots, estimate against the target and the gap, and how many lots carry a picked pattern.
 
 ---
 
 ## Plate AI
 
-Plate AI runs on rules by default. Every command is parsed in `src/assistant/normalize.py` and stays on the machine. Greetings get a short reply. Unrecognised text can carry the support line from admin settings, when one has been set.
+Open it with the round button at the bottom right, or press **Ctrl+K** (⌘K on a Mac). It opens as a small window over the page (384 × 600 px, wider with the expand button) and the page underneath keeps its size. On a phone it fills the screen. Esc closes it. Every reply starts with the window's mark and the name Plate AI, so it is clear which lines are its own.
 
-To use a local model for free text the rules do not cover, install Ollama and start with `ASSISTANT_LLM=ollama`:
+**Show or draw.** The wording decides what happens.
+
+- "Show / open / filter / take me to …" changes the page itself, and the control that changed is highlighted for a moment.
+- "How did / how much / which … / compare / top 10 …" draws the answer in the chat (`src/assistant/charts_data.py`). The chart can be monthly or yearly columns, a split by kind, pattern, digits, category or live/electronic, a ranked top list, or two years side by side with a running total. Every chart has a table view, and **Show on page** opens the same view on the desk.
+- After a chart or a count, a short follow-up redraws it: "and 2024?", "now for classics", "for all plates", "count instead of money", "by year instead", "split by month", "top 5 of these". The chips under an answer offer likely next steps, never what is already shown, and only years that have sales.
+
+**Chips follow the page and the answer.** Each page has its own starter chips. After an answer they turn into next steps for that answer (another year, the same plates by month, the top 5 of them; a plate's estimate after its sales). Opening another page drops them. Asking about a page ("is this all in the Auction Dashboard?", "وش في هذي الصفحة") answers with a page card: what the page covers and its headline figures. Opening a page shows the same card. A page card never repeats the chips under it.
+
+**Answers it draws, besides charts:**
+
+- *Ownership books.* "Which category has the most titled plates", "transfers by year" and "كم منح في 2026" are drawn from the ADTR files, with part years and part months flagged.
+- *One plate.* "Has 7777 sold before?" lists its auction sales, newest first, with the highest one. "Is 8888 still unsold?" gives how many are in stock and in which categories. "Show past sales of 7777" and "find unsold 8888" still open the page search.
+- *Price bands.* "How many sold for over 1 million in 2025", "between 300k and 1 million" and "بأقل من 100 ألف" are counts or charts of those sales. An amount is never read as a plate number. A band has no Show on page, because no page filters by price from the chat.
+- *Months.* For a chart, "in December" means December of every year ("how did palindromes do in December"). For a count or a page filter, it means the latest December on file, never one still to come.
+- *A price against an estimate.* On Estimate, "is 500k a fair price for it?" is held against the estimate's range and drawn as a tick on it: below, inside or above. Naming another plate ("is 600k fair for 8888 private category 5?") prices that plate first.
+- *A target against the last auctions.* On Auction strategy, "is 50 million a realistic target?" is held against the last six auctions of that kind, as the money chart does, with a per-plate figure once the list size is set. "50 million" on its own still fills the wizard.
+
+Year against year always reads oldest to newest ("from 2024 to 2025, money rose 34% while sales fell 19%"), whichever order the question used, and a year that is not over yet is flagged as such.
+
+Other questions it answers from the data: which calendar month usually sells best (every year's Mays together), two patterns or kinds set against each other ("repdigits vs palindromes, which sells for more" draws a split by pattern at average price), the top N auctions by money, and "is the market going up or down" (a year-by-year chart). When answers tie, it says so: 13 auctions ran 555 lots, so "the biggest by lots" is reported as a tie, not as one winner. A pair question answers the pair first ("All-same-digit plates sell for more on average: AED 1.8 million against AED 170,870 for palindrome plates") and highlights those two bars in the split. Chat shorthand such as "hw mny plates unsold rn" is read before anything else, and "dark mode pls" / "الوضع الداكن" switches the page's look.
+
+Each message goes through these steps, fastest first. Each step only takes what the one before could not handle.
+
+1. **Typo repair** (`src/assistant/fuzzy.py`). "estimat 7777 privat categry 8" is read as "estimate 7777 private category 8", swapped letters ("slaes", "prcie") are put back, and the window shows what it read. Only desk words are corrected. Real words next to a desk word ("moves", "action", "places", "picked", "slowest") and codes such as XYXY are left alone. Arabic "to the" / "with the" / "and the" forms (للمقارنة, بالمزاد, والمبيعات) read as the word itself.
+2. **Rules** (`src/assistant/normalize.py`, `service.py`). These handle every command they understand in about 10 ms, with no model: filters (including pattern and category on Unsold and Past sales), estimates, Compare, Auction strategy, preferences, counts, the charts above, and the market pulse ("what's hot right now"). The desk's own Arabic names work too, for example "الطردي العكسي" and "لوحة المزاد".
+3. **Guide** (`src/assistant/knowledge.py`). "How is the estimate calculated?", "why is there no price for category 4?" and about 30 other topics are answered in English or Arabic from curated text, so an explanation never invents a rule or a number.
+4. **Local model** (optional, see below). It only gets messages that the rules and the guide could not read. Its JSON is checked against the same typed actions. Numbers in its reply must come from the desk, and data questions are answered from the tools, never from the model.
+5. **Choices.** If nothing could read the message, the window says so and offers one-tap guesses.
+
+The window shows each step as it runs, streamed from `/api/assistant/stream`. A line above the box shows what Enter will do before you press it (`/api/assistant/preview`), for example "Chart by month · Palindrome · 2025" or "Opens Unsold". Besides charts, answers come back as cards: an estimate with its range, the market pulse by pattern, counts, the biggest auctions, and guide entries with follow-ups. The conversation survives a reload. Thumbs up and down go to `data/assistant_feedback.jsonl`, and wording the rules missed goes to `data/uncovered_turns.jsonl`.
+
+Charts follow the desk's look: one emerald series, a second in orange for year-against-year (a pair checked for colour-blind readers on light and dark backgrounds), 2 px lines, bars square at the baseline and rounded at the end, a hover readout, and labels on the best value only.
+
+Search from the assistant is the same exact plate match as the pages. "Containing 333" is refused. Auction strategy allows 8 to 200 lots. The assistant cannot vote on, submit, or approve an ownership request.
+
+### The local model: plate-ai
+
+`plate-ai` is Qwen3-8B with a QLoRA adapter trained on this desk. Without a model, the rules, the guide, and the choices still work. To use it:
 
 ```bash
-ollama pull qwen3:14b
+ollama pull qwen3:8b                       # fallback model; plate-ai copies its tokenizer and template
+training/.venv/Scripts/python.exe training/export_ollama.py   # merge + Q8_0 GGUF + register plate-ai (~8.7 GB)
 ASSISTANT_LLM=ollama py -3.12 -m uvicorn app:app --host 0.0.0.0 --port 8766
 ```
 
-The desk falls back to `qwen3:8b`, then `qwen3-vl:8b`. Optional environment variables: `OLLAMA_URL` (default `http://127.0.0.1:11434`) and `ASSISTANT_MODEL` (default `qwen3:14b`). If Ollama is down in that mode, the panel shows offline and the rest of the desk still works.
+`ASSISTANT_MODEL` defaults to `plate-ai` and falls back to `qwen3:8b`. Other settings are `OLLAMA_URL` (default `http://127.0.0.1:11434`), `ASSISTANT_TIMEOUT` (25 s), and `ASSISTANT_NUM_PREDICT` (400 tokens). The model is loaded at startup. If Ollama is down, the panel stays online on rules and the guide.
 
-Search from the assistant is the same exact plate match as the pages. “Containing 333” is refused. Auction strategy still allows 8 to 80 lots.
+**Measured** with `training/eval_model.py`, 2026-11-11, RTX 4090. Round 2 is the current `plate-ai`; round 1 is kept in Ollama as `plate-ai-r1`. Both were scored on the same 400 held-out rewordings (from seeds never trained on), 20 hand-written unclear turns, and 10 chart questions and follow-ups, in English and Gulf Arabic.
+
+| | Round 2 (`plate-ai`) | Round 1 |
+| --- | --- | --- |
+| Valid JSON | 100% | 100% |
+| Same effect as the desk's own answer (held-out 400) | **73%** | 32% |
+| Right action names | **84%** | 42% |
+| Right guide topic | 91% | 91% |
+| Chart questions and follow-ups, model alone | **10/10** | 4/10 |
+| Hard set, model alone | 15/20 | 16/20 |
+| Median / p90 reply time | 0.75 s / 0.91 s | 0.80 s / 0.97 s |
+
+"Same effect" runs both answers through the action schema before comparing, so `"plate_type": "all"` written out or left as the default counts as the same action. Strict JSON equality is 38% for round 2 and 26% for round 1. Most of the remaining misses are follow-ups where the model adds a filter nobody asked for, auction comparisons where it guesses the year (the rules look it up), and "last year" (the model is not told today's date). In the full desk the rules answer all of those before the model is asked. Round 1 against the untuned base model, on round 1's own held-out set: 70% exact against 16%, and 15/20 against 7/20 on the hard set.
+
+**In the browser**, through the whole pipeline (typo repair, rules, guide, then plate-ai), 160 messages in five sets that were written before the work they test. The last set (40 messages, not looked at until the end) passed 38/40 (95%) on its first and only blind run. Both misses were guide wording gaps ("prices blank", "الثقة"); they are fixed, and all 160 pass now. Most turns never reach the model: rules and the guide answer in about 10 ms, and the model takes the rest in about a second. Two rules hold it back. It may not start or advance Auction strategy unless the rules saw a wizard value in the message, and its JSON goes through the same action validation and number grounding as everything else.
+
+Use `"format": "json"` for plate-ai, not the full JSON schema. A schema grammar over the 28-way action union garbles the action names (38% right instead of 81%), and `OllamaClient` already chooses this for any `plate-ai*` model.
+
+**Why QLoRA and not full fine-tuning.** Fully fine-tuning an 8B model needs about 130 GB of GPU memory for the weights, gradients, and optimizer state. QLoRA keeps the base frozen in 4-bit (about 6 GB) and trains about 45M adapter weights. For a narrow job like this one (a fixed list of JSON actions, two languages, desk vocabulary) it reaches the same accuracy on one 24 GB GPU in about an hour, and the trained part is a ~90 MB adapter. Because Ollama no longer loads adapters, it is merged into the weights and shipped as one 8.7 GB Q8_0 model.
+
+**Retraining** (all scripts are in `training/`):
+
+```bash
+py -3.12 -m venv training/.venv     # once: torch (CUDA), transformers, peft, trl, bitsandbytes, datasets, gguf
+py -3.12 -X utf8 training/build_dataset.py        # labels from the rules + guide; paraphrases from a larger local model
+training/.venv/Scripts/python.exe training/train_qlora.py --epochs 2                   # from scratch
+training/.venv/Scripts/python.exe training/train_qlora.py --init-adapter training/out/plate-ai-lora-r1 --epochs 1 --lr 1e-4 --limit 10000   # continue a round
+training/.venv/Scripts/python.exe training/export_ollama.py
+py -3.12 -X utf8 training/eval_model.py plate-ai qwen3:8b   # held-out seeds + hand-written hard turns
+py -3.12 -X utf8 training/harvest.py               # pilot misses and thumbs-down -> training/review.csv
+```
+
+Every label comes from the desk itself: the rules and the guide run on the clean seed message, and the model learns to give that answer for messy rewordings of it. A paraphrase is kept only if it keeps every number of its seed, and replies that are just a style name ("typos", "voice_to_text") are dropped. Because the labels are the rules' own answers, a rule bug becomes a lesson: before a round, run every chart template, slice and follow-up through the rules and read the labels. In round 2 that check found a dozen wrong labels that would otherwise have been trained in.
+
+Paraphrasing streams each request with a 40 s cap (`PARA_TIMEOUT`), because the paraphrasing model now and then stalls on one request. The trainer computes the loss on the answer tokens only (`CompletionLossTrainer`): the ~600-token prompt is masked anyway, and building its logits over the 152k-token vocabulary pushed a 24 GB card into Windows' shared system memory, where training slows to a crawl. Ollama 0.40 refuses LoRA adapters and, on Windows, cannot import or quantize safetensors, so `export_ollama.py` merges the adapter into the base weights, `training/to_gguf.py` writes the result as a Q8_0 GGUF (about 8.7 GB, metadata and tokenizer copied from the stock `qwen3:8b`), and `ollama create` imports it with qwen3's own chat template.
 
 ---
 
@@ -199,7 +336,8 @@ src/
   translate_books.py   Arabic ADTR workbooks to English
   compare_books.py     Plate and category pairs that repeat
   combine_books.py     Joined workbooks for that check
-  assistant/           Copilot: schema, tools, rule parser, optional Ollama
+  assistant/           Plate AI: schema, tools, rule parser, typo repair, guide, optional Ollama
+training/              Plate AI fine-tune: dataset builder, QLoRA trainer, Ollama export, eval, harvest
   mulkiya/             Ownership workflow, sample pricing, ADTR book lookup
 data/                  Sold and unsold parquet, market snapshot, sample sales
 models/                Fitted model and holdout metrics
@@ -229,6 +367,13 @@ translated_files/      Local only. Sold book, inventories, and the three ADTR ex
 | `POST` | `/api/strategy` | Build the lot list |
 | `POST` | `/api/strategy/progress` | Same build, as NDJSON stages |
 | `GET` | `/api/strategy/export` | CSV of that list |
+| `GET` | `/api/market/summary` | Marketplace numbers: for sale, new, price changes, gone (sources for admins only) |
+| `GET` | `/api/market/listings` | Marketplace plates: view, filters, sort, paging |
+| `GET` | `/api/market/feed` | Latest marketplace news |
+| `GET` | `/api/market/plate/{key}` | One plate's listings (website and link for admins only) |
+| `GET` | `/api/market/price` | The marketplace price for Estimate |
+| `GET` | `/api/market/status` | Is the feed running and fetching |
+| `GET` | `/api/market/stream` | Live marketplace events (server-sent events) |
 | `GET` | `/api/mulkiya/meta` | Categories, patterns, settings, roles |
 | `GET` | `/api/mulkiya/lookup` | Stock, grants, and transfers for one plate and category |
 | `GET` | `/api/mulkiya/example` | A plate that can be submitted for the chosen category |
@@ -243,10 +388,18 @@ translated_files/      Local only. Sold book, inventories, and the three ADTR ex
 | `POST` | `/api/mulkiya/requests/{id}/decide` | Director General |
 | `POST` | `/api/mulkiya/requests/{id}/itc` | Service centre: signature and payment |
 | `POST` | `/api/mulkiya/requests/{id}/tamm` | Individual sample steps: open, choose, pay |
-| `GET` | `/api/assistant/health` | `rules` or `ollama`, and whether Ollama answers |
-| `POST` | `/api/assistant/chat` | One copilot turn |
+| `GET` | `/api/assistant/health` | `rules` or `ollama`, the model, and `degraded` when Ollama is down |
+| `POST` | `/api/assistant/chat` | One Plate AI turn |
+| `POST` | `/api/assistant/stream` | Same turn as NDJSON: stage events, then the plan |
+| `POST` | `/api/assistant/preview` | What a message would do, rules only, for the line under the box |
+| `GET` | `/api/assistant/topics` | Guide topics for the command bar |
+| `POST` | `/api/assistant/feedback` | Thumbs up or down on a reply |
 
-Ownership routes take the role from `X-Mulkiya-Role`.
+Account routes: `GET /api/auth/status`, `POST /api/auth/signup`, `/login`, `/logout`, `/forgot`, `/reset`, `/password`, `GET /api/auth/me`, and for the administrator `GET /api/auth/users`, `PATCH /api/auth/users/{id}`, `GET` `PUT /api/auth/mail`, and `POST /api/auth/mail/test`.
+
+Ownership routes take the role from the signed-in account. A company account only sees and changes the requests it opened; admin and the Director General see all of them. Reading a list never deletes anything: deleting a pack is what removes its requests and their PDFs.
+
+`PLATE_MULKIYA_DIR` points the ownership JSON at another folder (a staging copy), the same way `PLATE_AUTH_DIR` moves the accounts database.
 
 ---
 

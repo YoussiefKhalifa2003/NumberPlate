@@ -386,7 +386,9 @@ CASES += [
 
 
 def _match(plan, expect_names, expect_val) -> bool:
-    names = [a.name for a in plan.actions]
+    # A question can be drawn in the chat with the page view kept as its "Show on page" target.
+    shown = list(getattr(plan, "show", None) or [])
+    names = [a.name for a in plan.actions] + [a.name for a in shown]
     if plan.tool_results:
         names.extend([tr.get("name") for tr in plan.tool_results if tr.get("name")])
     if expect_names == []:
@@ -395,7 +397,7 @@ def _match(plan, expect_names, expect_val) -> bool:
         return False
     if expect_val is None:
         return True
-    blobs = [a.model_dump() for a in plan.actions]
+    blobs = [a.model_dump() for a in plan.actions] + [a.model_dump() for a in shown]
     blobs.extend(plan.tool_results or [])
     for dumped in blobs:
         if expect_val in dumped.values() or dumped.get("patterns") == [expect_val] or dumped.get("q") == str(expect_val) or dumped.get("number") == str(expect_val) or dumped.get("tab") == expect_val or dumped.get("kind") == expect_val or dumped.get("n") == expect_val or dumped.get("amount_aed") == expect_val or dumped.get("date") == expect_val or dumped.get("plate_type") == expect_val:

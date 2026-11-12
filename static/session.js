@@ -1,4 +1,6 @@
 const Session = (() => {
+  // The server owns the session (HttpOnly cookie). This keeps a copy of the signed-in
+  // user so scripts can read the name and role synchronously.
   const KEY = "plate-session";
   const ROLE_KEY = "plate-own-role";
   const EVENT = "plate-session-change";
@@ -11,71 +13,163 @@ const Session = (() => {
       .replace(/"/g, "&quot;");
   }
 
-  function parse(raw) {
-    try {
-      const obj = JSON.parse(raw);
-      if (!obj || typeof obj !== "object") return null;
-      const name = String(obj.name || "").trim();
-      const role = String(obj.role || "").trim();
-      const method = String(obj.method || "demo").trim();
-      if (!name || !role) return null;
-      const seen = Number(obj.seen) || 0;
-      if (seen && Date.now() - seen > 8 * 60 * 60 * 1000) return null;
-      return { name, role, method, seen: seen || Date.now() };
-    } catch (e) {
-      return null;
-    }
+  function t(k, v) {
+    return typeof I18n !== "undefined" ? I18n.t(k, v) : k;
+  }
+
+  function shape(obj) {
+    if (!obj || typeof obj !== "object") return null;
+    const name = String(obj.name || "").trim();
+    const role = String(obj.role || "").trim();
+    if (!name || !role) return null;
+    return {
+      id: String(obj.id || ""),
+      name,
+      role,
+      email: String(obj.email || ""),
+      org: String(obj.org || ""),
+      method: "account",
+    };
   }
 
   function get() {
     try {
-      const raw = localStorage.getItem(KEY);
-      const sess = parse(raw);
-      if (!sess) {
-        if (raw) localStorage.removeItem(KEY);
-        return null;
-      }
-      sess.seen = Date.now();
-      localStorage.setItem(KEY, JSON.stringify(sess));
-      return sess;
+      return shape(JSON.parse(localStorage.getItem(KEY) || "null"));
     } catch (e) {
       return null;
     }
   }
 
   function set(next) {
-    const sess = {
-      name: String((next && next.name) || "").trim(),
-      role: String((next && next.role) || "company").trim(),
-      method: String((next && next.method) || "demo").trim(),
-      seen: Date.now(),
-    };
-    if (!sess.name) sess.name = demoName(sess.role);
+    const sess = shape(next);
+    if (!sess) return null;
+    const before = get();
     try {
       localStorage.setItem(KEY, JSON.stringify(sess));
-      document.body.classList.toggle("is-company", false);
       localStorage.setItem(ROLE_KEY, sess.role);
     } catch (e) {
       /* ignore */
     }
-    window.dispatchEvent(new CustomEvent(EVENT, { detail: sess }));
+    if (!before || before.role !== sess.role || before.name !== sess.name || before.id !== sess.id) {
+      window.dispatchEvent(new CustomEvent(EVENT, { detail: sess }));
+    }
     return sess;
   }
 
   function clear() {
     try {
       localStorage.removeItem(KEY);
+      localStorage.removeItem(ROLE_KEY);
     } catch (e) {
       /* ignore */
     }
     window.dispatchEvent(new CustomEvent(EVENT, { detail: null }));
   }
 
+  function toSignin(expired) {
+    clear();
+    location.replace("/signin?next=%2Fapp" + (expired ? "&expired=1" : ""));
+  }
+
+  // Any API call that comes back 401 means the session ended (idle, signed out elsewhere,
+  // or disabled by the admin). Send the person to sign-in once.
+  let leaving = false;
+  function watchFetch() {
+    if (window.__plateFetchWatched || typeof window.fetch !== "function") return;
+    window.__plateFetchWatched = true;
+    const raw = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const res = await raw(input, init);
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const path = url.replace(location.origin, "");
+      if (res.status === 401 && path.startsWith("/api/") && !path.startsWith("/api/auth/") && !leaving) {
+        leaving = true;
+        toSignin(true);
+      }
+      return res;
+    };
+  }
+
+  // Called inline on the desk page. The server injects window.__PLATE_USER__ when the cookie is valid.
   function require() {
-    const s = get();
-    if (s) return s;
-    location.replace("/signin");
-    return null;
+    const fromServer = shape(window.__PLATE_USER__);
+    if (fromServer) {
+      set(fromServer);
+      watchFetch();
+      return get();
+    }
+    const cached = get();
+    watchFetch();
+    fetch("/api/auth/me", { credentials: "same-origin" })
+      .then((res) => {
+        if (res.status === 401) toSignin(Boolean(cached));
+        return res.ok ? res.json() : null;
+      })
+      .then((data) => {
+        if (data && data.user) set(data.user);
+      })
+      .catch(() => {
+        /* offline: keep the cached copy */
+      });
+    return cached;
+  }
+
+  async function signOut() {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch (e) {
+      /* the cookie is cleared server-side when reachable */
+    }
+    clear();
+    location.href = "/signin";
+  }
+
+  // Same rule as the server: 8+ characters with a letter and a number. Score drives the meter.
+  function pwCheck(pw) {
+    const s = String(pw || "");
+    const len = s.length >= 8;
+    const letter = /[A-Za-z؀-ۿ]/.test(s);
+    const digit = /\d/.test(s);
+    let score = 0;
+    if (s.length >= 8) score += 1;
+    if (s.length >= 12) score += 1;
+    if (/[a-z]/.test(s) && /[A-Z]/.test(s)) score += 1;
+    if (/[^A-Za-z0-9؀-ۿ]/.test(s)) score += 1;
+    if (!(len && letter && digit)) score = Math.min(score, 1);
+    if (!s) score = 0;
+    return { len, letter, digit, ok: len && letter && digit && s.length <= 128, score };
+  }
+
+  // Bars on one row; the three rules and the strength word share the row under it.
+  function pwMeterHtml(prefix) {
+    return `<div class="pw-box" data-pw-meter="${prefix}" data-score="-1">
+      <div class="pw-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="pw-foot">
+        <ul class="pw-rules">
+          <li data-rule="len">${esc(t("auth_rule_len"))}</li>
+          <li data-rule="letter">${esc(t("auth_rule_letter"))}</li>
+          <li data-rule="digit">${esc(t("auth_rule_digit"))}</li>
+        </ul>
+        <span class="pw-word" aria-live="polite"></span>
+      </div>
+    </div>`;
+  }
+
+  function paintMeter(root, prefix, pw) {
+    const box = root && root.querySelector(`[data-pw-meter="${prefix}"]`);
+    const c = pwCheck(pw);
+    if (!box) return c;
+    box.setAttribute("data-score", String(pw ? c.score : -1));
+    const word = box.querySelector(".pw-word");
+    if (word) word.textContent = pw ? t("auth_strength_" + c.score) : "";
+    box.querySelectorAll("[data-rule]").forEach((li) => li.classList.toggle("is-ok", Boolean(c[li.getAttribute("data-rule")])));
+    return c;
+  }
+
+  function authError(code) {
+    const key = "auth_err_" + String(code || "generic");
+    const text = t(key);
+    return text === key ? t("auth_err_generic") : text;
   }
 
   function initials(name) {
@@ -88,47 +182,37 @@ const Session = (() => {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
-  function demoName(role) {
-    const id = String(role || "company");
-    if (id === "evaluator") return "Evaluator";
-    if (id === "dg") return "Director General";
-    if (id === "admin") return "ITC Admin";
-    if (id === "committee" || id.startsWith("reviewer-")) return "Committee";
-    if (id === "uaepass") return "Yousef Khalifa";
-    return "Al Ain Motors";
-  }
-
   function roleLabel(role) {
-    const t = typeof I18n !== "undefined" ? I18n.t : (k) => k;
     const id = String(role || "");
     if (id === "company") return t("own_role_company");
     if (id === "evaluator") return t("own_role_evaluator");
     if (id === "dg") return t("own_role_dg");
     if (id === "admin") return t("own_role_admin");
-    if (id === "committee" || id.startsWith("reviewer-")) return t("own_committee");
+    if (id.startsWith("reviewer-")) return t("acct_role_seat", { n: id.split("-")[1] || "" });
+    if (id === "committee") return t("own_committee");
     return id;
-  }
-
-  function methodLabel(method) {
-    const t = typeof I18n !== "undefined" ? I18n.t : (k) => k;
-    return method === "uaepass" ? t("user_method_uaepass") : t("user_method_demo");
   }
 
   function paintChrome() {
     const s = get();
-    const nameEl = document.getElementById("user-name");
-    const roleEl = document.getElementById("user-role");
-    const av = document.getElementById("user-av");
-    const methodEl = document.getElementById("user-method");
     if (!s) return;
-    document.body.classList.toggle("is-company", false);
-    if (nameEl) nameEl.textContent = s.name;
-    if (roleEl) roleEl.textContent = roleLabel(s.role);
-    if (av) av.textContent = initials(s.name);
-    if (methodEl) methodEl.textContent = methodLabel(s.method);
-    document.querySelectorAll("[data-switch-role]").forEach((btn) => {
-      btn.classList.toggle("is-on", btn.getAttribute("data-switch-role") === s.role);
-    });
+    const put = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    put("user-name", s.name);
+    put("user-role", roleLabel(s.role));
+    put("user-av", initials(s.name));
+    put("user-pop-name", s.name);
+    put("user-email", s.email);
+    put("user-org", s.org);
+    put("user-method", roleLabel(s.role));
+    const org = document.getElementById("user-org");
+    if (org) org.hidden = !s.org;
+    const manage = document.getElementById("user-manage");
+    if (manage) manage.hidden = s.role !== "admin";
+    const mailItem = document.getElementById("user-mail");
+    if (mailItem) mailItem.hidden = s.role !== "admin";
   }
 
   function closePop() {
@@ -138,43 +222,12 @@ const Session = (() => {
     if (btn) btn.setAttribute("aria-expanded", "false");
   }
 
-  async function fillSwitchList() {
-    const list = document.getElementById("user-roles");
-    if (!list || typeof I18n === "undefined") return;
-    let users = [];
-    try {
-      const res = await fetch("/api/mulkiya/meta");
-      const data = await res.json();
-      users = (data.settings && data.settings.users) || [];
-    } catch (e) {
-      /* keep defaults */
-    }
-    users = users.filter((u) => u && u.role && u.name);
-    const opts = users.length
-      ? users.map((u) => [u.role, u.name])
-      : [
-          ["company", I18n.t("own_role_company")],
-          ["evaluator", I18n.t("own_role_evaluator")],
-          ["committee", I18n.t("own_committee")],
-          ["dg", I18n.t("own_role_dg")],
-          ["admin", I18n.t("own_role_admin")],
-        ];
-    const s = get();
-    list.innerHTML = opts
-      .map(
-        ([v, lab]) =>
-          `<button type="button" class="user-role-btn${s && s.role === v ? " is-on" : ""}" data-switch-role="${esc(v)}" role="menuitem">${esc(lab)}</button>`
-      )
-      .join("");
-  }
-
   function bindChrome() {
     const btn = document.getElementById("user-btn");
     const pop = document.getElementById("user-pop");
     const menu = document.getElementById("user-menu");
     if (!btn || !pop || !menu) return;
     paintChrome();
-    fillSwitchList();
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const open = pop.hidden;
@@ -188,39 +241,32 @@ const Session = (() => {
       if (e.key === "Escape") closePop();
     });
     pop.addEventListener("click", (e) => {
-      const sw = e.target.closest("[data-switch-role]");
-      if (sw) {
-        const role = sw.getAttribute("data-switch-role");
-        const cur = get() || {};
-        const name = cur.method === "uaepass" ? cur.name : demoName(role);
-        set({ name, role, method: cur.method || "demo" });
+      const acct = e.target.closest("[data-account]");
+      if (acct) {
         closePop();
+        if (typeof Account !== "undefined") Account.open(acct.getAttribute("data-account"));
         return;
       }
-      const out = e.target.closest("[data-signout]");
-      if (out) {
-        clear();
-        location.href = "/signin";
-      }
+      if (e.target.closest("[data-signout]")) signOut();
     });
     window.addEventListener(EVENT, paintChrome);
-    if (typeof I18n !== "undefined" && I18n.onChange) {
-      I18n.onChange(() => {
-        paintChrome();
-        fillSwitchList();
-      });
-    }
+    if (typeof I18n !== "undefined" && I18n.onChange) I18n.onChange(paintChrome);
   }
 
   return {
     KEY,
     EVENT,
+    esc,
     get,
     set,
     clear,
     require,
+    signOut,
+    pwCheck,
+    pwMeterHtml,
+    paintMeter,
+    authError,
     initials,
-    demoName,
     roleLabel,
     bindChrome,
     paintChrome,

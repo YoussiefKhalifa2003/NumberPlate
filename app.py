@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 from pathlib import Path
 from queue import Queue
 from threading import Thread
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 import pandas as pd
 
+from src import auth, marketplace
 from src.clean import CATEGORY_TITLES, DATA_DIR
 from src.inventory import EXAMPLES_PATH
 from src.dashboard import (
@@ -37,7 +41,7 @@ from src.predict import (
     _safe_str,
 )
 from src.queries import QueryError, available_query, sold_query
-from src.strategy import StrategyError, export_csv, historic_hint, plan_lots
+from src.strategy import StrategyError, export_csv, historic_hint, plan_lots, strategy_context
 from src.mulkiya.patterns import PATTERNS as MULKIYA_PATTERNS, suggest_pattern as mulkiya_suggest_pattern
 from src.mulkiya.pricing import QuoteError
 from src.mulkiya.model import priced_quote as mulkiya_quote
@@ -132,9 +136,42 @@ class StrategyIn(BaseModel):
     lang: str = "en"
     kind_mix: dict[str, int] | None = None
     prefer_patterns: list[str] | None = None
+    exclude: list[str] | None = Field(default=None, max_length=500)
 
 
 _NO_STORE = {"Cache-Control": "no-store, max-age=0"}
+
+# Pages and API calls that work without an account. Everything else needs a session.
+_PUBLIC_PAGES = {"/", "/signin", "/favicon.ico"}
+_PUBLIC_API = {"/api/meta"}
+
+
+def _is_public(path: str) -> bool:
+    return (
+        path in _PUBLIC_PAGES
+        or path in _PUBLIC_API
+        or path.startswith("/static/")
+        or path.startswith("/api/auth/")
+    )
+
+
+@app.middleware("http")
+async def auth_gate(request: Request, call_next):
+    token = request.cookies.get(auth.COOKIE)
+    user = await run_in_threadpool(auth.session_user, token) if token else None
+    request.state.user = user
+    if user is not None or not auth.auth_enabled() or _is_public(request.url.path):
+        return await call_next(request)
+    expired = bool(token)
+    if request.url.path.startswith("/api/"):
+        detail = "session_expired" if expired else "auth_required"
+        return JSONResponse({"detail": detail}, status_code=401, headers=_NO_STORE)
+    target = f"/signin?next={quote('/app')}" + ("&expired=1" if expired else "")
+    return RedirectResponse(target, status_code=303)
+
+
+def _user(request: Request) -> dict | None:
+    return getattr(request.state, "user", None)
 
 
 @app.get("/")
@@ -143,13 +180,205 @@ def landing():
 
 
 @app.get("/signin")
-def signin():
+def signin(request: Request):
+    if _user(request) is not None:
+        return RedirectResponse("/app", status_code=303)
     return FileResponse(STATIC / "signin.html", headers=_NO_STORE)
 
 
 @app.get("/app")
-def index():
-    return FileResponse(STATIC / "index.html", headers=_NO_STORE)
+def index(request: Request):
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    user = _user(request)
+    if user is not None:
+        blob = json.dumps(user, ensure_ascii=False).replace("<", "\\u003c")
+        html = html.replace("<!--plate-user-->", f"<script>window.__PLATE_USER__ = {blob};</script>", 1)
+    return HTMLResponse(html, headers=_NO_STORE)
+
+
+# --------------------------------------------------------------------------- accounts
+
+
+class SignupIn(BaseModel):
+    name: str = Field(max_length=200)
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=256)
+    org: str = Field(default="", max_length=200)
+    remember: bool = False
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=256)
+    remember: bool = False
+
+
+class ForgotIn(BaseModel):
+    email: str = Field(max_length=320)
+    lang: str = "en"
+
+
+class ResetIn(BaseModel):
+    email: str = Field(max_length=320)
+    code: str = Field(max_length=20)
+    password: str = Field(max_length=256)
+
+
+class PasswordIn(BaseModel):
+    current: str = Field(max_length=256)
+    new: str = Field(max_length=256)
+
+
+class UserPatchIn(BaseModel):
+    role: str | None = None
+    active: bool | None = None
+
+
+def _auth_http(exc: auth.AuthError) -> HTTPException:
+    return HTTPException(exc.status, exc.code)
+
+
+def _set_session_cookie(response: Response, request: Request, token: str, max_age: int | None) -> None:
+    response.set_cookie(
+        auth.COOKIE,
+        token,
+        max_age=max_age,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path="/",
+    )
+
+
+def _need_user(request: Request) -> dict:
+    user = _user(request)
+    if user is None:
+        raise HTTPException(401, "auth_required")
+    return user
+
+
+def _need_admin(request: Request) -> dict:
+    user = _need_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(403, "admin_only")
+    return user
+
+
+@app.get("/api/auth/status")
+def auth_status_route():
+    return auth.status()
+
+
+@app.post("/api/auth/signup")
+def auth_signup_route(body: SignupIn, request: Request, response: Response):
+    try:
+        auth.signup(name=body.name, email=body.email, password=body.password, org=body.org)
+        token, max_age, user = auth.login(email=body.email, password=body.password, remember=body.remember)
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
+    _set_session_cookie(response, request, token, max_age)
+    return {"user": user}
+
+
+@app.post("/api/auth/login")
+def auth_login_route(body: LoginIn, request: Request, response: Response):
+    try:
+        token, max_age, user = auth.login(email=body.email, password=body.password, remember=body.remember)
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
+    _set_session_cookie(response, request, token, max_age)
+    return {"user": user}
+
+
+@app.post("/api/auth/logout")
+def auth_logout_route(request: Request, response: Response):
+    auth.logout(request.cookies.get(auth.COOKIE))
+    response.delete_cookie(auth.COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def auth_me_route(request: Request):
+    # Sign-in turned off (PLATE_AUTH=off, tests and scripted walkthroughs): no server user and no 401,
+    # so the page keeps the session it holds locally instead of bouncing to /signin.
+    if not auth.auth_enabled() and _user(request) is None:
+        return {"user": None, "auth": "off"}
+    return {"user": _need_user(request)}
+
+
+@app.post("/api/auth/forgot")
+def auth_forgot_route(body: ForgotIn):
+    try:
+        return auth.request_reset(email=body.email, lang=body.lang)
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
+
+
+@app.post("/api/auth/reset")
+def auth_reset_route(body: ResetIn, request: Request, response: Response):
+    try:
+        token, max_age, user = auth.reset_password(email=body.email, code=body.code, password=body.password)
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
+    _set_session_cookie(response, request, token, max_age)
+    return {"user": user}
+
+
+@app.post("/api/auth/password")
+def auth_password_route(body: PasswordIn, request: Request):
+    user = _need_user(request)
+    try:
+        auth.change_password(
+            user_id=user["id"], token=request.cookies.get(auth.COOKIE), current=body.current, new=body.new
+        )
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
+    return {"ok": True}
+
+
+@app.get("/api/auth/users")
+def auth_users_route(request: Request):
+    _need_admin(request)
+    return {"users": auth.list_users(), "roles": auth.role_options()}
+
+
+@app.patch("/api/auth/users/{user_id}")
+def auth_user_patch_route(user_id: str, body: UserPatchIn, request: Request):
+    admin = _need_admin(request)
+    try:
+        return {"user": auth.update_user(user_id, role=body.role, active=body.active, actor_id=admin["id"])}
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
+
+
+class MailTestIn(BaseModel):
+    to: str = Field(max_length=320)
+
+
+@app.get("/api/auth/mail")
+def auth_mail_get_route(request: Request):
+    _need_admin(request)
+    return auth.mailer.public_config()
+
+
+@app.put("/api/auth/mail")
+def auth_mail_put_route(body: dict, request: Request):
+    _need_admin(request)
+    try:
+        return auth.mailer.save_config(body)
+    except auth.mailer.MailError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/auth/mail/test")
+def auth_mail_test_route(body: MailTestIn, request: Request):
+    _need_admin(request)
+    try:
+        to = auth.service.normalize_email(body.to)
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
+    result = auth.mailer.send_test(to)
+    return {**result, "to": to, "config": auth.mailer.public_config()}
 
 
 @app.get("/api/meta")
@@ -264,10 +493,15 @@ def market_timeline_route(
     channel: str | None = None,
     pattern: str | None = None,
     category_id: int | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
-    return market_timeline(plate_type, digits, _market_channel(channel), _market_pattern(pattern), category_id)
+    return market_timeline(
+        plate_type, digits, _market_channel(channel), _market_pattern(pattern), category_id,
+        price_min=price_min, price_max=price_max,
+    )
 
 
 @app.get("/api/market/series")
@@ -280,6 +514,8 @@ def market_series_route(
     channel: str | None = None,
     pattern: str | None = None,
     category_id: int | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -300,6 +536,8 @@ def market_series_route(
         _market_channel(channel),
         _market_pattern(pattern),
         category_id,
+        price_min=price_min,
+        price_max=price_max,
     )
 
 
@@ -312,6 +550,8 @@ def market_auction_route(
     channel: str | None = None,
     pattern: str | None = None,
     category_id: int | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
 ):
     if plate_type not in ("private", "classic", "motorcycle", "all"):
         raise HTTPException(400, "Unknown plate kind")
@@ -323,6 +563,8 @@ def market_auction_route(
         _market_channel(channel),
         _market_pattern(pattern),
         category_id,
+        price_min=price_min,
+        price_max=price_max,
     )
     if not data.get("n"):
         raise HTTPException(404, "No sales for that auction")
@@ -452,6 +694,95 @@ def strategy_hint(auction_date: str | None = None, month: int | None = None, pla
         raise HTTPException(400, str(exc)) from exc
 
 
+@app.get("/api/strategy/context")
+def strategy_ctx(plate_type: str = "all", prefer: str | None = None):
+    try:
+        return strategy_context(plate_type, prefer)
+    except StrategyError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+# --------------------------------------------------------------------------- marketplace (from PlateWatch)
+
+
+def _sees_sources(request: Request) -> bool:
+    """Which website a listing came from is for admins. With sign-in off (a desk with no accounts) all is open."""
+    user = _user(request)
+    if user is not None:
+        return user.get("role") == "admin"
+    return not auth.auth_enabled()
+
+
+@app.get("/api/market/status")
+def market_status(request: Request):
+    return JSONResponse(marketplace.status(_sees_sources(request)), headers=_NO_STORE)
+
+
+@app.get("/api/market/summary")
+def market_summary_route(request: Request):
+    return JSONResponse(marketplace.summary(_sees_sources(request)), headers=_NO_STORE)
+
+
+@app.get("/api/market/listings")
+def market_listings(
+    request: Request,
+    view: str = "forsale",
+    plate_type: str = "all",
+    category_id: int | None = Query(default=None, ge=1, le=50),
+    digits: int | None = Query(default=None, ge=1, le=5),
+    pattern: str = "",
+    q: str = "",
+    min_price: int | None = Query(default=None, ge=0),
+    max_price: int | None = Query(default=None, ge=0),
+    sort: str = "newest",
+    days: int | None = Query(default=None, ge=1, le=365),
+    limit: int = Query(default=40, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    params = {
+        "view": view, "plate_type": plate_type, "category_id": category_id, "digits": digits, "pattern": pattern,
+        "q": q, "min_price": min_price, "max_price": max_price, "sort": sort, "days": days,
+    }
+    return JSONResponse(marketplace.listings(params, _sees_sources(request), limit=limit, offset=offset), headers=_NO_STORE)
+
+
+@app.get("/api/market/feed")
+def market_feed(request: Request, limit: int = Query(default=30, ge=1, le=100)):
+    return JSONResponse(marketplace.feed(_sees_sources(request), limit=limit), headers=_NO_STORE)
+
+
+@app.get("/api/market/plate/{plate_key:path}")
+def market_plate(plate_key: str, request: Request):
+    try:
+        data = marketplace.plate(plate_key, _sees_sources(request))
+    except marketplace.MarketDown as exc:
+        raise HTTPException(503, "marketplace_down") from exc
+    if data is None:
+        raise HTTPException(404, "not_listed")
+    return JSONResponse(data, headers=_NO_STORE)
+
+
+@app.get("/api/market/price")
+def market_price(
+    number: str = Query(min_length=1, max_length=5),
+    plate_type: str = "private",
+    category_id: int | None = Query(default=None, ge=1, le=50),
+):
+    return JSONResponse(marketplace.price_for(number, plate_type, category_id), headers=_NO_STORE)
+
+
+@app.get("/api/market/stream")
+async def market_stream(request: Request):
+    admin = _sees_sources(request)
+
+    async def gen():
+        yield "retry: 5000\n\n"
+        async for chunk in marketplace.relay(admin, request.is_disconnected):
+            yield chunk
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 @app.post("/api/strategy")
 def strategy_plan(body: StrategyIn):
     try:
@@ -465,6 +796,7 @@ def strategy_plan(body: StrategyIn):
             auction_date=body.auction_date,
             kind_mix=body.kind_mix,
             prefer_patterns=body.prefer_patterns,
+            exclude=body.exclude,
         )
     except StrategyError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -490,6 +822,7 @@ def strategy_progress(body: StrategyIn):
                 kind_mix=body.kind_mix,
                 prefer_patterns=body.prefer_patterns,
                 on_stage=on_stage,
+                exclude=body.exclude,
             )
             q.put({"stage": "done", "plan": plan})
         except StrategyError as exc:
@@ -619,12 +952,25 @@ def available(
     return {"total": total, "rows": rows}
 
 
+def _owner(request: Request) -> str | None:
+    """The signed-in account id. Company requests are scoped to it."""
+    user = _user(request)
+    return user["id"] if user else None
+
+
 def _mulkiya_http(exc: Exception) -> HTTPException:
     return HTTPException(400, str(exc))
 
 
 def _mulkiya_role(request: Request) -> str:
-    role = (request.headers.get("x-mulkiya-role") or request.query_params.get("role") or "company").strip()
+    """The signed-in account decides the role. The header only counts when accounts are off (tests)."""
+    user = _user(request)
+    if user is not None:
+        role = str(user.get("role") or "")
+    elif auth.auth_enabled():
+        raise HTTPException(401, "auth_required")
+    else:
+        role = (request.headers.get("x-mulkiya-role") or request.query_params.get("role") or "company").strip()
     cfg = mulkiya_load_settings()
     allowed = {"company", "evaluator", "dg", "admin", "committee", *reviewer_ids(cfg)}
     if role not in allowed:
@@ -883,14 +1229,14 @@ def mulkiya_suggest(plate: str):
 @app.get("/api/mulkiya/requests")
 def mulkiya_requests_list(request: Request):
     role = _mulkiya_role(request)
-    return {"rows": mulkiya_list(role)}
+    return {"rows": mulkiya_list(role, _owner(request))}
 
 
 @app.post("/api/mulkiya/requests")
 def mulkiya_requests_create(body: MulkiyaRequestIn, request: Request):
     role = _mulkiya_role(request)
     try:
-        return mulkiya_create(body.model_dump(), role=role)
+        return mulkiya_create(body.model_dump(), role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -899,16 +1245,16 @@ def mulkiya_requests_create(body: MulkiyaRequestIn, request: Request):
 def mulkiya_requests_delete(request_id: str, request: Request):
     role = _mulkiya_role(request)
     try:
-        return mulkiya_delete(request_id, role=role)
+        return mulkiya_delete(request_id, role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
 
 @app.get("/api/mulkiya/requests/{request_id}")
 def mulkiya_requests_get(request_id: str, request: Request):
-    _mulkiya_role(request)
+    role = _mulkiya_role(request)
     try:
-        return mulkiya_get(request_id)
+        return mulkiya_get(request_id, role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise HTTPException(404, str(exc)) from exc
 
@@ -917,16 +1263,16 @@ def mulkiya_requests_get(request_id: str, request: Request):
 def mulkiya_requests_patch(request_id: str, body: MulkiyaDraftIn, request: Request):
     role = _mulkiya_role(request)
     try:
-        return mulkiya_update(request_id, body.model_dump(exclude_none=True), role=role)
+        return mulkiya_update(request_id, body.model_dump(exclude_none=True), role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
 
 @app.post("/api/mulkiya/requests/{request_id}/quote")
 def mulkiya_requests_quote(request_id: str, request: Request):
-    _mulkiya_role(request)
+    role = _mulkiya_role(request)
     try:
-        return mulkiya_refresh_quote(request_id)
+        return mulkiya_refresh_quote(request_id, role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -940,6 +1286,12 @@ async def mulkiya_requests_letter(
     label: str = "",
 ):
     role = _mulkiya_role(request)
+    owner = _owner(request)
+    try:
+        # Check the request and who owns it before anything is written to disk.
+        mulkiya_get(request_id, role=role, owner=owner)
+    except MulkiyaError as exc:
+        raise HTTPException(404, str(exc)) from exc
     name = (file.filename or "letter.pdf").lower()
     if not name.endswith(".pdf"):
         raise HTTPException(400, "the official letter must be a PDF")
@@ -948,12 +1300,18 @@ async def mulkiya_requests_letter(
         raise HTTPException(400, "empty file")
     if len(data) > 8 * 1024 * 1024:
         raise HTTPException(400, "file is too large")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(400, "the file is not a PDF")
     safe_kind = kind if kind in ("letter", "licence", "rep_card", "extra") else "letter"
-    stored = f"{request_id}-{safe_kind}.pdf"
-    dest = letters_dir() / stored
-    dest.write_bytes(data)
+    if safe_kind == "extra":
+        # One file per extra document name, so a second document does not replace the first.
+        tag = hashlib.sha1(label.strip().encode("utf-8")).hexdigest()[:10]
+        stored = f"{request_id}-extra-{tag}.pdf"
+    else:
+        stored = f"{request_id}-{safe_kind}.pdf"
+    (letters_dir() / stored).write_bytes(data)
     try:
-        return attach_letter(request_id, stored, role=role, kind=safe_kind, label=label)
+        return attach_letter(request_id, stored, role=role, kind=safe_kind, label=label, owner=owner)
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -965,9 +1323,9 @@ def mulkiya_requests_letter_get(
     kind: str = "letter",
     label: str = "",
 ):
-    _mulkiya_role(request)
+    role = _mulkiya_role(request)
     try:
-        path = mulkiya_letter_path(request_id, kind=kind, label=label)
+        path = mulkiya_letter_path(request_id, kind=kind, label=label, role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise HTTPException(404, str(exc)) from exc
     return FileResponse(path, media_type="application/pdf", filename="official-letter.pdf")
@@ -998,7 +1356,7 @@ def mulkiya_requests_evaluate(request_id: str, body: MulkiyaEvalIn, request: Req
 def mulkiya_requests_tamm(request_id: str, request: Request, step: str = "open"):
     role = _mulkiya_role(request)
     try:
-        return mulkiya_tamm(request_id, step, role=role)
+        return mulkiya_tamm(request_id, step, role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -1119,12 +1477,13 @@ def mulkiya_catalog_route(
 
 
 class ManualSaleIn(BaseModel):
-    plate: str
-    category_id: int
+    plate: str = Field(min_length=1, max_length=6)
+    category_id: int = 0
     plate_type: str = "private"
     sale_date: str
     channel: str = "live"
     sale_value: int
+    auction_number: int | None = None
 
 
 @app.post("/api/admin/sales")
@@ -1133,18 +1492,33 @@ def admin_add_sale(body: ManualSaleIn, request: Request):
         raise HTTPException(403, "only admin can add a sale")
     from src.predict import remember_manual_sale
 
-    remember_manual_sale(
+    plate = str(body.plate).strip()
+    if not plate.isdigit() or not (1 <= int(plate) <= 99999):
+        raise HTTPException(400, "Plates here are 1 to 5 digits")
+    kind = body.plate_type if body.plate_type in ("private", "classic", "motorcycle") else "private"
+    if kind == "private" and int(body.category_id) not in CATEGORY_TITLES:
+        raise HTTPException(400, "Unknown category")
+    if body.sale_value <= 0:
+        raise HTTPException(400, "Sale value must be above zero")
+    try:
+        day = parse_iso_date(body.sale_date)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if day > pd.Timestamp.now().normalize():
+        raise HTTPException(400, "A sale cannot be in the future")
+    record = remember_manual_sale(
         {
-            "plate_number": int(str(body.plate).strip()),
+            "plate_number": int(plate),
             "category_id": int(body.category_id),
-            "plate_type": body.plate_type if body.plate_type in ("private", "classic", "motorcycle") else "private",
-            "sale_date": body.sale_date,
+            "plate_type": kind,
+            "sale_date": str(day.date()),
             "sale_value": int(body.sale_value),
             "auction_type": "Electronic" if body.channel == "electronic" else "Live",
+            "auction_number": int(body.auction_number or 0),
             "manual": True,
         }
     )
-    return {"ok": True}
+    return {"ok": True, "sale": record}
 
 
 @app.get("/api/mulkiya/counts")
@@ -1156,7 +1530,7 @@ def mulkiya_counts():
 def mulkiya_requests_submit(request_id: str, request: Request):
     role = _mulkiya_role(request)
     try:
-        return mulkiya_submit(request_id, role=role)
+        return mulkiya_submit(request_id, role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -1183,7 +1557,7 @@ def mulkiya_requests_decide(request_id: str, body: MulkiyaVoteIn, request: Reque
 def mulkiya_requests_recalculate(request_id: str, request: Request):
     role = _mulkiya_role(request)
     try:
-        return mulkiya_recalculate(request_id, role=role)
+        return mulkiya_recalculate(request_id, role=role, owner=_owner(request))
     except MulkiyaError as exc:
         raise _mulkiya_http(exc) from exc
 
@@ -1203,7 +1577,8 @@ def assistant_health():
     status = default_llm().health()
     status.setdefault("mode", assistant_mode())
     if not status.get("ok"):
-        raise HTTPException(503, "assistant_offline")
+        # The rules and the guide still answer without the model: stay online, say it is degraded.
+        return {"ok": True, "mode": status["mode"], "degraded": True, "model": status.get("model"), "detail": status.get("detail")}
     return status
 
 
@@ -1231,6 +1606,91 @@ def assistant_chat(body: dict):
     except Exception as exc:
         raise HTTPException(400, str(exc)) from exc
     return plan.model_dump()
+
+
+@app.post("/api/assistant/stream")
+def assistant_stream(body: dict):
+    """Same turn as /chat, as NDJSON: stage events while it works, then {"type": "plan"}."""
+    from src.assistant.schema import ChatIn
+    from src.assistant.service import chat as assistant_turn
+
+    try:
+        req = ChatIn.model_validate(body)
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    q: Queue = Queue()
+
+    def worker() -> None:
+        try:
+            plan = assistant_turn(req, on_event=q.put)
+            q.put({"type": "plan", "plan": plan.model_dump()})
+        except Exception as exc:
+            q.put({"type": "error", "detail": str(exc) or "assistant_error"})
+        finally:
+            q.put(None)
+
+    Thread(target=worker, daemon=True).start()
+
+    def lines():
+        while True:
+            ev = q.get()
+            if ev is None:
+                break
+            yield json.dumps(ev, ensure_ascii=False, default=str) + "\n"
+
+    return StreamingResponse(
+        lines(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/assistant/preview")
+def assistant_preview(body: dict):
+    from src.assistant.service import preview
+
+    text = str(body.get("text") or "")[:400]
+    ui = body.get("ui_state") if isinstance(body.get("ui_state"), dict) else {}
+    return preview(text, ui, str(body.get("lang") or "en"))
+
+
+@app.get("/api/assistant/topics")
+def assistant_topics(lang: str = "en"):
+    from src.assistant.knowledge import TOPICS
+
+    lg = "ar" if lang == "ar" else "en"
+    return {"topics": [{"id": t.id, "title": t.title[lg], "tab": t.tab} for t in TOPICS]}
+
+
+class AssistantFeedbackIn(BaseModel):
+    vote: int = Field(ge=-1, le=1)
+    text: str = Field(default="", max_length=600)
+    reply: str = Field(default="", max_length=2000)
+    source: str | None = Field(default=None, max_length=20)
+    tab: str | None = Field(default=None, max_length=20)
+    lang: str | None = Field(default=None, max_length=4)
+    note: str = Field(default="", max_length=600)
+    actions: list[str] = Field(default_factory=list, max_length=12)
+
+
+@app.post("/api/assistant/feedback")
+def assistant_feedback(body: AssistantFeedbackIn, request: Request):
+    from datetime import datetime, timezone
+
+    from src.assistant.service import record_feedback
+
+    user = _user(request) or {}
+    row = body.model_dump()
+    row.update(at=datetime.now(timezone.utc).isoformat(timespec="seconds"), user=user.get("id"), role=user.get("role"))
+    record_feedback(row)
+    return {"ok": True}
+
+
+@app.on_event("startup")
+def _assistant_warm() -> None:
+    from src.assistant.service import warm
+
+    Thread(target=warm, daemon=True).start()
 
 
 if __name__ == "__main__":

@@ -202,19 +202,8 @@ const Entry = (() => {
     });
   }
 
-  function goApp(sess) {
-    Session.set(sess);
-    location.href = "/app";
-  }
-
-  function showUae(step) {
-    document.querySelectorAll(".uae-step").forEach((el) => {
-      el.hidden = el.getAttribute("data-uae-step") !== String(step);
-    });
-  }
-
-  function openDemo() {
-    goApp({ name: Session.demoName("company"), role: "company", method: "demo" });
+  function openSignup() {
+    location.href = "/signin#create";
   }
 
   function countUp(el, target, suffix) {
@@ -288,11 +277,11 @@ const Entry = (() => {
   function bindLanding() {
     const demo = document.getElementById("land-demo");
     const sign = document.getElementById("land-signin");
-    if (demo) demo.addEventListener("click", openDemo);
+    if (demo) demo.addEventListener("click", openSignup);
     if (sign) sign.addEventListener("click", () => (location.href = "/signin"));
     document.querySelectorAll("[data-go]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (btn.getAttribute("data-go") === "demo") openDemo();
+        if (btn.getAttribute("data-go") === "signup") openSignup();
         else location.href = "/signin";
       });
     });
@@ -318,39 +307,458 @@ const Entry = (() => {
     }
   }
 
+  // ------------------------------------------------------------------ sign in, sign up, reset
+
+  const auth = {
+    view: "signin",
+    email: "",
+    mail: "outbox",
+    hasUsers: true,
+    next: "/app",
+    cooldown: 0,
+    timer: 0,
+  };
+  const VIEWS = ["signin", "signup", "forgot", "reset"];
+  const HASH = { signup: "#create", forgot: "#forgot" };
+  const FIELD_OF = {
+    bad_email: "email",
+    email_taken: "email",
+    weak_password: "password",
+    bad_name: "name",
+    mismatch: "confirm",
+    code_invalid: "code",
+    code_expired: "code",
+    code_format: "code",
+  };
+
+  function safeNext(raw) {
+    const s = String(raw || "");
+    if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/signin")) return "/app";
+    return s;
+  }
+
+  function card() {
+    return document.querySelector(".auth-card");
+  }
+
+  function inp(f, name) {
+    return f.elements.namedItem(name);
+  }
+
+  function form(name) {
+    return document.querySelector(`[data-form="${name}"]`);
+  }
+
+  function setFieldErr(f, field, msg) {
+    const box = f.querySelector(`[data-field="${field}"]`);
+    if (!box) return false;
+    box.classList.toggle("is-bad", Boolean(msg));
+    const em = box.querySelector(".field-err");
+    if (em) em.textContent = msg || "";
+    return true;
+  }
+
+  function clearErrs(f) {
+    f.querySelectorAll("[data-field]").forEach((box) => setFieldErr(f, box.getAttribute("data-field"), ""));
+    alertBox(f, "");
+  }
+
+  function alertBox(f, msg, kind) {
+    const el = f.querySelector(".auth-alert");
+    if (!el) return;
+    el.hidden = !msg;
+    el.textContent = msg || "";
+    el.classList.toggle("is-good", kind === "good");
+  }
+
+  function showError(f, code) {
+    const msg = Session.authError(code);
+    const field = FIELD_OF[code];
+    if (!field || !setFieldErr(f, field, msg)) alertBox(f, msg);
+    const bad = f.querySelector(".is-bad input");
+    if (bad) bad.focus();
+  }
+
+  function busy(f, on) {
+    const btn = f.querySelector(".auth-submit");
+    if (!btn) return;
+    btn.disabled = on;
+    btn.classList.toggle("is-busy", on);
+  }
+
+  async function post(path, body) {
+    let res;
+    try {
+      res = await fetch(path, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (e) {
+      const err = new Error("network");
+      err.code = "network";
+      throw err;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error("auth");
+      err.code = typeof data.detail === "string" ? data.detail : "generic";
+      throw err;
+    }
+    return data;
+  }
+
+  function enterDesk(user) {
+    Session.set(user);
+    const c = card();
+    if (c) c.classList.add("is-done");
+    window.setTimeout(() => location.replace(auth.next), 380);
+  }
+
+  function showView(name, opts) {
+    const o = opts || {};
+    auth.view = VIEWS.includes(name) ? name : "signin";
+    const c = card();
+    if (c) c.setAttribute("data-view", auth.view);
+    VIEWS.forEach((v) => {
+      const f = form(v);
+      if (f) f.hidden = v !== auth.view;
+    });
+    document.querySelectorAll(".auth-tab").forEach((tab) => {
+      const on = tab.getAttribute("data-go-view") === auth.view;
+      tab.classList.toggle("is-on", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    const tabs = document.querySelector(".auth-tabs");
+    if (tabs) tabs.hidden = auth.view === "forgot" || auth.view === "reset";
+    const f = form(auth.view);
+    if (f && !o.keepErrors) clearErrs(f);
+    if (!o.keepHash) {
+      const hash = HASH[auth.view] || "";
+      history.replaceState(null, "", location.pathname + location.search + hash);
+    }
+    if (auth.view === "forgot" && auth.email) {
+      const em = form("forgot").querySelector('input[name="email"]');
+      if (em && !em.value) em.value = auth.email;
+    }
+    if (auth.view === "reset") paintResetLede();
+    if (f && !o.noFocus) {
+      const first = [...f.querySelectorAll("input")].find((i) => !i.value && i.type !== "checkbox") || f.querySelector("input");
+      if (first) window.setTimeout(() => first.focus(), 30);
+    }
+  }
+
+  function paintResetLede() {
+    const el = document.getElementById("reset-lede");
+    if (el) el.textContent = t("auth_reset_lede", { email: auth.email || "" });
+  }
+
+  function paintMeters() {
+    document.querySelectorAll("[data-pw-slot]").forEach((slot) => {
+      const key = slot.getAttribute("data-pw-slot");
+      slot.innerHTML = Session.pwMeterHtml(key);
+      const f = slot.closest("form");
+      const pw = f && f.querySelector('input[name="password"]');
+      Session.paintMeter(f, key, pw ? pw.value : "");
+    });
+  }
+
+  function paintEyes() {
+    document.querySelectorAll("[data-eye]").forEach((btn) => {
+      const input = btn.parentElement.querySelector("input");
+      btn.textContent = t(input && input.type === "text" ? "auth_hide" : "auth_show");
+    });
+  }
+
+  function paintMailNote() {
+    document.querySelectorAll("[data-mail-note]").forEach((el) => (el.hidden = auth.mail !== "outbox"));
+    const first = document.getElementById("auth-first");
+    if (first) first.hidden = auth.hasUsers;
+  }
+
+  function paintResend() {
+    const btn = document.getElementById("auth-resend");
+    if (!btn) return;
+    btn.disabled = auth.cooldown > 0;
+    btn.textContent = auth.cooldown > 0 ? t("auth_resend_wait", { s: auth.cooldown }) : t("auth_resend");
+  }
+
+  function startCooldown() {
+    auth.cooldown = 60;
+    window.clearInterval(auth.timer);
+    paintResend();
+    auth.timer = window.setInterval(() => {
+      auth.cooldown -= 1;
+      if (auth.cooldown <= 0) {
+        auth.cooldown = 0;
+        window.clearInterval(auth.timer);
+      }
+      paintResend();
+    }, 1000);
+  }
+
+  function codeBoxes() {
+    return [...document.querySelectorAll("[data-code]")];
+  }
+
+  function codeValue() {
+    return codeBoxes()
+      .map((i) => i.value)
+      .join("");
+  }
+
+  function fillCode(from, digits) {
+    const boxes = codeBoxes();
+    let i = from;
+    for (const ch of digits) {
+      if (i >= boxes.length) break;
+      boxes[i].value = ch;
+      i += 1;
+    }
+    (boxes[Math.min(i, boxes.length - 1)] || boxes[0]).focus();
+  }
+
+  function bindCode() {
+    const boxes = codeBoxes();
+    boxes.forEach((box, idx) => {
+      box.addEventListener("input", () => {
+        const digits = box.value.replace(/\D/g, "");
+        box.value = "";
+        if (digits) fillCode(idx, digits);
+        const f = form("reset");
+        if (f) setFieldErr(f, "code", "");
+      });
+      box.addEventListener("keydown", (e) => {
+        if (e.key === "Backspace" && !box.value && idx > 0) {
+          boxes[idx - 1].value = "";
+          boxes[idx - 1].focus();
+          e.preventDefault();
+        } else if (e.key === "ArrowLeft" && idx > 0) {
+          boxes[idx - 1].focus();
+        } else if (e.key === "ArrowRight" && idx < boxes.length - 1) {
+          boxes[idx + 1].focus();
+        }
+      });
+      box.addEventListener("paste", (e) => {
+        const text = (e.clipboardData || window.clipboardData).getData("text") || "";
+        const digits = text.replace(/\D/g, "").slice(0, 6);
+        if (!digits) return;
+        e.preventDefault();
+        boxes.forEach((b) => (b.value = ""));
+        fillCode(0, digits);
+      });
+      box.addEventListener("focus", () => box.select());
+    });
+  }
+
+  function validEmail(v) {
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v || "").trim());
+  }
+
+  function checkNewPassword(f) {
+    const pw = f.querySelector('input[name="password"]').value;
+    const confirm = f.querySelector('input[name="confirm"]').value;
+    let ok = true;
+    if (!Session.pwCheck(pw).ok) {
+      setFieldErr(f, "password", Session.authError("weak_password"));
+      ok = false;
+    }
+    if (pw !== confirm) {
+      setFieldErr(f, "confirm", Session.authError("mismatch"));
+      ok = false;
+    }
+    return ok ? pw : null;
+  }
+
+  async function onSignin(f) {
+    clearErrs(f);
+    const email = inp(f, "email").value.trim();
+    const password = inp(f, "password").value;
+    let ok = true;
+    if (!validEmail(email)) ok = setFieldErr(f, "email", Session.authError("bad_email")) && false;
+    if (!password) ok = setFieldErr(f, "password", Session.authError("need_password")) && false;
+    if (!ok) return showFirstBad(f);
+    busy(f, true);
+    try {
+      const data = await post("/api/auth/login", { email, password, remember: inp(f, "remember").checked });
+      enterDesk(data.user);
+    } catch (e) {
+      busy(f, false);
+      showError(f, e.code);
+      if (e.code === "bad_credentials") {
+        inp(f, "password").value = "";
+        inp(f, "password").focus();
+      }
+    }
+  }
+
+  async function onSignup(f) {
+    clearErrs(f);
+    const name = inp(f, "name").value.trim();
+    const org = inp(f, "org").value.trim();
+    const email = inp(f, "email").value.trim();
+    let ok = true;
+    if (name.length < 2) ok = setFieldErr(f, "name", Session.authError("bad_name")) && false;
+    if (!validEmail(email)) ok = setFieldErr(f, "email", Session.authError("bad_email")) && false;
+    const password = checkNewPassword(f);
+    if (!ok || !password) return showFirstBad(f);
+    busy(f, true);
+    try {
+      const data = await post("/api/auth/signup", { name, org, email, password });
+      enterDesk(data.user);
+    } catch (e) {
+      busy(f, false);
+      showError(f, e.code);
+    }
+  }
+
+  async function sendCode(email) {
+    const data = await post("/api/auth/forgot", { email, lang: typeof I18n !== "undefined" ? I18n.get() : "en" });
+    if (data && data.mail) auth.mail = data.mail;
+    paintMailNote();
+    startCooldown();
+  }
+
+  async function onForgot(f) {
+    clearErrs(f);
+    const email = inp(f, "email").value.trim();
+    if (!validEmail(email)) {
+      setFieldErr(f, "email", Session.authError("bad_email"));
+      return showFirstBad(f);
+    }
+    busy(f, true);
+    try {
+      await sendCode(email);
+      auth.email = email;
+      codeBoxes().forEach((b) => (b.value = ""));
+      busy(f, false);
+      showView("reset");
+    } catch (e) {
+      busy(f, false);
+      showError(f, e.code);
+    }
+  }
+
+  async function onReset(f) {
+    clearErrs(f);
+    const code = codeValue();
+    let ok = true;
+    if (!/^\d{6}$/.test(code)) ok = setFieldErr(f, "code", Session.authError("code_format")) && false;
+    const password = checkNewPassword(f);
+    if (!ok || !password) return showFirstBad(f);
+    busy(f, true);
+    try {
+      const data = await post("/api/auth/reset", { email: auth.email, code, password });
+      alertBox(f, t("auth_reset_done"), "good");
+      enterDesk(data.user);
+    } catch (e) {
+      busy(f, false);
+      showError(f, e.code);
+      if (e.code === "code_invalid" || e.code === "code_expired") {
+        codeBoxes().forEach((b) => (b.value = ""));
+        const first = codeBoxes()[0];
+        if (first) first.focus();
+      }
+    }
+  }
+
+  function showFirstBad(f) {
+    const bad = f.querySelector(".is-bad input");
+    if (bad) bad.focus();
+  }
+
+  async function loadStatus() {
+    try {
+      const res = await fetch("/api/auth/status", { credentials: "same-origin" });
+      const data = await res.json();
+      auth.mail = data.mail || "outbox";
+      auth.hasUsers = Boolean(data.has_users);
+    } catch (e) {
+      /* keep defaults */
+    }
+    paintMailNote();
+    if (!auth.hasUsers && auth.view === "signin" && !location.hash) showView("signup");
+  }
+
   function bindSignin() {
     paintFan("in-fan");
-    document.querySelectorAll("[data-demo-role]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        let role = btn.getAttribute("data-demo-role");
-        if (role === "reviewer") role = "committee";
-        goApp({ name: Session.demoName(role), role, method: "demo" });
+    const params = new URLSearchParams(location.search);
+    auth.next = safeNext(params.get("next"));
+    if (params.get("expired")) {
+      const banner = document.getElementById("auth-banner");
+      if (banner) {
+        banner.hidden = false;
+        banner.setAttribute("data-i18n", "auth_expired");
+        banner.textContent = t("auth_expired");
+      }
+    }
+    paintMeters();
+    paintEyes();
+    bindCode();
+
+    document.addEventListener("click", (e) => {
+      const go = e.target.closest("[data-go-view]");
+      if (go) {
+        e.preventDefault();
+        if (go.getAttribute("data-go-view") === "forgot") {
+          const em = inp(form("signin"), "email").value.trim();
+          if (em) auth.email = em;
+        }
+        showView(go.getAttribute("data-go-view"));
+        return;
+      }
+      const eye = e.target.closest("[data-eye]");
+      if (eye) {
+        const input = eye.parentElement.querySelector("input");
+        if (input) input.type = input.type === "password" ? "text" : "password";
+        paintEyes();
+        if (input) input.focus();
+      }
+    });
+
+    document.getElementById("auth-resend").addEventListener("click", async () => {
+      if (auth.cooldown > 0 || !auth.email) return;
+      const f = form("reset");
+      try {
+        await sendCode(auth.email);
+        alertBox(f, t("auth_resent"), "good");
+      } catch (e) {
+        showError(f, e.code);
+      }
+    });
+
+    document.querySelectorAll("[data-form]").forEach((f) => {
+      f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const kind = f.getAttribute("data-form");
+        if (kind === "signin") onSignin(f);
+        else if (kind === "signup") onSignup(f);
+        else if (kind === "forgot") onForgot(f);
+        else if (kind === "reset") onReset(f);
+      });
+      f.addEventListener("input", (e) => {
+        const box = e.target.closest("[data-field]");
+        if (box && box.classList.contains("is-bad")) setFieldErr(f, box.getAttribute("data-field"), "");
+        if (e.target.name === "password") {
+          const slot = f.querySelector("[data-pw-slot]");
+          if (slot) Session.paintMeter(f, slot.getAttribute("data-pw-slot"), e.target.value);
+        }
       });
     });
-    const uae = document.getElementById("in-uae");
-    const overlay = document.getElementById("uae-overlay");
-    if (uae && overlay) {
-      uae.addEventListener("click", () => {
-        overlay.hidden = false;
-        showUae(1);
-        window.setTimeout(() => showUae(2), 900);
+
+    if (typeof I18n !== "undefined" && I18n.onChange) {
+      I18n.onChange(() => {
+        paintMeters();
+        paintEyes();
+        paintResend();
+        if (auth.view === "reset") paintResetLede();
       });
     }
-    const ok = document.getElementById("uae-ok");
-    const cancel = document.getElementById("uae-cancel");
-    if (ok) {
-      ok.addEventListener("click", () => {
-        showUae(3);
-        Session.set({ name: "Yousef Khalifa", role: "company", method: "uaepass" });
-        window.setTimeout(() => (location.href = "/app"), 700);
-      });
-    }
-    if (cancel) {
-      cancel.addEventListener("click", () => {
-        overlay.hidden = true;
-        showUae(1);
-      });
-    }
+
+    const start = location.hash === "#create" ? "signup" : location.hash === "#forgot" ? "forgot" : "signin";
+    showView(start, { keepHash: true, noFocus: false });
+    loadStatus();
   }
 
   function boot() {

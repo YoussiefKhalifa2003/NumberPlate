@@ -2,19 +2,36 @@
 
 from __future__ import annotations
 
+import calendar
+import contextvars
 import copy
 import json
+import os
 import re
+import time
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from . import fuzzy, knowledge
 from .data_tools import run_data_tool
 from .llm import FakeLLM, LLM, OllamaError
 from .normalize import (
     _fold,
+    parse_amount,
+    parse_category,
+    parse_kind,
+    is_compare,
+    is_definition_question,
+    two_of_a_kind,
+    wants_lowest,
+    parse_chart_by,
+    parse_chart_by_explicit,
+    parse_chart_metric,
+    parse_top_n,
+    parse_trend_by,
     extract_entities,
     is_keep,
     is_shrug,
@@ -26,7 +43,7 @@ from .normalize import (
     wants_export,
     wants_start_strategy,
 )
-from .prompt import ack_text, ask_text, ask_key_of, hint_text, system_prompt, wizard_asks
+from .prompt import ack_text, ask_text, ask_key_of, compact_prompt, hint_text, system_prompt, wizard_asks
 from .registry import CLIENT_NAMES, CONFIRM_NAMES, SERVER_NAMES
 from .schema import (
     MAX_LOTS,
@@ -55,11 +72,18 @@ LOOKUP_INTENTS = {
     "ask_typical",
     "ask_total",
     "ask_biggest_auction",
+    "ask_latest_auction",
+    "ask_auction_count",
     "prefs_show",
     "ask_meta",
+    "ask_pulse",
+    "ask_trend",
+    "ask_breakdown",
+    "ask_top",
+    "chart_followup",
 }
 PREFS_INTENTS = {"prefs_save", "prefs_apply", "prefs_clear", "prefs_show"}
-DATA_QUESTION_INTENTS = {"ask_typical", "ask_total", "ask_biggest_auction", "prefs_show", "ask_meta"}
+DATA_QUESTION_INTENTS = {"ask_typical", "ask_total", "ask_biggest_auction", "ask_latest_auction", "ask_auction_count", "prefs_show", "ask_meta", "ask_pulse", "ask_trend", "ask_breakdown", "ask_top"}
 # Actions whose reply the client writes from the real result (count, view, both sides, price).
 _CLIENT_REPORTS = {"unsold.search", "sold.search", "market.filter", "compare.show", "estimate.value"}
 STRATEGY_KEYS = ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed", "yes")
@@ -80,6 +104,8 @@ def filling_strategy(entities: dict[str, Any], ui_state: dict[str, Any]) -> bool
     """True only when this turn is actually filling Auction strategy."""
     if entities.get("smalltalk"):
         return False
+    if (entities.get("set_lang") or entities.get("set_theme")) and not any(entities.get(k) for k in STRATEGY_KEYS):
+        return False  # "ابي اغير اللغة للانجليزي": "change" here is the language, not the auction list
     if entities.get("change") or entities.get("section") or entities.get("revise") or entities.get("revise_followup"):
         return True
     if entities.get("tab") == "value" or entities.get("intent") == "estimate":
@@ -110,13 +136,13 @@ def rules_cover_turn(
         return True
     if entities.get("last_ask"):
         return True
-    if entities.get("tab") in {"market", "pattern", "value", "book", "available", "compare", "own", "books", "odesk"}:
+    if entities.get("tab") in {"market", "pattern", "value", "book", "available", "compare", "own", "books", "odesk", "marketplace"}:
         return True
     if not rule_actions:
         return False
     if entities.get("intent") in LOOKUP_INTENTS:
         return True
-    if entities.get("set_lang") in ("en", "ar"):
+    if entities.get("set_lang") in ("en", "ar") or entities.get("set_theme") in ("paper", "night"):
         return True
     if strategy_flow and any(entities.get(k) for k in ("kind", "n_lots", "kind_mix", "patterns", "amount_aed", "date", "proceed")):
         return True
@@ -180,6 +206,10 @@ def _money_text(lang: str, n: Any, short: bool = False) -> str:
         v = int(round(float(n or 0)))
     except (TypeError, ValueError):
         v = 0
+    if short and abs(v) >= 1_000_000_000:
+        b = v / 1_000_000_000
+        num = f"{b:,.2f}".rstrip("0").rstrip(".")
+        return f"{num} مليار درهم" if lang == "ar" else f"AED {num} billion"
     if short and abs(v) >= 1_000_000:
         m = v / 1_000_000
         num = f"{m:,.1f}".rstrip("0").rstrip(".")
@@ -236,7 +266,7 @@ def _side_title(lang: str, res: dict[str, Any]) -> str:
             bits.append(str(int(side["year"])))
         ch = side.get("channel")
         if ch in _CHANNEL_NAMES["en"]:
-            bits.append(_CHANNEL_NAMES[lang][ch])
+            bits.append(_CHANNEL_NAMES[lang][ch] if lang == "ar" else _cap(_CHANNEL_NAMES["en"][ch]))
         if bits:
             return " · ".join(bits)
     return _localize_side_label(lang, res.get("label") or "")
@@ -248,7 +278,7 @@ def _gloss_reply(lang: str, text: str) -> str:
     if not s or lang != "ar":
         return s
     for old, new in _GLOSS_AR:
-        s = s.replace(old, new)
+        s = re.sub(rf"(?<![\u0621-\u064a]){re.escape(old)}", new, s)
     s = s.replace("البيوع", "المبيعات")
     s = re.sub(r"Auction strategy", "استعداد المزاد", s, flags=re.IGNORECASE)
     s = re.sub(r"\bPast sales\b", "المبيعات السابقة", s, flags=re.IGNORECASE)
@@ -340,6 +370,40 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
             if not lots:
                 return "لا توجد مزادات في الملف." if lang == "ar" else "No auctions on file."
             same = lots.get("auction_number") == money.get("auction_number") and lots.get("year") == money.get("year")
+            tied = int(res.get("lots_tied") or 1)
+            ranked = res.get("top_by_total") or []
+            ask = (tr.get("args") or {}).get("ask")
+            year = (tr.get("args") or {}).get("year")
+            if ask == "latest" and res.get("latest"):
+                r = res["latest"]
+                if lang == "ar":
+                    return f"آخر مزاد: المزاد {r.get('auction_number')} في {_date_text('ar', r.get('date'))}، {int(r.get('n') or 0):,} لوحة بمجموع {_money_text('ar', r.get('total'), short=True)}."
+                return f"The latest auction was #{r.get('auction_number')} on {_date_text('en', r.get('date'))}: {int(r.get('n') or 0):,} lots, {_money_text('en', r.get('total'), short=True)}."
+            if ask == "count":
+                n_a = int(res.get("n_auctions") or 0)
+                if lang == "ar":
+                    head = f"عدد المزادات في {year}: {n_a}." if year else f"عدد المزادات في الملف: {n_a}."
+                    return head + (f" أكبرها بالمبلغ المزاد {money.get('auction_number')} ({_money_text('ar', money.get('total'), short=True)})." if money else "")
+                head = f"{year} had {n_a} auctions." if year else f"{n_a} auctions on file."
+                return head + (f" The biggest by money was #{money.get('auction_number')} ({_money_text('en', money.get('total'), short=True)})." if money else "")
+            if int((tr.get("args") or {}).get("limit") or 0) >= 2 and len(ranked) >= 2:
+                if lang == "ar":
+                    items = "، ".join(f"المزاد {r.get('auction_number')} ({_date_text('ar', r.get('date'))}) {_money_text('ar', r.get('total'), short=True)}" for r in ranked)
+                    return f"أكبر {len(ranked)} مزادات بالمبلغ: {items}."
+                items = "; ".join(f"#{r.get('auction_number')} ({_date_text('en', r.get('date'))}) {_money_text('en', r.get('total'), short=True)}" for r in ranked)
+                return f"Top {len(ranked)} auctions by money: {items}."
+            if tied > 1 and money:
+                if lang == "ar":
+                    return (
+                        f"أكبر مزاد بالمبلغ: المزاد {money.get('auction_number')} في {_date_text('ar', money.get('date'))}، "
+                        f"{_money_text('ar', money.get('total'), short=True)} من {int(money.get('n') or 0):,} لوحة. "
+                        f"بعدد اللوحات يتساوى {tied} مزاداً عند {int(lots.get('n') or 0):,} لوحة، آخرها المزاد {lots.get('auction_number')}."
+                    )
+                return (
+                    f"Biggest by money: #{money.get('auction_number')} on {_date_text('en', money.get('date'))}, "
+                    f"{_money_text('en', money.get('total'), short=True)} from {int(money.get('n') or 0):,} lots. "
+                    f"By lots it is a tie: {tied} auctions had {int(lots.get('n') or 0):,}, the latest #{lots.get('auction_number')}."
+                )
             if lang == "ar":
                 first = (
                     f"أكبر مزاد بعدد اللوحات: المزاد {lots.get('auction_number')} في {_date_text('ar', lots.get('date'))}، "
@@ -362,19 +426,7 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
                 f"{_money_text('en', money.get('total'), short=True)} from {int(money.get('n') or 0):,} lots."
             )
         if name == "data.compare_summary":
-            a, b = res.get("a") or {}, res.get("b") or {}
-            avg = _mean_word(lang)
-            a_avg = a.get("mean") if a.get("mean") is not None else a.get("median")
-            b_avg = b.get("mean") if b.get("mean") is not None else b.get("median")
-            if lang == "ar":
-                return (
-                    f"{_side_title('ar', a)}: {_sale_count('ar', a.get('n_sales'))}، {avg} {_money_text('ar', a_avg)}. "
-                    f"{_side_title('ar', b)}: {_sale_count('ar', b.get('n_sales'))}، {avg} {_money_text('ar', b_avg)}."
-                )
-            return (
-                f"{_side_title('en', a)}: {_sale_count('en', a.get('n_sales'))}, {avg} {_money_text('en', a_avg)}. "
-                f"{_side_title('en', b)}: {_sale_count('en', b.get('n_sales'))}, {avg} {_money_text('en', b_avg)}."
-            )
+            return _compare_reply(lang, res)
         if name == "data.estimate" and res.get("mid") is not None:
             num = res.get("number")
             mid = _money_text(lang, res.get("mid"))
@@ -385,6 +437,16 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
                     return f"{num}: حوالي {mid} اليوم، وحوالي {_money_text('ar', as_of.get('mid'))} بحلول {when}."
                 return f"{num}: about {mid} today, around {_money_text('en', as_of.get('mid'))} by {when}."
             return f"{num}: حوالي {mid}." if lang == "ar" else f"{num}: about {mid}."
+        if name == "data.market_pulse":
+            return _pulse_reply(lang, res)
+        if name == "data.trend" and tr.get("ok"):
+            return _trend_reply(lang, res)
+        if name == "data.breakdown" and tr.get("ok"):
+            return _breakdown_reply(lang, res)
+        if name == "data.top_sales" and tr.get("ok"):
+            return _top_reply(lang, res)
+        if name == "data.books" and tr.get("ok"):
+            return _books_reply(lang, res)
         if name == "data.prefs_echo":
             p = res.get("prefs") or {}
             if not p:
@@ -404,14 +466,25 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
                 bits.append(("تاريخ الشراء " if lang == "ar" else "buy by ") + _date_text(lang, p["target_date"]))
             joined = "، ".join(bits) if lang == "ar" else ", ".join(bits)
             return f"تفضيلاتك المحفوظة: {joined}." if lang == "ar" else f"Your saved preferences: {joined}."
+        plate_q = str((tr.get("args") or {}).get("q") or "")
+        if name in ("data.count_sold", "data.count_unsold") and total is not None and re.fullmatch(r"\d{1,5}", plate_q):
+            return _plate_reply(lang, name, plate_q, tr.get("args") or {}, res)
         if name == "data.count_unsold" and total is not None:
+            what = _chart_label(lang, tr.get("args") or {}, unsold=True)
+            cats = res.get("categories_on_file") or []
+            if not total and cats:
+                ranges = _ranges(cats, "، " if lang == "ar" else ", ")
+                if lang == "ar":
+                    return f"لا توجد لوحات غير مباعة في الفئة {(tr.get('args') or {}).get('category_id')}. المخزون غير المباع في الفئات: {ranges}."
+                return f"No unsold plates in category {(tr.get('args') or {}).get('category_id')}. Unsold stock is in categories {ranges}."
             if lang == "ar":
-                return f"غير المباعة المطابقة: {int(total):,} لوحة."
-            return f"There are {int(total):,} unsold plates available."
+                return f"{what}: {_plates_ar(int(total))} غير مباعة."
+            return f"{_cap(what)}: {int(total):,} unsold."
         if name == "data.count_sold" and total is not None:
+            what = _chart_label(lang, tr.get("args") or {})
             if lang == "ar":
-                return f"المبيعات المطابقة: {_sale_count('ar', total)}."
-            return f"There are {int(total):,} matching past sales."
+                return f"{what}: {_sale_count('ar', total)}."
+            return f"{_cap(what)}: {int(total):,} sold."
         if name == "data.meta":
             n_sales = res.get("n_sales")
             n_unsold = res.get("n_unsold")
@@ -419,6 +492,884 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
                 return f"الملف: {_sale_count('ar', n_sales)}، {n_unsold} غير مباعة."
             return f"On file: {_sale_count('en', n_sales)}, {n_unsold} unsold."
     return ""
+
+
+def _plates_ar(n: int) -> str:
+    """Arabic number agreement: لوحة واحدة، لوحتان، 3 لوحات … 10 لوحات، 11 لوحة."""
+    n = int(n)
+    if n == 1:
+        return "لوحة واحدة"
+    if n == 2:
+        return "لوحتان"
+    if 3 <= n <= 10:
+        return f"{n} لوحات"
+    return f"{n:,} لوحة"
+
+
+def _plate_reply(lang: str, name: str, q: str, args: dict[str, Any], res: dict[str, Any]) -> str:
+    """One plate number's own record: its auction sales (newest first), or whether it is in unsold stock."""
+    ar = lang == "ar"
+    total = int(res.get("total") or 0)
+    rows = res.get("sample") or []
+    cat = args.get("category_id")
+    kind = args.get("plate_type") if args.get("plate_type") not in (None, "", "all") else None
+    if cat:
+        who = f"{q} في الفئة {cat}" if ar else f"{q} in category {cat}"
+    elif kind:
+        who = f"{q} ({_KIND_NAMES['ar' if ar else 'en'].get(kind, kind)})"
+    else:
+        who = q
+
+    def where(r: dict[str, Any]) -> str:
+        if r.get("plate_type") == "private":
+            return f"الفئة {r.get('category_id')}" if ar else f"category {r.get('category_id')}"
+        return _KIND_NAMES["ar" if ar else "en"].get(str(r.get("plate_type")), str(r.get("plate_type")))
+
+    if name == "data.count_unsold":
+        if not total:
+            return f"اللوحة {who} ليست في المخزون غير المباع." if ar else f"{who} is not in unsold stock."
+        cats = sorted({int(r["category_id"]) for r in rows if r.get("plate_type") == "private" and r.get("category_id") is not None})
+        some = "منها" if ar else "including"
+        where_txt = ""
+        if cats:
+            ranges = _ranges(cats, "، " if ar else ", ")
+            where_txt = (f"، {some} الفئات {ranges}" if total > len(rows) else f" في الفئات {ranges}") if ar else (
+                f", {some} categories {ranges}" if total > len(rows) else f", in categories {ranges}"
+            )
+        if ar:
+            return f"اللوحة {who} موجودة في المخزون غير المباع: {_plates_ar(total)}{where_txt}."
+        return f"{who} is in unsold stock: {total:,} plate{'s' if total != 1 else ''}{where_txt}."
+    if not total:
+        return f"لا يوجد بيع في المزاد للوحة {who} في الملف." if ar else f"{who} has no auction sale on file."
+    # The search deals kinds in turn for the page, so the newest sale is found by date, not by position.
+    last = max(rows, key=lambda r: str(r.get("sale_date") or "")) if rows else None
+    if ar:
+        times = {1: "مرة واحدة", 2: "مرتين"}.get(total, f"{total} مرات" if total <= 10 else f"{total:,} مرة")
+        out = f"اللوحة {who} انباعت {times} في المزاد."
+        if last:
+            out += f" آخر مرة: {where(last)} في {_date_text('ar', last.get('sale_date'))} بـ {_money_text('ar', last.get('sale_value'))}."
+    else:
+        times = "once" if total == 1 else f"{total:,} times"
+        out = f"{who} sold {times} at auction."
+        if last:
+            out += f" Most recently: {where(last)} on {_date_text('en', last.get('sale_date'))} for {_money_text('en', last.get('sale_value'))}."
+    if len(rows) > 1:
+        hi = max(rows, key=lambda r: int(r.get("sale_value") or 0))
+        if hi is not last:
+            if ar:
+                out += f" الأعلى: {_money_text('ar', hi.get('sale_value'))} ({where(hi)}، {_date_text('ar', hi.get('sale_date'))})."
+            else:
+                out += f" Highest: {_money_text('en', hi.get('sale_value'))} ({where(hi)}, {_date_text('en', hi.get('sale_date'))})."
+    return out
+
+
+_PULSE_NAMES = {
+    "en": {
+        "repdigit": "all-same-digit",
+        "palindrome": "palindrome",
+        "round": "round-number",
+        "paired": "paired (XXYY)",
+        "alternating": "alternating (XYXY)",
+        "sequence": "sequence",
+        "year": "year-like",
+        "run": "run (XXXY)",
+        "combination": "meaningful-number",
+    },
+    "ar": {
+        "repdigit": "الأرقام المتماثلة",
+        "palindrome": "الطردي العكسي",
+        "round": "الأرقام الدائرية",
+        "paired": "الأزواج (XXYY)",
+        "alternating": "التبادل (XYXY)",
+        "sequence": "التسلسل",
+        "year": "أرقام السنوات",
+        "run": "التكرار المتتالي (XXXY)",
+        "combination": "الأرقام ذات المعنى",
+    },
+}
+
+
+def _li(name: str) -> str:
+    """Arabic لـ + الـ joins as لل (للأرقام), not لـالأرقام."""
+    return "لل" + name[2:] if name.startswith("ال") else "لـ" + name
+
+
+_CHART_TOOLS = {"data.trend", "data.breakdown", "data.top_sales", "data.compare_summary"}
+_COUNT_TOOLS = {"data.count_sold", "data.count_unsold"}
+_SUITS = re.compile(
+    r"\b(?:suits?|suited|suitable|fits?|best for|good for|works? best|go for|pick for|choose for)\b|"
+    r"مناسب|المناسب|يناسب|تناسب|انسب|أنسب|يصلح|تصلح"
+)
+_SHOW_VERB = re.compile(
+    r"\b(show|open|take me|go to|pull up|bring up|display|filter|list|find|switch|navigate|jump to|lemme see|let me see|"
+    r"put|set|sort)\b|(اعرض|افتح|ودني|وديني|خذني|ورني|وريني|فلتر|رتب|حط|ابي اشوف|ابغى اشوف|خلني اشوف|نشوف)"
+)
+_QUESTIONISH = re.compile(
+    r"^\s*(how|what|which|who|when|is|are|did|does|do|was|were|has|have|can you tell|tell me)\b|[?؟]|"
+    r"(?:^|\s)(كم|كيف|وش|ايش|شو|شنو|هل|متى|ماذا|اي|أي|قارن|قارني)(?:\s|$)"
+)
+_FOLLOW_LEAD = re.compile(
+    r"^\s*(and|what about|how about|same|now|only|just|then|also|but|for|in)\b|"
+    r"^\s*(و|طيب|نفس|بس|الحين|وش عن|شو عن|ماذا عن|طيب و|وبالنسبة|بالنسبة)"
+)
+
+
+def _slice_args(entities: dict[str, Any]) -> dict[str, Any]:
+    """The slice of the sold book a question names: kind, digits, pattern, channel, category, year."""
+    out: dict[str, Any] = {}
+    kind = entities.get("kind")
+    if kind in ("private", "classic", "motorcycle"):
+        out["plate_type"] = kind
+    d = entities.get("digits")
+    if d in (1, 2, 3, 4, 5):
+        out["digits"] = int(d)
+    pat = entities.get("sold_pattern")
+    if pat in SOLD_PATTERNS:
+        out["pattern"] = pat
+    if entities.get("channel") in ("live", "electronic"):
+        out["channel"] = entities["channel"]
+    cat = entities.get("category")
+    if isinstance(cat, int) and 1 <= cat <= 50:
+        out["category_id"] = cat
+    y = entities.get("year")
+    if y and str(y).isdigit():
+        out["year"] = int(y)
+    for k_ent, k_arg in (("price_min", "min_price"), ("price_max", "max_price")):
+        if isinstance(entities.get(k_ent), int) and entities[k_ent] > 0:
+            out[k_arg] = entities[k_ent]  # "palindromes that sold for over 1 million, by year"
+    return out
+
+
+def _latest_year_with(month: int) -> int:
+    """The latest year whose `month` has sales on file: "show december" while this year's December is to come."""
+    try:
+        from .charts_data import data_end_month
+
+        end_y, end_m = data_end_month()
+    except Exception:
+        end_y, end_m = date.today().year, date.today().month
+    return end_y if int(month) <= end_m else end_y - 1
+
+
+def _market_from(a: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    m: dict[str, Any] = {"name": "market.filter", "plate_type": a.get("plate_type") or "all"}
+    for k in ("digits", "channel", "pattern", "category_id"):
+        if a.get(k) is not None:
+            m[k] = a[k]
+    m["year"] = str(a["year"]) if a.get("year") else "all"
+    if a.get("metric") == "n":
+        m["metric"] = "n"
+    m.update({k: v for k, v in extra.items() if v is not None})
+    return m
+
+
+def _sold_from(a: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    m: dict[str, Any] = {"name": "sold.search", "plate_type": a.get("plate_type") or "all"}
+    for k in ("digits", "channel", "pattern", "category_id"):
+        if a.get(k) is not None:
+            m[k] = a[k]
+    if a.get("year"):
+        m["year"] = str(a["year"])
+    m.update({k: v for k, v in extra.items() if v is not None})
+    return m
+
+
+def _show_for(a: dict[str, Any], result: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """What "Show on page" runs for an answer drawn in the chat."""
+    name = a.get("name")
+    if a.get("min_price") or a.get("max_price"):
+        return []  # no page filters the sold book by price from here: a page without the band would mislead
+    if a.get("month") and (name in ("data.count_sold", "data.top_sales") or not a.get("year")):
+        return []  # Past sales has no month filter, and the dashboard filters a month only inside one year
+    if name == "data.trend":
+        return [{"name": "navigate", "tab": "market"}, _market_from(a, month=a.get("month"))]
+    if name == "data.breakdown":
+        by = a.get("by") or "pattern"
+        if a.get("month") and not a.get("year"):
+            return []  # one calendar month across the years: the dashboard filters a month only inside a year
+        return [{"name": "navigate", "tab": "market"}, _market_from(a, group_by=by, month=a.get("month"))]
+    if name == "data.top_sales":
+        return [{"name": "navigate", "tab": "book"}, _sold_from(a, sort="price")]
+    if name == "data.compare_summary":
+        c = {"name": "compare.show", "a": a.get("a") or {}, "b": a.get("b") or {}, "plate_type": a.get("plate_type") or "all"}
+        for k in ("digits", "pattern"):
+            if a.get(k) is not None:
+                c[k] = a[k]
+        return [{"name": "navigate", "tab": "compare"}, c]
+    if name == "data.market_summary":
+        return [{"name": "navigate", "tab": "market"}, _market_from(a)]
+    if name == "data.market_pulse":
+        return [{"name": "navigate", "tab": "market"}, _market_from(a, group_by="pattern")]
+    if name == "data.count_unsold":
+        u = {"name": "unsold.search", "plate_type": a.get("plate_type") or "all"}
+        for k in ("digits", "q", "pattern", "category_id"):
+            if a.get(k):
+                u[k] = a[k]
+        return [{"name": "navigate", "tab": "available"}, u]
+    if name == "data.count_sold":
+        return [{"name": "navigate", "tab": "book"}, _sold_from(a, auction=a.get("auction"), q=a.get("q"))]
+    if name == "data.auction_catalog" and result:
+        top = (result.get("latest") if a.get("ask") == "latest" else None) or result.get("biggest_by_total") or result.get("biggest_by_lots") or {}
+        if top.get("auction_number") is not None:
+            return [{"name": "navigate", "tab": "book"}, {"name": "sold.search", "plate_type": a.get("plate_type") or "all", "auction": str(top["auction_number"]), "year": str(top.get("year") or "") or None, "sort": "price"}]
+    if name == "data.estimate" and a.get("number"):
+        e = {"name": "estimate.value", "number": str(a["number"]), "plate_type": a.get("plate_type") or "private"}
+        if a.get("category_id") is not None:
+            e["category_id"] = a["category_id"]
+        if a.get("date"):
+            e["date"] = a["date"]
+        return [e]
+    return []
+
+
+def _typed(actions: list[dict[str, Any]]) -> list[Action]:
+    out: list[Action] = []
+    for a in actions:
+        try:
+            out.append(action_from_dict({k: v for k, v in a.items() if v is not None}))
+        except (ValidationError, ValueError):
+            continue
+    return out
+
+
+_NAMES_DATA = re.compile(r"(?<!\d)(?:19[5-9]\d|20[0-3]\d)(?!\d)|\bauction\s*#?\s*\d|مزاد\s*#?\s*\d")
+
+
+def _draw_policy(actions: list[dict[str, Any]], text: str, tab_now: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Show or draw, by the wording.
+
+    "show / open / take me / filter / sort" -> the page changes (a drawing tool turns into its page view).
+    "how / which / how much / compare / trend" -> the answer is drawn in the chat, and the page view
+    becomes the Show-on-page target. Anything else keeps the rules' choice.
+    """
+    fold = _fold(text)
+    show_verb = bool(_SHOW_VERB.search(fold))
+    if show_verb:
+        out: list[dict[str, Any]] = []
+        for a in actions:
+            if a.get("name") in ("data.trend", "data.breakdown", "data.top_sales", "data.compare_summary"):
+                out.extend(_show_for(a))
+            elif a.get("name") == "data.auction_catalog":
+                # "show past sales in the latest auction": Past sales, filtered to that auction night.
+                ran = run_data_tool("data.auction_catalog", {k: v for k, v in a.items() if k != "name"})
+                view = _show_for(a, ran.get("result") if ran.get("ok") else None)
+                out.extend(view or [a])
+            else:
+                out.append(a)
+        # One navigate per page, in the order it first appears.
+        seen, dedup = set(), []
+        for a in out:
+            key = (a.get("name"), a.get("tab")) if a.get("name") == "navigate" else None
+            if key and key in seen:
+                continue
+            if key:
+                seen.add(key)
+            dedup.append(a)
+        return dedup, []
+    drawn_tools = {
+        "data.trend", "data.breakdown", "data.top_sales", "data.compare_summary", "data.market_summary",
+        "data.market_pulse", "data.count_unsold", "data.count_sold", "data.auction_catalog",
+    }
+    # The rules already chose a data answer ("plates sold in 2025 broken down by pattern", "could you tell me how
+    # many sold in 2023"): that is a question too, worded or not.
+    asking = bool(_QUESTIONISH.search(fold)) or is_compare(text) or any(a.get("name") in drawn_tools for a in actions)
+    two_sides = any(a.get("name") == "compare.show" and a.get("a") and a.get("b") for a in actions)
+    if not asking or (is_definition_question(text) and not two_sides):
+        # "what does XYXY mean" is for the guide, not a chart. "how does 2025 compare to 2024" names
+        # data, so it is a question about numbers.
+        return actions, []
+    if any(a.get("name") in drawn_tools for a in actions):
+        # A question answered with a drawing: the page stays where it is; Show on page opens it.
+        kept = [a for a in actions if a.get("name") != "navigate"]
+        return kept, [{"name": "__drawn__"}]
+    out, show = [], []
+    for a in actions:
+        name = a.get("name")
+        if name == "compare.show" and tab_now != "compare":
+            d = {"name": "data.compare_summary", "a": a.get("a") or {}, "b": a.get("b") or {}, "plate_type": a.get("plate_type") or "all"}
+            for k in ("digits", "pattern"):
+                if a.get(k) is not None:
+                    d[k] = a[k]
+            out.append(d)
+            show = [{"name": "navigate", "tab": "compare"}, a]
+        elif name == "market.filter" and not a.get("reset") and re.search(r"\b(how|which|what)\b|كم|كيف|وش|ايش|شو", fold):
+            d = {"name": "data.trend"}
+            for k in ("plate_type", "digits", "channel", "pattern"):
+                if a.get(k) not in (None, "all"):
+                    d[k] = a[k]
+            if a.get("year") and str(a["year"]).isdigit():
+                d["year"] = int(a["year"])
+            d["metric"] = a.get("metric") if a.get("metric") in ("n", "aed") else (parse_chart_metric(text) or "aed")
+            if a.get("group_by") and a.get("group_by") != "digits":
+                d = {**d, "name": "data.breakdown", "by": a["group_by"]}
+            else:
+                d["by"] = "month"
+            if a.get("month"):
+                d["month"] = int(a["month"])  # the month asked about stays in the answer drawn
+            out.append(d)
+            show = [{"name": "navigate", "tab": "market"}, a]
+        elif name in ("sold.search", "unsold.search") and re.fullmatch(r"\d{1,5}", str(a.get("q") or "")):
+            # "has 7777 been sold before?", "how much did 7777 sell for?", "is 8888 still unsold?": that plate's own
+            # sales (or stock), in the chat. The search is the Show-on-page target.
+            tool = "data.count_sold" if name == "sold.search" else "data.count_unsold"
+            keep = ("plate_type", "category_id", "digits") + (("year", "auction", "channel") if name == "sold.search" else ())
+            out.append({"name": tool, "q": str(a["q"]), **{k: a[k] for k in keep if a.get(k) not in (None, "", "all")}})
+            show = [{"name": "navigate", "tab": "book" if name == "sold.search" else "available"}, a]
+        elif name == "navigate" and a.get("tab") in ("book", "available") and any(
+            x.get("name") in ("sold.search", "unsold.search") and re.fullmatch(r"\d{1,5}", str(x.get("q") or "")) for x in actions
+        ):
+            continue  # the plate is answered in the chat; Show on page opens its search
+        elif name == "navigate" and a.get("tab") in ("market", "compare") and any(
+            x.get("name") in ("compare.show", "market.filter") for x in actions
+        ):
+            continue  # the page is not changing now; Show on page will open it
+        else:
+            out.append(a)
+    if not show:
+        return actions, []
+    return out, show
+
+
+_TREND_MONTHLY = re.compile(r"by month|monthly|per month|each month|month by month|كل شهر|شهري|شهريا|حسب الشهر|حسب الشهور")
+_ALL_PLATES = re.compile(r"\ball plates\b|\bevery plate\b|\bany plate\b|كل اللوحات|جميع اللوحات|لكل اللوحات")
+_ALL_KINDS = re.compile(r"\ball kinds\b|كل الانواع")
+_ALL_YEARS = re.compile(r"\ball years\b|كل السنوات|كل السنين")
+_SLICE_KEYS = ("plate_type", "digits", "pattern", "channel", "category_id", "year", "min_price", "max_price")
+
+
+def _valid_action(out: dict[str, Any]) -> dict[str, Any] | None:
+    clean = {k: v for k, v in out.items() if v is not None}
+    try:
+        action_from_dict(clean)
+    except (ValidationError, ValueError):
+        return None
+    return clean
+
+
+def _compare_followup(args: dict[str, Any], sl: dict[str, Any], all_plates: bool, all_kinds: bool) -> None:
+    """Year against year, Live against Electronic... changed by a follow-up, side by side."""
+    for side in ("a", "b"):
+        if not isinstance(args.get(side), dict):
+            args.pop(side, None)
+    if all_plates or all_kinds:
+        for k in ("plate_type", "pattern", "digits") if all_plates else ("plate_type",):
+            args.pop(k, None)
+    for k in ("plate_type", "digits", "pattern"):
+        if k in sl:
+            args[k] = sl[k]
+    a, b = dict(args.get("a") or {}), dict(args.get("b") or {})
+    if sl.get("channel"):
+        # "just electronic": both sides electronic
+        a["channel"] = b["channel"] = sl["channel"]
+    elif all_plates:
+        a.pop("channel", None)
+        b.pop("channel", None)
+    plain = all(set(k for k, v in side.items() if v is not None) <= {"year", "channel"} and side.get("year") for side in (a, b))
+    y = sl.get("year")
+    if y and plain and int(y) not in (int(a["year"]), int(b["year"])):
+        b["year"] = int(y)  # "and 2023?" after "2025 vs 2024": keep the first side, the second becomes 2023
+    if a:
+        args["a"] = a
+    if b:
+        args["b"] = b
+
+
+def _chart_followup(lq: Any, text: str, entities: dict[str, Any]) -> dict[str, Any] | None:
+    """'and 2024?', 'now classics', 'by year', 'show the average instead', 'top 5 instead' after a chart.
+
+    Only what the follow-up names changes, and the rest of the last chart is kept, also when the chart
+    type changes ("by month instead" after a top-10 list keeps its filters). A follow-up that names what
+    is already drawn redraws the same chart instead of falling through to a page action.
+    """
+    if not isinstance(lq, dict) or lq.get("name") not in _CHART_TOOLS | _COUNT_TOOLS | {"data.market_summary", "data.market_pulse"}:
+        return None
+    fold = _fold(text)
+    q = str(entities.get("q") or "")
+    named_plate = re.search(r"plate|لوحة|لوحه|رقم", fold)
+    if re.fullmatch(r"(19|20)\d\d", q) and not named_plate:
+        # "and 2025?" right after a chart: a year, even on a screen where a lone number is a plate.
+        entities = {**entities, "q": None, "year": q}
+    if not entities.get("year"):
+        m_year = re.search(r"(?<!\d)(19[5-9]\d|20[0-3]\d)(?!\d)", fold)
+        if m_year and not re.search(r"(?:plate|لوحة|لوحه|رقم)\s*#?\s*" + m_year.group(1), fold):
+            entities = {**entities, "year": m_year.group(1), "q": None if entities.get("q") == m_year.group(1) else entities.get("q")}
+    words = fold.split()
+    metric = parse_chart_metric(text)
+    trend_by = "year" if parse_trend_by(text) == "year" else ("month" if _TREND_MONTHLY.search(fold) else None)
+    by_dim = parse_chart_by_explicit(text)
+    top_n = parse_top_n(text)
+    switch = bool(metric or trend_by or by_dim or top_n)
+    if _SHOW_VERB.search(fold) and not (switch and len(words) <= 6):
+        return None  # "show me palindromes" changes the page; "show the average instead" changes the chart
+    if entities.get("tab") or entities.get("compare") or entities.get("q"):
+        return None
+    if any(entities.get(k) for k in ("n_lots", "amount_aed", "date", "kind_mix", "proceed", "yes", "smalltalk")):
+        return None
+    q_intent = entities.get("intent")
+    if q_intent not in (None, "market_filter", "search_sold", "search_unsold", "ask_trend", "ask_breakdown", "ask_total", "ask_typical", "ask_top"):
+        return None
+    name = lq["name"]
+    pair = two_of_a_kind(text)
+    if pair and (name != "data.breakdown" or (lq.get("args") or {}).get("by") != pair["by"]):
+        return None  # "what about classics vs privates" after a pattern split: a new pair, a new chart
+    # A follow-up reads like one: "and 2024?", "now classics", "count instead", or a few words. A whole
+    # question ("which kind brings in the most money") is a new question, even right after a chart.
+    lead = bool(_FOLLOW_LEAD.search(fold)) or bool(re.search(r"\binstead\b|\brather\b|بدل|بدال", fold))
+    if not lead:
+        if len(words) > 5:
+            return None
+        own = {"data.trend": "ask_trend", "data.breakdown": "ask_breakdown", "data.top_sales": "ask_top"}.get(name)
+        if q_intent in ("ask_trend", "ask_breakdown", "ask_top") and q_intent != own and not (by_dim or trend_by or top_n):
+            return None  # "how did classics do" after a split: a new chart, not this one changed
+    args = {k: v for k, v in (lq.get("args") or {}).items() if k != "name"}
+    sl = {k: v for k, v in _slice_args(entities).items() if not (k == "plate_type" and v == "all")}
+    all_plates = bool(_ALL_PLATES.search(fold))
+    all_kinds = entities.get("kind") == "all" or bool(_ALL_KINDS.search(fold))
+    all_years = bool(_ALL_YEARS.search(fold))
+    if not (sl or switch or all_plates or all_kinds or all_years):
+        return None
+    if name in _COUNT_TOOLS:
+        return _count_followup(
+            name, args, sl, trend_by=trend_by, by_dim=by_dim, top_n=top_n, metric=metric,
+            all_plates=all_plates, all_kinds=all_kinds, all_years=all_years,
+        )
+    keep_metric = args.get("metric") if args.get("metric") in ("aed", "n", "avg") else "aed"
+
+    # A different kind of chart, same filters.
+    target = name
+    if trend_by and name not in ("data.trend", "data.compare_summary"):
+        target = "data.trend"
+    elif by_dim and name != "data.breakdown":
+        target = "data.breakdown"
+    elif top_n and name != "data.top_sales":
+        target = "data.top_sales"
+    if target != name:
+        base = {k: args[k] for k in _SLICE_KEYS if args.get(k) not in (None, "", "all")}
+        if all_plates:
+            for k in ("plate_type", "pattern", "digits", "category_id", "channel"):
+                base.pop(k, None)
+        if all_kinds:
+            base.pop("plate_type", None)
+        if all_years:
+            base.pop("year", None)
+        base.update(sl)
+        out: dict[str, Any] = {"name": target, **base}
+        if target == "data.trend":
+            out.update(by=trend_by, metric=metric or keep_metric)
+            if trend_by == "year":
+                out.pop("year", None)
+        elif target == "data.breakdown":
+            out.update(by=by_dim, metric=metric or keep_metric)
+            if by_dim == "kind":
+                out.pop("plate_type", None)
+        else:
+            out["n"] = top_n
+            if out.get("plate_type") not in (None, "private"):
+                out.pop("category_id", None)  # categories are private plates only
+        return _valid_action(out)
+
+    if name == "data.compare_summary":
+        _compare_followup(args, sl, all_plates, all_kinds)
+        return _valid_action({"name": name, **args})
+    if all_kinds:
+        args.pop("plate_type", None)
+    if all_plates:
+        for k in ("plate_type", "pattern", "digits", "category_id", "channel"):
+            args.pop(k, None)
+    if all_years:
+        args.pop("year", None)
+    for k, v in sl.items():
+        args[k] = v
+    if metric and name in ("data.trend", "data.breakdown"):
+        args["metric"] = metric
+    if name == "data.trend" and trend_by:
+        args["by"] = trend_by
+        if trend_by == "year":
+            args.pop("year", None)
+    if name == "data.breakdown":
+        if by_dim:
+            args["by"] = by_dim
+        if args.get("by") == "kind" and sl.get("plate_type"):
+            args["by"] = "pattern"  # a split by kind inside one kind is one bar; split that kind by pattern
+        if args.get("by") == "kind":
+            args.pop("plate_type", None)
+    if name == "data.top_sales" and top_n:
+        args["n"] = top_n
+    return _valid_action({"name": name, **args})
+
+
+def _count_followup(
+    name: str,
+    args: dict[str, Any],
+    sl: dict[str, Any],
+    *,
+    trend_by: str | None,
+    by_dim: str | None,
+    top_n: int | None,
+    metric: str | None,
+    all_plates: bool,
+    all_kinds: bool,
+    all_years: bool,
+) -> dict[str, Any] | None:
+    """'and 2024?', 'now classics', 'split by month', 'top 5 of these' right after a count: the same plates,
+    with only what the follow-up names changed. A count of sold plates can become a chart of them; the
+    unsold list has no dates or channels, so it only takes a new slice."""
+    base = {k: args[k] for k in _SLICE_KEYS if args.get(k) not in (None, "", "all")}
+    if all_plates:
+        for k in ("plate_type", "pattern", "digits", "category_id", "channel"):
+            base.pop(k, None)
+    if all_kinds:
+        base.pop("plate_type", None)
+    if all_years:
+        base.pop("year", None)
+    base.update(sl)
+    if base.get("plate_type") not in (None, "private"):
+        base.pop("category_id", None)  # categories are private plates only
+    if name == "data.count_unsold":
+        if trend_by or by_dim or top_n or metric or sl.get("year") or sl.get("channel"):
+            return None
+        out = {k: v for k, v in base.items() if k in ("plate_type", "digits", "pattern", "category_id")}
+        if args.get("q"):
+            out["q"] = args["q"]
+        return _valid_action({"name": name, **out})
+    if base.get("year") is not None:
+        base["year"] = int(base["year"])
+    month_now = args.get("month")  # "how many sold in December": the month stays through the follow-ups
+    if trend_by:
+        out = {"name": "data.trend", **base, "by": trend_by, "metric": metric or "n"}
+        if month_now:
+            out["month"] = month_now
+            out["by"] = "month" if (trend_by == "month" and base.get("year")) else "year"
+        if out["by"] == "year":
+            out.pop("year", None)
+        return _valid_action(out)
+    if by_dim:
+        out = {"name": "data.breakdown", **base, "by": by_dim, "metric": metric or "n"}
+        if month_now and by_dim != "month":
+            out["month"] = month_now
+        if by_dim == "kind":
+            out.pop("plate_type", None)
+        return _valid_action(out)
+    if top_n:
+        return _valid_action({"name": "data.top_sales", **base, "n": top_n})
+    if metric:
+        return None  # "the money instead" after a count is a new question, not this count changed
+    out = {"name": name, **base}
+    if month_now:
+        out["month"] = month_now
+    if out.get("year") is not None:
+        out["year"] = str(out["year"])
+    for k in ("q", "auction"):
+        if args.get(k):
+            out[k] = args[k]
+    return _valid_action(out)
+
+
+def _chart_label(lang: str, sl: dict[str, Any], *, unsold: bool = False) -> str:
+    """'palindrome plates in 2025', 'private 4-digit plates, live' / 'لوحات الطردي العكسي في 2025'."""
+    kind = sl.get("plate_type") if sl.get("plate_type") not in (None, "all") else None
+    digits = sl.get("digits")
+    pattern = sl.get("pattern")
+    channel = sl.get("channel")
+    cat = sl.get("category_id")
+    year = sl.get("year")
+    if lang == "ar":
+        kind_ar = {"private": "الخصوصي", "classic": "الكلاسيك", "motorcycle": "الدراجات النارية"}
+        if kind:
+            bits = [f"لوحات {kind_ar.get(kind, kind)}"]
+        elif pattern:
+            bits = [f"لوحات {_PULSE_NAMES['ar'].get(pattern, pattern)}"]
+            pattern = None
+        else:
+            bits = ["اللوحات"]
+        if digits:
+            n = int(digits)
+            bits.append("ذات خانة واحدة" if n == 1 else ("ذات خانتين" if n == 2 else f"ذات {n} خانات"))
+        if pattern:
+            bits.append(f"من نمط {_PULSE_NAMES['ar'].get(pattern, pattern)}")
+        if cat:
+            bits.append(f"الفئة {cat}")
+        if channel:
+            bits.append(_CHANNEL_NAMES["ar"].get(channel, channel))
+        lo_p, hi_p = sl.get("min_price"), sl.get("max_price")
+        if lo_p and hi_p:
+            bits.append(f"بين {_money_text('ar', lo_p, short=True)} و{_money_text('ar', hi_p, short=True)}")
+        elif lo_p:
+            bits.append(f"بأكثر من {_money_text('ar', lo_p, short=True)}")
+        elif hi_p:
+            bits.append(f"بأقل من {_money_text('ar', hi_p, short=True)}")
+        month = sl.get("month")
+        if month:
+            bits.append(f"في {_MONTH_AR[int(month)]} {year}" if year else f"في {_MONTH_AR[int(month)]} (كل السنوات)")
+        elif year:
+            bits.append(f"في {year}")
+        return " ".join(bits)
+    words = []
+    if digits:
+        words.append(f"{int(digits)}-digit")
+    if kind:
+        words.append(_KIND_NAMES["en"].get(kind, kind))
+    if pattern:
+        words.append(_PULSE_NAMES["en"].get(pattern, pattern))
+    head = (" ".join(words) + " plates") if words else "all plates"
+    if cat:
+        head += f" in category {cat}"
+    if channel:
+        head += f", {_CHANNEL_NAMES['en'].get(channel, channel)}"
+    lo_p, hi_p = sl.get("min_price"), sl.get("max_price")
+    if lo_p and hi_p:
+        head += f" between {_money_text('en', lo_p, short=True)} and {_money_text('en', hi_p, short=True)}"
+    elif lo_p:
+        head += f" over {_money_text('en', lo_p, short=True)}"
+    elif hi_p:
+        head += f" under {_money_text('en', hi_p, short=True)}"
+    month = sl.get("month")
+    if month:
+        head += f" in {_MONTH_EN[int(month)]} {year}" if year else f" in {calendar.month_name[int(month)]} (all years)"
+    elif year:
+        head += f" in {year}"
+    return head
+
+
+def _trend_reply(lang: str, res: dict[str, Any]) -> str:
+    label = _chart_label(lang, res.get("slice") or {})
+    n = int(res.get("n") or 0)
+    if not n:
+        return f"لا توجد مبيعات لـ{label}." if lang == "ar" else f"No sales on file for {label}."
+    best = res.get("best") or {}
+    metric = res.get("metric") or "aed"
+    if best.get("month"):
+        when = f"{_MONTH_AR[best['month']]} {best['year']}" if lang == "ar" else f"{_MONTH_EN[best['month']]} {best['year']}"
+    else:
+        when = str(best.get("x") or "")
+
+    def fmt(v: Any) -> str:
+        if metric == "n":
+            return _sale_count(lang, v)
+        return _money_text(lang, v, short=True)
+
+    unit = ("شهر" if res.get("by") == "month" else "سنة") if lang == "ar" else ("month" if res.get("by") == "month" else "year")
+    several = len(res.get("points") or []) > 1  # one month of one year has no "best" of anything
+    if lang == "ar":
+        head = f"{label}: {_sale_count('ar', n)} بمجموع {_money_text('ar', res.get('total'), short=True)}"
+        tail = f". أفضل {unit}: {when} ({fmt(best.get('value'))})." if best and several else "."
+        return head + tail
+    head = f"{_cap(label)}: {_sale_count('en', n)}, {_money_text('en', res.get('total'), short=True)} in total"
+    tail = f". Best {unit}: {when} ({fmt(best.get('value'))})." if best and several else "."
+    return head + tail
+
+
+_DIM_EN = {"pattern": "pattern", "digits": "digit length", "kind": "kind", "category": "category", "channel": "live or electronic", "month": "calendar month"}
+_DIM_AR = {"pattern": "النمط", "digits": "عدد الخانات", "kind": "النوع", "category": "الفئة", "channel": "طريقة البيع", "month": "الشهر"}
+
+
+def _row_name(lang: str, by: str, row: dict[str, Any]) -> str:
+    key = str(row.get("key"))
+    if key == "other_tail":
+        return "أخرى" if lang == "ar" else "other"
+    if by == "pattern":
+        if key == "other":
+            return "بلا نمط مميز" if lang == "ar" else "no special pattern"
+        if key == "786":
+            return "رقم 786" if lang == "ar" else "the number 786"
+        return _PULSE_NAMES["ar" if lang == "ar" else "en"].get(key, key)
+    if by == "kind":
+        return _KIND_NAMES["ar" if lang == "ar" else "en"].get(key, key)
+    if by == "channel":
+        return _CHANNEL_NAMES["ar" if lang == "ar" else "en"].get(key, key)
+    if by == "digits":
+        return (f"{key} خانات" if lang == "ar" else f"{key}-digit")
+    if by == "month" and key.isdigit():
+        return _MONTH_AR[int(key)] if lang == "ar" else calendar.month_name[int(key)]
+    if by == "category":
+        if key == "na":
+            return "غير الخصوصي" if lang == "ar" else "non-private"
+        return (f"الفئة {key}" if lang == "ar" else f"category {key}")
+    return key
+
+
+def _pair_reply(lang: str, res: dict[str, Any]) -> str | None:
+    """"repdigits vs palindromes": answer the pair first, the rest of the split is on the card."""
+    focus = res.get("focus") or []
+    rows = {str(r.get("key")): r for r in (res.get("rows") or [])}
+    if len(focus) != 2 or not all(k in rows for k in focus):
+        return None
+    by = res.get("by") or "pattern"
+    metric = res.get("metric") or "aed"
+    hi, lo = sorted((rows[k] for k in focus), key=lambda r: -(r.get("value") or 0))
+    n_hi, n_lo = _row_name(lang, by, hi), _row_name(lang, by, lo)
+    if lang != "ar" and by in ("pattern", "kind"):
+        n_hi, n_lo = f"{n_hi} plates", f"{n_lo} plates"
+    if metric == "n":
+        v_hi, v_lo = _sale_count(lang, hi.get("value")), _sale_count(lang, lo.get("value"))
+    else:
+        v_hi, v_lo = _money_text(lang, hi.get("value"), short=True), _money_text(lang, lo.get("value"), short=True)
+    if lang == "ar":
+        what = {"avg": "بمتوسط", "n": "بعدد مبيعات", "aed": "بمجموع"}[metric]
+        return f"{n_hi} أعلى {what} {v_hi}، مقابل {v_lo} لـ{n_lo}."
+    lead = {"avg": "sell for more on average", "n": "sell more often", "aed": "bring in more money"}[metric]
+    return f"{_cap(n_hi)} {lead}: {v_hi} against {v_lo} for {n_lo}."
+
+
+def _breakdown_reply(lang: str, res: dict[str, Any]) -> str:
+    pair = _pair_reply(lang, res)
+    if pair:
+        return pair
+    rows = [r for r in (res.get("rows") or []) if r.get("key") not in ("other", "other_tail")] or (res.get("rows") or [])
+    if not rows:
+        return "لا توجد مبيعات لهذا التقسيم." if lang == "ar" else "No sales on file for that split."
+    by = res.get("by") or "pattern"
+    metric = res.get("metric") or "aed"
+    top = rows[0]
+    second = rows[1] if len(rows) > 1 else None
+    sl = res.get("slice") or {}
+    year = sl.get("year")
+    if metric == "n":
+        fig = lambda r: _sale_count(lang, r.get("value"))  # noqa: E731
+    elif metric == "avg":
+        fig = lambda r: (("متوسط " if lang == "ar" else "average ") + _money_text(lang, r.get("value")))  # noqa: E731
+    else:
+        fig = lambda r: f"{_money_text(lang, r.get('value'), short=True)} ({r.get('share', 0):.0f}%)"  # noqa: E731
+    # A split of some plates says which: "Palindrome plates in 2025 by category: ...", not "By category in 2025".
+    named = {k: v for k, v in sl.items() if k != "year" and v not in (None, "", "all") and not (k == "plate_type" and by == "kind")}
+    if lang == "ar":
+        when = f" في {year}" if year else ""
+        head = f"{_chart_label('ar', {**named, 'year': year})} حسب {_DIM_AR.get(by, by)}" if named else f"حسب {_DIM_AR.get(by, by)}{when}"
+        line = f"{head}: يتصدر {_row_name('ar', by, top)} بـ{fig(top)}"
+        if second:
+            line += f"، ثم {_row_name('ar', by, second)} بـ{fig(second)}"
+        return line + "."
+    when = f" in {year}" if year else ""
+    joint = ", by" if named.get("channel") else " by"  # "Private plates, live, by digit length"
+    head = f"{_cap(_chart_label('en', {**named, 'year': year}))}{joint} {_DIM_EN.get(by, by)}" if named else f"By {_DIM_EN.get(by, by)}{when}"
+    line = f"{head}: {_row_name('en', by, top)} leads with {fig(top)}"
+    if second:
+        line += f", then {_row_name('en', by, second)} with {fig(second)}"
+    return line + "."
+
+
+def _ranges(nums: list[int], sep: str = ", ") -> str:
+    """[1, 11, 12, 13, 20] -> '1, 11–13, 20'."""
+    out: list[str] = []
+    run: list[int] = []
+    for n in sorted(set(nums)):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            out.append(str(run[0]) if len(run) == 1 else f"{run[0]}–{run[-1]}")
+        run = [n]
+    if run:
+        out.append(str(run[0]) if len(run) == 1 else f"{run[0]}–{run[-1]}")
+    return sep.join(out)
+
+
+def _pct_change(old: Any, new: Any) -> float | None:
+    try:
+        old, new = float(old), float(new)
+    except (TypeError, ValueError):
+        return None
+    if not old:
+        return None
+    return (new - old) / old * 100
+
+
+def _compare_reply(lang: str, res: dict[str, Any]) -> str:
+    """Both sides in one line each, then the change in plain words. Years always read oldest to newest."""
+    a, b = res.get("a") or {}, res.get("b") or {}
+    months = res.get("months") or {}
+
+    def side(s: dict[str, Any]) -> str:
+        avg = s.get("mean") if s.get("mean") is not None else s.get("median")
+        if lang == "ar":
+            return f"{_side_title('ar', s)}: {_money_text('ar', s.get('total'), short=True)} من {_sale_count('ar', s.get('n_sales'))} (المتوسط {_money_text('ar', avg)})"
+        return f"{_cap(_side_title('en', s))}: {_money_text('en', s.get('total'), short=True)} from {_sale_count('en', s.get('n_sales'))} (average {_money_text('en', avg)})"
+
+    line = (". " if lang != "ar" else ". ").join([side(a), side(b)]) + "."
+    if not (months.get("a_year") and months.get("b_year")):
+        return line
+    old, new = (a, b) if int(months["a_year"]) <= int(months["b_year"]) else (b, a)
+    y_old, y_new = sorted((int(months["a_year"]), int(months["b_year"])))
+    money_pct = _pct_change(old.get("total"), new.get("total"))
+    sales_pct = _pct_change(old.get("n_sales"), new.get("n_sales"))
+    if money_pct is None or sales_pct is None:
+        return line
+
+    def moved(pct: float, what_en: str, what_ar: str) -> str:
+        n = abs(round(pct))
+        if lang == "ar":
+            if n == 0:
+                return f"{what_ar} بقيت تقريباً كما هي"
+            return f"{'ارتفعت' if pct > 0 else 'انخفضت'} {what_ar} {n}%"
+        if n == 0:
+            return f"{what_en} held steady"
+        return f"{what_en} {'rose' if pct > 0 else 'fell'} {n}%"
+
+    new_months = months.get("a") if int(months["a_year"]) == y_new else months.get("b")
+    open_month = None
+    if new_months and any(v is None for v in new_months):
+        filled = [i for i, v in enumerate(new_months) if v is not None]
+        open_month = (filled[-1] + 1) if filled else None
+    if lang == "ar":
+        joiner = " بينما " if (money_pct > 0) != (sales_pct > 0) else " و"
+        tail = f" ملاحظة: {y_new} حتى {_MONTH_AR[open_month]} فقط، وليست سنة كاملة." if open_month else ""
+        return line + f" من {y_old} إلى {y_new} {moved(money_pct, 'money', 'المبالغ')}{joiner}{moved(sales_pct, 'sales', 'المبيعات')}." + tail
+    joiner = " while " if (money_pct > 0) != (sales_pct > 0) else " and "
+    tail = f" Note that {y_new} only runs through {calendar.month_name[open_month]} so far." if open_month else ""
+    return line + f" From {y_old} to {y_new}, {moved(money_pct, 'money', 'المبالغ')}{joiner}{moved(sales_pct, 'sales', 'المبيعات')}." + tail
+
+
+def _top_reply(lang: str, res: dict[str, Any]) -> str:
+    rows = res.get("rows") or []
+    if not rows:
+        return "لا توجد مبيعات لهذا الطلب." if lang == "ar" else "No sales on file for that."
+    r = rows[0]
+    when = _date_text(lang, r.get("date"))
+    sl = {k: v for k, v in (res.get("slice") or {}).items() if v not in (None, "", "all")}
+    cat = r.get("category_id")
+    plate = f"{r['plate']} ({'فئة' if lang == 'ar' else 'category'} {cat})" if r.get("plate_type") == "private" and cat else str(r["plate"])
+    if not sl:
+        scope = ""
+    elif set(sl) == {"year"}:
+        scope = f" في {sl['year']}" if lang == "ar" else f" in {sl['year']}"
+    else:
+        scope = f" — {_chart_label(lang, sl)}" if lang == "ar" else f" for {_chart_label(lang, sl)}"
+    low = res.get("order") == "asc"
+    if lang == "ar":
+        head = f"{'أقل' if low else 'أعلى'} {len(rows)} مبيعات{scope}"
+        return f"{head}. الأولى: اللوحة {plate} بـ{_money_text('ar', r['value'], short=True)} في {when}."
+    head = f"{'Lowest' if low else 'Top'} {len(rows)} sales{scope}"
+    return f"{head}. Number one: plate {plate} for {_money_text('en', r['value'], short=True)} on {when}."
+
+
+def _pulse_reply(lang: str, res: dict[str, Any]) -> str:
+    """Two short sentences: what earns the most, what sells the most, what is rising. Tool numbers only."""
+    names = _PULSE_NAMES["ar" if lang == "ar" else "en"]
+    named = [r for r in (res.get("patterns") or []) if r.get("pattern") != "other"]
+    solid = [r for r in named if int(r.get("n") or 0) >= 5] or named
+    if not res.get("n_now") or not solid:
+        return "لا توجد مبيعات كافية في آخر 12 شهراً." if lang == "ar" else "Not enough sales in the last 12 months to say."
+    top = max(solid, key=lambda r: r.get("mean") or 0)
+    most = max(named, key=lambda r: r.get("n") or 0)
+    risers = [r for r in (res.get("risers") or []) if (r.get("change_pct") or 0) > 0]
+    n_top, n_most = names.get(top["pattern"], top["pattern"]), names.get(most["pattern"], most["pattern"])
+    if lang == "ar":
+        line = (
+            f"في آخر 12 شهراً: أعلى متوسط سعر {_li(n_top)} ({_money_text('ar', top['mean'])}، {_sale_count('ar', top['n'])})، "
+            f"وأكثر عدد مبيعات {_li(n_most)} ({_sale_count('ar', most['n'])})."
+        )
+        if risers:
+            r = risers[0]
+            line += f" والأسرع صعوداً {names.get(r['pattern'], r['pattern'])}: متوسطها أعلى بـ{r['change_pct']:.0f}% من الأشهر الاثني عشر السابقة."
+        return line
+    line = (
+        f"Last 12 months: {n_top} plates fetch the highest average ({_money_text('en', top['mean'])} across {_sale_count('en', top['n'])}), "
+        f"and {n_most} plates sell most often ({_sale_count('en', most['n'])})."
+    )
+    if risers:
+        r = risers[0]
+        line += f" Rising fastest: {names.get(r['pattern'], r['pattern'])}, average up {r['change_pct']:.0f}% on the 12 months before."
+    return line
 
 
 _MIX_KINDS = ("private", "classic", "motorcycle")
@@ -509,6 +1460,8 @@ def simulate(ui_state: dict[str, Any], actions: list[dict[str, Any]]) -> dict[st
             state["tab"] = raw.get("tab")
         elif name == "set_language":
             state["lang"] = raw.get("lang")
+        elif name == "set_theme":
+            state["theme"] = raw.get("theme")
         elif name == "strategy.set_kind":
             strat["kind"] = raw.get("kind")
             strat["lots_committed"] = False
@@ -833,6 +1786,8 @@ def _apply_last_ask(
 
 def _log_uncovered(user_text: str, last_assistant: str, tab: str, lang: str) -> None:
     """Local breadcrumb for wording we did not cover. Never raises."""
+    if (os.environ.get("PLATE_AI_LOG") or "").strip().lower() in ("0", "off", "false", "no"):
+        return
     try:
         path = Path(__file__).resolve().parents[2] / "data" / "uncovered_turns.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -864,6 +1819,7 @@ _TAB_LABEL = {
         "books": "Transfers Dashboard",
         "odesk": "Ownership Dashboard",
         "own": "Ownership",
+        "marketplace": "Marketplace",
     },
     "ar": {
         "market": "لوحة المزاد",
@@ -875,6 +1831,7 @@ _TAB_LABEL = {
         "books": "لوحة التنازل",
         "odesk": "لوحة الملكية",
         "own": "الملكية",
+        "marketplace": "عروض السوق",
     },
 }
 
@@ -882,9 +1839,10 @@ _TAB_LABEL = {
 _OWN_HELP = {
     "en": {
         "formula": (
-            "You're on Ownership — the mulkiya workflow, not Ownership Dashboard. "
-            "With Across categories off, a plate is priced only from previous sales in that category; if there are none, there is no price. "
-            "Turn Across categories on to fill from other categories or the auction model. Ownership price is that times the multiplier."
+            "Ownership price = the average auction sale of plates with the same category, pattern and digit length "
+            "over the years the evaluator picks, times the multiplier, the percentage the evaluator picks (now 3 or 5 years, 25% or 30%). "
+            "If that category has no sales, the line has no price unless the evaluator turns on Across categories, "
+            "which uses other categories and then the auction model. This is on Ownership, not Ownership Dashboard."
         ),
         "multiplier": (
             "The multiplier is the share applied to the evaluation price. "
@@ -899,9 +1857,10 @@ _OWN_HELP = {
     },
     "ar": {
         "formula": (
-            "أنت في الملكية — سير التملك، وليست لوحة الملكية. "
-            "مع إيقاف عبر الفئات يُسعَّر السطر فقط من مبيعات هذه الفئة، وإن لم توجد فلا سعر. "
-            "فعّل عبر الفئات لتعبئة السعر من فئات أخرى أو من نموذج المزاد. سعر التملك هو التقييم × المضاعف."
+            "سعر التمليك = متوسط بيع المزاد للوحات بنفس الفئة والنمط وعدد الخانات خلال السنوات التي يختارها المقيّم، "
+            "مضروباً في المضاعف، وهو النسبة التي يختارها (حالياً 3 أو 5 سنوات و25% أو 30%). "
+            "إن لم توجد مبيعات في تلك الفئة يبقى السطر بلا سعر إلا إذا فعّل المقيّم خيار عبر الفئات، فيُستخدم بيع الفئات الأخرى ثم نموذج المزاد. "
+            "هذا في سير التملك (شاشة الملكية)، وليس في لوحة الملكية."
         ),
         "multiplier": (
             "مضاعف التملك هو الحصة التي تُضرب في سعر التقييم. "
@@ -941,6 +1900,383 @@ def _nav_reply(lang: str, dest: str, text: str = "") -> str:
         this = "هذا" if dest in ("value", "pattern") else "هذه"
         return f"تفضل، {this} {name}."
     return f"Here you go — {name}."
+
+
+# ------------------------------------------------------------------------------------------------ ownership books
+
+_BOOK_UNIT = {
+    "en": {"stock": "titled plates", "grants": "grants", "transfers": "transfers"},
+    "ar": {"stock": "لوحة مملّكة", "grants": "عملية منح", "transfers": "عملية تنازل"},
+}
+_BOOK_UNIT_CAP = {
+    "en": {"stock": "Titled plates", "grants": "Grants", "transfers": "Transfers"},
+    "ar": {"stock": "اللوحات المملّكة", "grants": "المنح", "transfers": "التنازلات"},
+}
+
+
+def _book_row_name(lang: str, by: str, key: str) -> str:
+    if by == "category":
+        if key == "0":
+            return "Red (classic)" if lang == "en" else "الأحمر (كلاسيك)"
+        return f"category {key}" if lang == "en" else f"الفئة {key}"
+    if by == "digits":
+        return f"{key}-digit plates" if lang == "en" else f"لوحات {key} خانات"
+    if by == "kind":
+        return _KIND_NAMES[lang].get(key, key)
+    if by == "pattern":
+        if key in ("other", "other_tail"):
+            return "no special pattern" if lang == "en" else "بلا نمط خاص"
+        return _PULSE_NAMES[lang].get(key, key)
+    return key
+
+
+def _month_label(lang: str, year: int, month: int) -> str:
+    return f"{_MONTH_AR[month]} {year}" if lang == "ar" else f"{_MONTH_EN[month]} {year}"
+
+
+def _books_reply(lang: str, res: dict[str, Any]) -> str:
+    """One or two sentences from the books answer; every number in it is in the result."""
+    ar = lang == "ar"
+    src = res.get("source") or "stock"
+    by = res.get("by") or "total"
+    notes = res.get("notes") or []
+    unit = _BOOK_UNIT[lang][src]
+    cap = _BOOK_UNIT_CAP[lang][src]
+    total = int(res.get("total") or 0)
+    year = res.get("year")
+    d_from, d_to = _date_text(lang, res.get("date_from")), _date_text(lang, res.get("date_to"))
+    pre = ""
+    if "stock_no_dates" in notes and src == "grants":
+        if ar:
+            pre = "قائمة اللوحات المملّكة بلا تواريخ، فهذه سجلات المنح بدلاً منها. "
+        else:
+            pre = "The titled list has no dates, so here are the grant records instead. "
+    if "year_not_on_file" in notes:
+        pre += "هذه السنة ليست في الملف، فهذا كل الملف. " if ar else "That year is not in the file, so this is the whole file. "
+    if "repeat_no_split" in notes:
+        rep = int(res.get("repeat_n") or 0)
+        if ar:
+            pre += f"اللوحات التي انتقلت أكثر من مرة ({rep:,}) غير مقسّمة في الملف، فهذا تقسيم كل التنازلات. "
+        else:
+            pre += f"Plates that moved more than once ({rep:,}) are one count on file, not split, so this is all transfers. "
+    if res.get("repeat"):
+        rep, moved = int(res.get("repeat_n") or 0), int(res.get("plates_moved") or 0)
+        if ar:
+            return f"{rep:,} لوحة (رقم وفئة) انتقلت أكثر من مرة، من أصل {moved:,} لوحة انتقلت مرة على الأقل، من {d_from} إلى {d_to}."
+        return f"{rep:,} plates (number and category) moved more than once, out of {moved:,} that moved at least once, from {d_from} to {d_to}."
+    if by == "total":
+        if src == "stock":
+            if ar:
+                return pre + f"قائمة اللوحات المملّكة فيها {total:,} لوحة في الفئات 4 إلى 10، بلا تواريخ وبلا أسعار."
+            return pre + f"The titled list has {total:,} plates in categories 4 to 10. It has no dates and no prices."
+        if year:
+            so_far = (f" حتى الآن (إلى {d_to})" if ar else f" so far (to {d_to})") if res.get("partial") else ""
+            return pre + (f"{year}: {total:,} {unit}{so_far}." if ar else f"{year}: {total:,} {unit}{so_far}.")
+        return pre + (f"{total:,} {unit} من {d_from} إلى {d_to}." if ar else f"{total:,} {unit} from {d_from} to {d_to}.")
+    if by in ("category", "digits", "pattern", "kind"):
+        rows = res.get("rows") or []
+        if not rows:
+            if "transfers_no_pattern" in notes:
+                if ar:
+                    return "ملف التنازلات غير مقسّم حسب النمط هنا. جرّب حسب الفئة أو الخانات أو النوع."
+                return "The transfer file is not split by pattern on this desk. Try by category, digits, or kind."
+            return pre + ("لا توجد أرقام لهذا التقسيم." if ar else "There are no counts for that split.")
+        split_total = int(res.get("split_total") or total)
+        when = (f" في {year}" if ar else f" in {year}") if year and "split_all_years" not in notes else ""
+        tail = ""
+        if "split_all_years" in notes:
+            tail = " هذا التقسيم لكل السنوات في الملف." if ar else " This split covers every year on file."
+        top = rows[0]
+        if by == "pattern" and top["key"] in ("other", "other_tail") and len(rows) > 1:
+            named = rows[1]
+            if ar:
+                return pre + (
+                    f"معظم {cap}{when} بلا نمط خاص ({top['n']:,} من {split_total:,}). "
+                    f"ومن الأنماط المسماة يتصدر {_book_row_name(lang, by, named['key'])} بـ {named['n']:,}." + tail
+                )
+            return pre + (
+                f"Most {unit}{when} have no special pattern ({top['n']:,} of {split_total:,}). "
+                f"Of the named patterns, {_book_row_name(lang, by, named['key'])} leads with {named['n']:,}." + tail
+            )
+        name = _book_row_name(lang, by, str(top["key"]))
+        of = f"{top['n']:,} من {split_total:,} ({top['share']:g}%)" if ar else f"{top['n']:,} of {split_total:,} ({top['share']:g}%)"
+        if by == "digits":
+            if ar:
+                return pre + f"أغلب {cap}{when} من {top['key']} خانات: {of}." + tail
+            return pre + f"Most {unit}{when} are {top['key']}-digit: {of}." + tail
+        if by == "kind":
+            if ar:
+                return pre + f"أغلب {cap}{when} {name}: {of}." + tail
+            return pre + f"Most {unit}{when} are {name} plates: {of}." + tail
+        if ar:
+            return pre + f"{name} فيها أكثر {cap}{when}: {of}." + tail
+        return pre + f"{_cap(name)} has the most {unit}{when}: {of}." + tail
+    pts = res.get("points") or []
+    if not pts:
+        return pre + ("لا توجد أرقام لهذه الفترة." if ar else "There are no counts for that period.")
+    if by == "year":
+        full = [p for p in pts if not p.get("partial")] or pts
+        best = max(full, key=lambda p: p["n"])
+        last = pts[-1]
+        part = ""
+        if last.get("partial"):
+            part = f" سنة {last['year']} جزئية، حتى {d_to}." if ar else f" {last['year']} is a part year, to {d_to}."
+        if ar:
+            return pre + f"{cap} حسب السنة: كانت {best['year']} الأعلى بـ {best['n']:,}." + part
+        return pre + f"{cap} by year: {best['year']} was the busiest with {best['n']:,}." + part
+    full = pts[:-1] if res.get("partial_last") and len(pts) > 1 else pts
+    best = max(full, key=lambda p: p["n"])
+    part = ""
+    if res.get("partial_last"):
+        last = pts[-1]
+        lab = _month_label(lang, int(last["year"]), int(last["month"]))
+        part = f" {lab} شهر جزئي، حتى {d_to}." if ar else f" {lab} is only part of a month, to {d_to}."
+    lab = _month_label(lang, int(best["year"]), int(best["month"]))
+    if ar:
+        return pre + f"بلغت {cap} ذروتها في {lab} بـ {best['n']:,}." + part
+    return pre + f"{cap} peaked in {lab} with {best['n']:,}." + part
+
+
+def _page_card(tab: str) -> dict[str, Any] | None:
+    try:
+        from .books_data import page_card
+
+        return page_card(tab)
+    except Exception:
+        return None
+
+
+# "is that a good price?", "is 500k fair for it?", "is 600k fair for 8888?", "هل 500 ألف سعر مناسب؟": a price held
+# against an estimate. Not "how much is it worth" (that is an estimate), not a lot-list target (Auction strategy),
+# and not the ownership pack price (Ownership).
+_FAIR_Q = re.compile(
+    r"\b(?:good|fair|reasonable|ok|okay|decent|right|bad|great) (?:price|deal|offer|buy)\b|\bgood deal\b|\bworth (?:paying|it|buying)\b|"
+    r"\bover ?priced\b|\bunder ?priced\b|\btoo (?:much|high|expensive|cheap|low)\b|\bshould i (?:buy|pay|take|accept|go for)\b|"
+    r"\b(?:is|was|would) (?:it|that|this) (?:be )?(?:too )?(?:fair|expensive|cheap|pricey|reasonable)\b|\bbargain\b|\brip ?off\b|"
+    r"سعر (?:جيد|زين|مناسب|معقول|حلو|كويس|عادل)|صفقه|مبالغ فيه|يستاهل السعر|اشتريها|اشتريه"
+)
+# Looser words count only in a yes/no question that names an amount: "is 2 million ok?", "هل مليونين معقول؟"
+_FAIR_WITH_AMOUNT = re.compile(
+    r"\b(?:ok|okay|fine|alright|fair|reasonable|expensive|cheap|pricey|too much|a lot|good|bad|worth it|worth)\b|"
+    r"تمام|اوكي|زين|مناسب|معقول|غالي|رخيص|كثير|واجد|يستاهل"
+)
+_YES_NO = re.compile(r"^\s*(?:so |and |but |hmm,? )?(?:is|would|was|will|does|do you think|should|isn'?t|wouldn'?t|هل|يعني)\b")
+_WH = re.compile(r"\b(?:what|which|how|where|who|when)\b|(?:^|\s)(?:وش|ايش|شو|اي|أي|كم|وين|متى|كيف)(?:\s|$)")
+_SPLIT_Q = re.compile(r"\b(?:which|what) (?:pattern|kind|type|category|digit|plates?|year|month)\b|(?:اي|أي) (?:نمط|نوع|فئه|سنه|شهر)")
+_AMOUNT_TAIL = r"\s*(?:k|m|mn|million|thousand|aed|dhs|dirhams?|درهم|الف|ألف|مليون)\b"
+
+
+def _price_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut | None:
+    """A price weighed against an estimate: below, inside, or above its range, drawn on the range.
+
+    The estimate is the plate named in the question (priced here), else the one on Estimate. With no plate in
+    sight it asks which plate."""
+    tab = str(ui_state.get("tab") or "")
+    if tab in ("pattern", "own") or parse_own_topic(user_text):
+        return None
+    fold = _fold(user_text)
+    if _SPLIT_Q.search(fold) or _TARGET_WORD.search(fold):
+        return None  # "is 50 million a reasonable target?" is about a lot list, below
+    amount = parse_amount(user_text)
+    yes_no = bool(_YES_NO.search(fold)) or (fold.rstrip().endswith(("?", "؟")) and not _WH.search(fold))
+    if not (_FAIR_Q.search(fold) or (amount and yes_no and _FAIR_WITH_AMOUNT.search(fold))):
+        return None
+    loose = re.sub(r"\d[\d,.]*" + _AMOUNT_TAIL, " ", fold)
+    loose = re.sub(r"\d{1,3}(?:,\d{3})+", " ", loose)
+    loose = re.sub(r"(?:\bcategory|\bcat\.?|فئه)\s*\d{1,2}\b|\b\d\s*-?\s*digits?\b|(?<!\d)20[0-3]\d(?!\d)", " ", loose)  # not plates
+    named = list(dict.fromkeys(n for n in re.findall(r"(?<![\d.,])\d{1,5}(?![\d.,])", loose) if not (amount and int(n) == amount)))
+    if len(named) > 1:
+        return None
+    form = ui_state.get("estimate") if isinstance(ui_state.get("estimate"), dict) else {}
+    # The page sends its form, and the estimate on screen under "last"; a flat estimate is read too.
+    est = form["last"] if isinstance(form.get("last"), dict) else (form if form.get("mid") is not None else {})
+    shown = str(est.get("plate") or "").strip()
+    refers = tab == "value" or bool(re.search(r"\b(?:it|that|this|the plate|that plate|this plate)\b|هذي|هذا|هذه|اللوحه", fold))
+    ar = lang == "ar"
+    show: list[dict[str, Any]] = []
+    if named and named[0] != shown:
+        # Another plate: price it here, with the kind and category the question gives (or the ones on Estimate).
+        kind = parse_kind(user_text)
+        pt = kind if kind in ("private", "classic", "motorcycle") else (str(est.get("plate_type") or "private") if shown else "private")
+        cat = parse_category(user_text)
+        if cat is None and pt == "private" and est.get("plate_type") == "private":
+            cat = est.get("category_id")
+        if pt != "private":
+            cat = None
+        elif cat is None:
+            cat = 17  # Estimate's own default category, named in the answer
+        tr = run_data_tool("data.estimate", {"number": named[0], "plate_type": pt, "category_id": cat})
+        res = tr.get("result") or {}
+        if not tr.get("ok") or res.get("mid") is None or res.get("low") is None or res.get("high") is None:
+            return None
+        plate, mid, low, high = named[0], float(res["mid"]), float(res["low"]), float(res["high"])
+        show = [{"name": "navigate", "tab": "value"}, {"name": "estimate.value", "number": plate, "plate_type": pt, "category_id": cat}]
+    elif shown and refers:
+        try:
+            mid, low, high = float(est["mid"]), float(est["low"]), float(est["high"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        plate, pt, cat = shown, str(est.get("plate_type") or "private"), est.get("category_id")
+    elif amount:
+        reply = (
+            "لأي لوحة هذا السعر؟ اذكر الرقم، والفئة إن كانت خصوصي، مثل: هل 500 ألف مناسب للوحة 7777 خصوصي فئة 8؟"
+            if ar
+            else 'Which plate is that price for? Say the number, and the category if it\'s private, like "is 500k fair for 7777 private category 8?"'
+        )
+        return PlanOut(lang=lang, reply=reply)  # type: ignore[arg-type]
+    else:
+        return None
+    if pt != "private":
+        cat = None
+    kind_name = _KIND_NAMES["ar" if ar else "en"].get(pt, pt)
+    if ar:
+        label = f"{plate} ({kind_name}، الفئة {cat})" if pt == "private" and cat else f"{plate} ({kind_name})"
+    else:
+        label = f"{plate} ({kind_name}, category {cat})" if pt == "private" and cat else f"{plate} ({kind_name})"
+    m = lambda v: _money_text(lang, v)  # noqa: E731
+    span = f"{m(low)} إلى {m(high)}، والوسط {m(mid)}" if ar else f"{m(low)} to {m(high)} (mid {m(mid)})"
+    verdict = None
+    if amount:
+        verdict = "below" if amount < low else ("above" if amount > high else "inside")
+        if ar:
+            reply = {
+                "below": f"{m(amount)} للوحة {label} أقل من نطاق التقدير ({span}). بيعت لوحات مشابهة بأكثر من ذلك.",
+                "inside": f"{m(amount)} للوحة {label} داخل نطاق التقدير ({span})، أي متوافق مع ما بيعت به لوحات مشابهة.",
+                "above": f"{m(amount)} للوحة {label} أعلى من نطاق التقدير ({span}). بيعت لوحات مشابهة بأقل من ذلك.",
+            }[verdict]
+        else:
+            reply = {
+                "below": f"{m(amount)} for {label} is below the estimate's range of {span}. Similar plates sold for more.",
+                "inside": f"{m(amount)} for {label} is inside the estimate's range of {span}, in line with what similar plates sold for.",
+                "above": f"{m(amount)} for {label} is above the estimate's range of {span}. Similar plates sold for less.",
+            }[verdict]
+    elif ar:
+        reply = (
+            f"تقدير اللوحة {label} هو {m(mid)}، بنطاق من {m(low)} إلى {m(high)}. السعر داخل هذا النطاق متوافق مع ما بيعت به "
+            "لوحات مشابهة، وما فوقه أكثر مما بيعت به اللوحات القريبة."
+        )
+    else:
+        reply = (
+            f"The estimate for {label} is {m(mid)}, with a range of {m(low)} to {m(high)}. A price inside that range is in line "
+            "with what similar plates sold for; above it is more than close plates fetched."
+        )
+    card = {"type": "estimate", "plate": plate, "plate_type": pt, "category_id": cat, "mid": mid, "low": low, "high": high, "ask": amount, "verdict": verdict}
+    plan = PlanOut(lang=lang, reply=reply)  # type: ignore[arg-type]
+    plan.cards = [card]
+    if show:
+        plan.show = _typed(show)
+    plan.suggest = [
+        {"label": t.title["ar" if ar else "en"], "topic": t.id}
+        for t in (knowledge.BY_ID.get("estimate_range"), knowledge.BY_ID.get("estimate_how"))
+        if t
+    ] or None
+    return plan
+
+
+# "is 50 million a reasonable target?", "can we reach 100m?", "هل 50 مليون هدف واقعي؟": a lot-list target held
+# against the last auction nights, the way Auction strategy's money chart does.
+_TARGET_WORD = re.compile(r"\btargets?\b|\bgoal\b|المستهدف|مستهدف|الهدف|هدف")
+_TARGET_Q = re.compile(
+    r"\b(?:reasonable|realistic|achievable|doable|possible|feasible|attainable|ambitious|ok|okay|fine|too (?:high|low|much|little)|"
+    r"(?:can|could|will|would|do|did) (?:we|i|it|you) (?:hit|reach|make|get to|do|achieve)|(?:hit|reach|make) (?:it|that)|reachable)\b|"
+    r"معقول|واقعي|ممكن|نقدر نوصل|نوصل|نحقق|يتحقق|كثير|عالي|قليل|مبالغ"
+)
+
+
+def _target_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut | None:
+    """A target against the last auction nights of that kind: how many reached it, drawn as their bars."""
+    tab = str(ui_state.get("tab") or "")
+    fold = _fold(user_text)
+    if tab == "own" or parse_own_topic(user_text) or not _TARGET_Q.search(fold):
+        return None
+    if not (_TARGET_WORD.search(fold) or (tab == "pattern" and (_YES_NO.search(fold) or fold.rstrip().endswith(("?", "؟"))))):
+        return None
+    strat = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
+    amount = parse_amount(user_text)
+    if not amount and re.search(r"\b(?:my|our|the|this|that) (?:target|goal)\b|المستهدف|الهدف|هدفي|هدفنا", fold):
+        amount = strat.get("target_aed") if isinstance(strat.get("target_aed"), (int, float)) else None
+    if not amount or amount <= 0:
+        return None
+    kind = parse_kind(user_text)
+    if kind not in ("private", "classic", "motorcycle"):
+        kind = strat.get("kind") if strat.get("kind") in ("private", "classic", "motorcycle") else "all"
+    try:
+        from ..strategy import strategy_context
+
+        nights = list(((strategy_context(kind) or {}).get("by_kind") or {}).get(kind, {}).get("auctions") or [])
+    except Exception:
+        return None
+    if not nights:
+        return None
+    ar = lang == "ar"
+    n, k = len(nights), sum(1 for r in nights if float(r.get("total") or 0) >= amount)
+    m = lambda v: _money_text(lang, v, short=True)  # noqa: E731
+    top = max(nights, key=lambda r: float(r.get("total") or 0))
+    low = min(nights, key=lambda r: float(r.get("total") or 0))
+    whose = "" if kind == "all" else (f" ({_KIND_NAMES['ar'][kind]} فقط)" if ar else f" ({_KIND_NAMES['en'][kind]} plates only)")
+    if ar:
+        if k == 0:
+            reply = f"لم يبلغ أي من آخر {n} مزادات{whose} مبلغ {m(amount)}. أكبرها جلب {m(top.get('total'))} (مزاد {top.get('auction_number')})."
+        elif k == n:
+            reply = f"كل آخر {n} مزادات{whose} بلغت {m(amount)}؛ أصغرها جلب {m(low.get('total'))}."
+        else:
+            reply = f"{k} من آخر {n} مزادات{whose} بلغت {m(amount)}."
+    elif k == 0:
+        reply = f"None of the last {n} auctions{whose} reached {m(amount)}. The biggest brought in {m(top.get('total'))} (auction {top.get('auction_number')})."
+    elif k == n:
+        reply = f"All of the last {n} auctions{whose} reached {m(amount)}; the smallest brought in {m(low.get('total'))}."
+    else:
+        reply = f"{k} of the last {n} auctions{whose} reached {m(amount)}."
+    lots = strat.get("n_lots") if isinstance(strat.get("n_lots"), int) and strat.get("n_lots", 0) > 0 else None
+    if lots and strat.get("lots_committed"):
+        per = amount / lots
+        avgs = [float(r.get("avg") or 0) for r in nights if r.get("avg")]
+        if avgs:
+            lo_a, hi_a = min(avgs), max(avgs)
+            if ar:
+                reply += f" لقائمة من {lots} لوحة هذا {m(per)} للوحة؛ متوسط اللوحة في تلك المزادات بين {m(lo_a)} و{m(hi_a)}."
+            else:
+                reply += f" For a list of {lots} plates that is {m(per)} a plate; those auctions averaged {m(lo_a)} to {m(hi_a)} a plate."
+    rows = [{"auction_number": r.get("auction_number"), "date": r.get("date"), "total": r.get("total"), "n": r.get("n")} for r in nights]
+    plan = PlanOut(lang=lang, reply=reply)  # type: ignore[arg-type]
+    plan.cards = [{"type": "nights", "kind": kind, "target": amount, "reached": k, "rows": rows}]
+    return plan
+
+
+def _books_or_page(user_text: str, ui_state: dict[str, Any], lang: str, trace: dict[str, Any]) -> PlanOut | None:
+    """Questions about a page itself, and about the ownership books, before the auction rules see them."""
+    from .books_intent import books_followup, books_query, page_question
+
+    tab = str(ui_state.get("tab") or "")
+    check = _price_check(user_text, ui_state, lang) or _target_check(user_text, ui_state, lang)
+    if check is not None:
+        trace["route"] = "direct"
+        trace["direct"] = "price_check" if (check.cards or [{}])[0].get("type") == "estimate" else "target_check"
+        return check
+    page = page_question(user_text, tab)
+    if page:
+        topic = knowledge.BY_ID.get(f"page_{page}")
+        plan = PlanOut(lang=lang, reply=topic.answer["ar" if lang == "ar" else "en"] if topic else "")  # type: ignore[arg-type]
+        card = _page_card(page)
+        plan.cards = [{**card, "asked": True}] if card else None
+        trace["route"] = "direct"
+        trace["direct"] = "page"
+        return plan
+    args = books_followup(ui_state.get("last_query"), user_text, tab) or books_query(user_text, tab)
+    if not args:
+        return None
+    clean = {k: v for k, v in args.items() if v not in (None, False)}
+    tr = run_data_tool("data.books", clean)
+    if not tr.get("ok"):
+        return None
+    res = tr.get("result") or {}
+    dest = "books" if res.get("source") == "transfers" else "odesk"
+    plan = PlanOut(lang=lang, reply=_books_reply(lang, res), tool_results=[tr])  # type: ignore[arg-type]
+    if dest != tab:
+        plan.show = _typed([{"name": "navigate", "tab": dest}])
+    trace["route"] = "direct"
+    trace["direct"] = "books"
+    return plan
 
 
 def _force_named_tab(
@@ -1202,6 +2538,8 @@ def _compare_action(entities: dict[str, Any], ui_state: dict[str, Any]) -> dict[
         a, b = sides[0], sides[1]
     elif cmp.get("channels"):
         a, b = {"channel": cmp["channels"][0]}, {"channel": cmp["channels"][1]}
+        if cmp.get("year"):
+            a["year"] = b["year"] = int(cmp["year"])  # "electronic vs live for 2026": both sides in 2026
     else:
         # One value only. On the Compare screen it replaces a side; elsewhere we need two.
         single: dict[str, Any] = {}
@@ -1329,6 +2667,8 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     lookup = intent in ("count_unsold", "count_sold", "search_unsold", "search_sold", "estimate")
     if entities.get("set_lang") in ("en", "ar"):
         actions.append({"name": "set_language", "lang": entities["set_lang"]})
+    if entities.get("set_theme") in ("paper", "night"):
+        actions.append({"name": "set_theme", "theme": entities["set_theme"]})
     if intent == "export":
         actions.append({"name": "strategy.export_list"})
         return actions
@@ -1354,26 +2694,52 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
     keep = not entities.get("reset")
     shown_unsold = ui_state.get("unsold") if isinstance(ui_state.get("unsold"), dict) else {}
     shown_book = ui_state.get("book") if isinstance(ui_state.get("book"), dict) else {}
+    # Except when the message names its own slice: a plate number ("find unsold plate 8888" is not "8888 among the
+    # classic 3-digit plates still on screen"), or a count that names what to count ("how many unsold palindromes").
+    names_slice = any(entities.get(k) not in (None, "", []) for k in ("kind", "digits", "sold_pattern", "category"))
+    said = _fold(str(entities.get("normalized_text") or ""))
+    lookup = bool(re.search(r"\b(find|search|look for|look up|lookup|is there|do we have|have we got|check if)\b|ابحث|دور على|دور لي|عندنا|موجود", said))
+    # "try putting 555" edits the search on screen and keeps its kind; "find unsold plate 8888" is a new lookup.
+    fresh = (bool(q) and lookup) or (intent in ("count_unsold", "count_sold") and names_slice)
+
+    def _no_clash(d_prev: Any) -> Any:
+        """A digit filter on screen that the typed number cannot match ("8888" under "3 digits") goes."""
+        if q and str(q).isdigit() and d_prev in (1, 2, 3, 4, 5) and int(d_prev) != len(str(q)):
+            return None
+        return d_prev
 
     def _search_args() -> dict[str, Any]:
-        prev = shown_unsold if keep else {}
+        prev = shown_unsold if keep and not fresh else {}
         a: dict[str, Any] = {"plate_type": plate_kind}
         if kind not in ("private", "classic", "motorcycle", "all") and prev.get("plate_type") in ("private", "classic", "motorcycle", "all"):
             a["plate_type"] = prev["plate_type"]
-        d = digits if digits in (1, 2, 3, 4, 5) else prev.get("digits")
+        d = digits if digits in (1, 2, 3, 4, 5) else _no_clash(prev.get("digits"))
         if d in (1, 2, 3, 4, 5):
             a["digits"] = int(d)
         text_q = q or (prev.get("q") or None)
         if text_q:
             a["q"] = str(text_q)
+        _pattern_and_category(a, prev)
         return a
 
+    def _pattern_and_category(a: dict[str, Any], prev: dict[str, Any]) -> None:
+        """'unsold palindromes', 'sold plates in category 8': the page has both filters, so use them."""
+        pattern = entities.get("sold_pattern") or prev.get("pattern")
+        if pattern in SOLD_PATTERNS:
+            a["pattern"] = pattern
+        cat = entities.get("category")
+        if not isinstance(cat, int):
+            cat = prev.get("category_id")
+            cat = int(cat) if str(cat or "").isdigit() else None
+        if isinstance(cat, int) and 1 <= cat <= 50 and a.get("plate_type") in ("private", "all"):
+            a["category_id"] = cat
+
     def _sold_args() -> dict[str, Any]:
-        prev = shown_book if keep else {}
+        prev = shown_book if keep and not fresh else {}
         a: dict[str, Any] = {"plate_type": plate_kind}
         if kind not in ("private", "classic", "motorcycle", "all") and prev.get("plate_type") in ("private", "classic", "motorcycle", "all"):
             a["plate_type"] = prev["plate_type"]
-        d = digits if digits in (1, 2, 3, 4, 5) else prev.get("digits")
+        d = digits if digits in (1, 2, 3, 4, 5) else _no_clash(prev.get("digits"))
         if d in (1, 2, 3, 4, 5):
             a["digits"] = int(d)
         text_q = q or (prev.get("q") or None)
@@ -1388,9 +2754,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         channel = entities.get("channel") or prev.get("channel")
         if channel in ("live", "electronic"):
             a["channel"] = channel
-        pattern = entities.get("sold_pattern") or prev.get("pattern")
-        if pattern in SOLD_PATTERNS:
-            a["pattern"] = pattern
+        _pattern_and_category(a, prev)
         sort = entities.get("sort") or prev.get("sort")
         if not keep:
             sort = entities.get("sort") or "date"
@@ -1406,10 +2770,55 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         if intent == "ask_meta":
             actions.append({"name": "data.meta"})
             return actions
-        if intent == "ask_biggest_auction":
+        if intent == "ask_pulse":
+            a = {"name": "data.market_pulse", "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all"}
+            if digits in (1, 2, 3, 4, 5):
+                a["digits"] = int(digits)
+            actions.append(a)
+            return actions
+        if intent in ("ask_trend", "ask_breakdown", "ask_top"):
+            text_now = str(entities.get("normalized_text") or "")
+            sl = _slice_args(entities)
+            if intent == "ask_top":
+                a = {"name": "data.top_sales", **sl, "n": parse_top_n(text_now) or 10}
+                if wants_lowest(text_now):
+                    a["order"] = "asc"
+            elif intent == "ask_breakdown":
+                pair = two_of_a_kind(text_now) or {}
+                a = {
+                    "name": "data.breakdown",
+                    **sl,
+                    "by": pair.get("by") or parse_chart_by(text_now) or "pattern",
+                    "metric": pair.get("metric") or parse_chart_metric(text_now) or "aed",
+                }
+                own = {"kind": "plate_type", "channel": "channel", "pattern": "pattern", "digits": "digits", "category": "category_id"}
+                a.pop(own.get(a["by"], ""), None)  # splitting by a dimension keeps every value of it
+                if pair.get("keys") and len(pair["keys"]) == 2:
+                    a["focus"] = pair["keys"]
+                month_no = entities.get("month")
+                if isinstance(month_no, int) and 1 <= month_no <= 12 and a["by"] != "month":
+                    a["month"] = month_no  # "which pattern sells in December": that calendar month, every year
+                if not pair.get("metric") and not parse_chart_metric(text_now) and _SUITS.search(_fold(text_now)):
+                    a["metric"] = "n"  # "which pattern suits a December auction": what sells, not one big sale
+            else:
+                by = "month" if sl.get("year") else parse_trend_by(text_now)
+                a = {"name": "data.trend", **sl, "by": by, "metric": parse_chart_metric(text_now) or "aed"}
+                month_no = entities.get("month")
+                if isinstance(month_no, int) and 1 <= month_no <= 12 and not _TREND_MONTHLY.search(_fold(text_now)):
+                    # "how did palindromes do in December": that month in each year (or in the year named)
+                    a["month"] = month_no
+                    a["by"] = "month" if sl.get("year") else "year"
+            actions.append(a)
+            return actions
+        if intent in ("ask_biggest_auction", "ask_latest_auction", "ask_auction_count"):
             a = {"name": "data.auction_catalog", "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all"}
             if entities.get("year"):
                 a["year"] = int(entities["year"])
+            if intent != "ask_biggest_auction":
+                a["ask"] = "latest" if intent == "ask_latest_auction" else "count"
+            n_top = parse_top_n(str(entities.get("normalized_text") or ""))
+            if n_top:
+                a["limit"] = n_top
             actions.append(a)
             return actions
         a = {"name": "data.market_summary", "plate_type": kind if kind in ("private", "classic", "motorcycle", "all") else "all"}
@@ -1451,7 +2860,7 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
             shown_m = ui_state.get("market") if isinstance(ui_state.get("market"), dict) else {}
             year_ok = entities.get("year") or (shown_m.get("year") not in (None, "", "all"))
             if not year_ok:
-                a["year"] = str(entities.get("year") or date.today().year)
+                a["year"] = str(entities.get("year") or _latest_year_with(int(entities["month"])))
                 year_ok = True
             if year_ok:
                 a["month"] = int(entities["month"])
@@ -1465,6 +2874,9 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         pattern = entities.get("sold_pattern")
         if pattern in SOLD_PATTERNS:
             a["pattern"] = pattern
+        cat = entities.get("category")
+        if isinstance(cat, int) and 1 <= cat <= 50 and a.get("plate_type") in (None, "private", "all"):
+            a["category_id"] = cat
         if len(a) > 1:
             actions.append(a)
         # Always click the tab they named. A no-op click is better than leaving them stuck.
@@ -1476,7 +2888,18 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
         actions.append(a)
         return actions
     if intent == "count_sold":
-        actions.append({"name": "data.count_sold", **_sold_args()})
+        c = {"name": "data.count_sold", **_sold_args()}
+        for k_ent, k_arg in (("price_min", "min_price"), ("price_max", "max_price")):
+            if isinstance(entities.get(k_ent), int) and entities[k_ent] > 0:
+                c[k_arg] = entities[k_ent]  # "how many sold for over 1 million"
+        month_no = entities.get("month")
+        if isinstance(month_no, int) and 1 <= month_no <= 12:
+            c["month"] = month_no  # "how many sold in December": the latest December on file unless a year is named
+            if not c.get("year"):
+                c["year"] = str(_latest_year_with(month_no))
+        if c.get("min_price") or c.get("max_price") or c.get("month"):
+            c.pop("sort", None)
+        actions.append(c)
         return actions
     if intent == "search_unsold":
         actions.append({"name": "unsold.search", **_search_args()})
@@ -1496,8 +2919,8 @@ def _entities_to_actions(entities: dict[str, Any], ui_state: dict[str, Any]) -> 
             prev_cat = shown_est.get("category_id")
             if isinstance(prev_cat, int) and 1 <= prev_cat <= 50:
                 cat = prev_cat
-        if isinstance(cat, int) and 1 <= cat <= 50:
-            a["category_id"] = cat
+        if isinstance(cat, int) and 1 <= cat <= 50 and a.get("plate_type", "private") == "private":
+            a["category_id"] = cat  # categories are private plates only: "and as a classic?" drops it
         text_q = q or ((shown_est.get("plate") or None) if already_there else None)
         if text_q:
             a["number"] = str(text_q)
@@ -1694,6 +3117,7 @@ def _multi_step(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut 
         step_client: list[dict[str, Any]] = []
         for a in acts:
             if a.get("name") in SERVER_NAMES:
+                _emit("data", str(a["name"]))
                 step_tools.append(run_data_tool(str(a["name"]), a))
             elif a.get("name") in CLIENT_NAMES:
                 step_client.append(a)
@@ -1724,15 +3148,46 @@ def _multi_step(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut 
     return _finalize(plan, lang, state, ents_final, user_text, tool_results, [], False)
 
 
-def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
-    llm = llm or _default_llm()
+def _chat_core(req: ChatIn, llm: LLM, trace: dict[str, Any]) -> PlanOut:
     lang = "ar" if req.lang == "ar" else "en"
     ui_state = req.ui_state or {}
     user_text = _user_text(req.messages)
+    trace.update(covered=True, tab=str(ui_state.get("tab") or ""), lang=lang)
     multi = _multi_step(user_text, ui_state, lang)
     if multi is not None:
+        trace["route"] = "multi"
         return multi
+    mid_wizard = (ui_state.get("tab") or "") == "pattern" and bool(
+        (ui_state.get("strategy") or {}).get("kind") if isinstance(ui_state.get("strategy"), dict) else False
+    )
+    direct = None if mid_wizard and not _QUESTIONISH.search(_fold(user_text)) else _books_or_page(user_text, ui_state, lang, trace)
+    if direct is not None:
+        return direct
     entities = extract_entities(user_text, ui_state)
+    trace["entities"] = entities
+    if entities.get("group_by") and not any(entities.get(k) for k in STRATEGY_KEYS):
+        # "change the chart to group by kind": a chart grouping, not "change the kind" in the wizard.
+        entities["section"] = None
+        entities["change"] = False
+    if is_definition_question(user_text) and (ui_state.get("tab") or "") != "pattern":
+        # "what does palindrome mean" / "وش يعني الطردي العكسي": the guide answers. The pattern or kind
+        # named in it is neither a filter nor an answer to the auction wizard.
+        for k in ("patterns", "sold_pattern", "kind", "kind_mix", "n_lots", "section", "change", "tab"):
+            entities[k] = None  # the page named in it ("الثقة في التقدير") is the subject, not a destination
+    if (
+        entities.get("section")
+        and entities.get("intent") in (DATA_QUESTION_INTENTS | LOOKUP_INTENTS)
+        and not (entities.get("change") or entities.get("revise") or entities.get("revise_followup"))
+        and (ui_state.get("tab") or "") != "pattern"
+    ):
+        # "which kind brings in the most money": "kind" is what to split the answer by, not a wizard step.
+        entities["section"] = None
+    if entities.get("intent") in DATA_QUESTION_INTENTS and (ui_state.get("tab") or "") != "pattern":
+        # "اي شهر عادة يكون فيه افضل مبيعات": "any" is not a wizard answer on a data question
+        if entities.get("patterns") == ["any"]:
+            entities["patterns"] = None
+        entities["n_lots"] = None
+        entities["kind_mix"] = None
     if entities.get("set_lang") in ("en", "ar"):
         lang = entities["set_lang"]
     strategy = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
@@ -1880,7 +3335,19 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             lang,
         )
 
-    rule_actions = _force_named_tab(_entities_to_actions(entities, ui_state), entities, user_text)
+    followup = _chart_followup(ui_state.get("last_query"), user_text, entities)
+    if followup is not None:
+        # A redraw of the chart above is drawn, even when worded "show the average instead". Nothing in it is
+        # an answer to the auction wizard ("now for classics" names a kind, not a lot list).
+        entities["intent"] = "chart_followup"
+        for k in ("section", "change", "revise", "revise_followup", "n_lots", "kind_mix"):
+            entities[k] = None
+        rule_actions, policy_show = [followup], [{"name": "__drawn__"}]
+    else:
+        rule_actions = _force_named_tab(_entities_to_actions(entities, ui_state), entities, user_text)
+        rule_actions, policy_show = _draw_policy(rule_actions, user_text, tab_now)
+    trace["drawn"] = bool(policy_show)
+    trace["policy_show"] = [a for a in policy_show if a.get("name") != "__drawn__"]
     if entities.get("compare_ask"):
         key, vars_ = entities["compare_ask"]
         q = _ask_fmt(lang, key, vars_)
@@ -1898,12 +3365,18 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
     # "yes" on a complete strategy is a build. The model never decides the page.
     ready_confirm = bool(entities.get("yes")) and bool(strategy) and not missing
     covered = ready_confirm or rules_cover_turn(entities, rule_actions, strategy_flow)
+    trace.update(covered=covered, rule_actions=rule_actions, strategy_flow=strategy_flow)
     if entities.get("smalltalk"):
         skip_llm = False
     else:
+        kb_topic = None
         if not covered:
             _log_uncovered(user_text, last_assistant, tab_now, lang)
-        skip_llm = True
+            kb_topic = knowledge.best(user_text, tab=tab_now)
+            trace["kb_topic"] = kb_topic
+        # The rules answer what they understood. The model only takes what they could not read,
+        # and only when a curated answer does not already fit.
+        skip_llm = covered or kb_topic is not None or not getattr(llm, "handles_uncovered", False)
     messages: list[dict[str, str]] = []
     schema: dict[str, Any] | None = None
 
@@ -1918,7 +3391,10 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         }
     else:
         schema = plan_json_schema()
-        sys = system_prompt(ui_state, entities, lang, missing, filling_strategy=strategy_flow)
+        if getattr(llm, "prompt_style", "full") == "compact":
+            sys = compact_prompt(ui_state, entities, lang, missing, filling_strategy=strategy_flow)
+        else:
+            sys = system_prompt(ui_state, entities, lang, missing, filling_strategy=strategy_flow)
         messages = [{"role": "system", "content": sys}]
         for m in req.messages[-12:]:
             role = m.get("role")
@@ -1928,11 +3404,14 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             messages.append({"role": "user", "content": "Last action results (facts): " + str(req.last_results)[:2000]})
 
         parse_error = None
+        _emit("model")
         for attempt in range(2):
             try:
                 raw_plan = llm.plan(messages, schema)
             except OllamaError:
-                raise
+                trace["offline"] = True  # degrade to the rules and the knowledge base, never a 503
+                raw_plan = None
+                break
             except Exception as exc:
                 parse_error = str(exc)
                 raw_plan = None
@@ -1948,20 +3427,39 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
                 }
             )
         if raw_plan is None:
+            trace["model_failed"] = True
             plan = _fallback_plan(lang, missing, entities, tab=tab_now, strategy_flow=strategy_flow)
             plan.actions = [action_from_dict(a) for a in rule_actions] if rule_actions else []
             return _finalize(
                 plan, lang, ui_state, entities, user_text, [], missing, strategy_flow, last_ask=entities.get("last_ask")
             )
 
+    if not skip_llm and getattr(llm, "handles_uncovered", False):
+        trace["used_model"] = True
+        trace["model_topic"] = raw_plan.get("topic")
     model_actions, _errs = validate_actions(raw_plan.get("actions"))
+    # On a turn the rules could not read, the model's page actions stand ("stuff nobody bought" opens
+    # Unsold). Auction strategy is different: the model may fill a value only when the rules saw a
+    # wizard signal in the text. It must never start or advance the wizard from nothing
+    # ("the boss signed off" is not "all kinds"; "write me a poem" is not "skip patterns").
+    model_owns_turn = bool(trace.get("used_model")) and not trace.get("covered", True)
+    if model_owns_turn:
+        if not any(entities.get(k) for k in STRATEGY_KEYS):
+            kept = [a for a in model_actions if not str(a.get("name") or "").startswith("strategy.")]
+            if len(kept) < len(model_actions):
+                # Its reply described the wizard step we refused ("The list is built."): drop it too.
+                raw_plan["reply"] = ""
+                raw_plan["ask"] = None
+            model_actions = kept
+        # "Open the page you are on" is a no-op that would also replace the model's reply with "Here you go".
+        model_actions = [a for a in model_actions if not (a.get("name") == "navigate" and a.get("tab") == tab_now)]
     merged = prune_strategy_actions(merge_actions(rule_actions, model_actions), ui_state)
     if entities.get("kind") is None:
         merged = [a for a in merged if a.get("name") != "strategy.set_kind"]
     if entities.get("smalltalk"):
         merged = []
-    elif not strategy_flow:
-        keep = {a.get("name") for a in rule_actions} | {"set_language"} | set(SERVER_NAMES)
+    elif not strategy_flow and not model_owns_turn:
+        keep = {a.get("name") for a in rule_actions} | {"set_language", "set_theme"} | set(SERVER_NAMES)
         if entities.get("tab") or any(a.get("name") == "navigate" for a in rule_actions):
             keep.add("navigate")  # only move the user when they named a screen
         if not entities.get("smalltalk"):
@@ -1991,32 +3489,24 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         for a in pending:
             name = a.get("name")
             if name in SERVER_NAMES:
+                _emit("data", str(name))
                 result = run_data_tool(name, a)
                 tool_results.append(result)
             elif name in CLIENT_NAMES:
                 client_actions.append(a)
             else:
                 continue
-        if skip_llm:
-            break
-        if schema is not None and any(a.get("name") in SERVER_NAMES for a in pending) and rounds < 2:
-            messages.append({"role": "assistant", "content": json_dumps({"tool_results": tool_results})})
-            messages.append({"role": "user", "content": "Use only these tool_results for numbers. Return any remaining client actions."})
-            try:
-                follow = llm.plan(messages, schema)
-            except Exception:
-                break
-            more, _ = validate_actions(follow.get("actions"))
-            pending = [a for a in more if a.get("name") not in {x.get("name") for x in client_actions}]
-            raw_plan.setdefault("reply", follow.get("reply") or raw_plan.get("reply"))
-            continue
+        # One round only. The reply for data tools is written from their numbers below, never by a
+        # second model call: faster, and a number can only come from the tool.
         break
 
     reply = str(raw_plan.get("reply") or "")
     ask = raw_plan.get("ask")
-    if skip_llm and not reply:
-        reply = _reply_from_tools(lang, tool_results, entities.get("intent"))
-        if reply:
+    if tool_results and (skip_llm or not reply or trace.get("used_model")):
+        tool_reply = _reply_from_tools(lang, tool_results, entities.get("intent"))
+        if tool_reply:
+            reply = tool_reply
+            ask = None
             entities["trusted_reply"] = True  # built from tool numbers, so grounding must not reject it
     confirm = False
     wizard_questions = {
@@ -2052,7 +3542,10 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
                 pending_confirm = True
         else:
             stripped.append(a)
-    client_actions = _force_named_tab(stripped, entities, user_text)
+    if trace.get("drawn"):
+        client_actions = [a for a in stripped if a.get("name") != "navigate"]  # drawn in the chat; the page stays
+    else:
+        client_actions = _force_named_tab(stripped, entities, user_text)
 
     sim = simulate(ui_state, client_actions)
     missing_after = missing_fields(sim.get("strategy") if isinstance(sim.get("strategy"), dict) else {})
@@ -2156,6 +3649,14 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
             reply = _nav_reply(lang, dest_nav, user_text)
         ask = None
 
+    show_raw: list[dict[str, Any]] = list(trace.get("policy_show") or [])
+    if not show_raw:
+        for a in merged:
+            if a.get("name") in SERVER_NAMES:
+                result = next((tr.get("result") for tr in tool_results if tr.get("name") == a.get("name") and tr.get("ok")), None)
+                show_raw = _show_for(a, result)
+                if show_raw:
+                    break
     plan = PlanOut(
         reply=reply or (ask or ""),
         actions=typed,
@@ -2163,6 +3664,7 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         confirm=confirm,
         lang=lang,  # type: ignore[arg-type]
         tool_results=tool_results or None,
+        show=_typed(show_raw) or None,
     )
     return _finalize(
         plan,
@@ -2175,6 +3677,236 @@ def chat(req: ChatIn, llm: LLM | None = None) -> PlanOut:
         strategy_flow,
         last_ask=entities.get("last_ask"),
     )
+
+
+_EMIT: contextvars.ContextVar[Any] = contextvars.ContextVar("plate_ai_emit", default=None)
+
+
+def _emit(stage: str, detail: str = "") -> None:
+    """Progress for the streaming endpoint ("reading", "checking the sales book", ...). Never raises."""
+    cb = _EMIT.get()
+    if cb is None:
+        return
+    try:
+        cb({"type": "stage", "stage": stage, "detail": detail})
+    except Exception:
+        return
+
+
+# Explanation questions ("how is X calculated", "what does confidence mean", "ليش ما في سعر").
+# "how many" / "how much" / "show me" are data or page requests and never match.
+_EXPLAIN = re.compile(
+    r"^\s*(why|explain|define|describe|tell me about|what happens|whats? (a|an|the)\b|what'?s (a|an|the)\b|"
+    r"what (is|are|does|do) (a|an|the|this|that|these|my|your|it|they|you|i)\b|what (is|are) [a-z]+\?|"
+    r"how (is|are|does|do you|do they|do we|was|were) (?!many|much)|how accurate|how reliable|"
+    r"who (approves|decides|votes|can|is|does|signs)|difference between|meaning of|"
+    r"what (kinds?|types?|sorts?) of|what [a-z ]{2,30} (are|is) there|which (patterns|categories|roles|pages|tabs) (are|is) there)|"
+    r"\b(explain|what does .{1,40} mean|what .{1,40} means|stand for|how .{0,30}(calculated|computed|priced|worked out|made)|"
+    r"difference between|what happens (after|when|if))\b|"
+    r"(كيف (يحسب|تحسب|يتم|يشتغل|تشتغل|يعمل|تعمل|انحسب)|ليش|لماذا|اشرح|وضح|يعني (ايش|وش|شو)|"
+    r"(ايش|وش|شو|شنو) (يعني|معن[ىي]|الفرق|هو|هي|هذا|هذه|هاذا)|ما (هو|هي|معن[ىي]|الفرق)|مين|من يوافق|"
+    r"ماذا يحدث|(وش|ايش|شو) يصير|^(ايش|وش|شو|شنو) ال[ء-ي]+\s*[?؟]?$|^ما هي ال)"
+)
+_DATA_KEYS = ("q", "number", "year", "month", "compare", "auction", "amount_aed", "n_lots", "date", "kind_mix", "category")
+_DATA_INTENTS = DATA_QUESTION_INTENTS | {"count_unsold", "count_sold"}
+
+
+def is_explain_question(text: str) -> bool:
+    return bool(_EXPLAIN.search(knowledge.fold(text)))
+
+
+def _mid_wizard(ui_state: dict[str, Any], tab: str) -> bool:
+    strat = ui_state.get("strategy") if isinstance(ui_state.get("strategy"), dict) else {}
+    return tab == "pattern" and bool(strat.get("kind")) and not strat.get("built")
+
+
+def _open_chip(lang: str, tab: str) -> dict[str, Any]:
+    name = _TAB_LABEL["ar" if lang == "ar" else "en"].get(tab, tab)
+    return {"label": (f"افتح {name}" if lang == "ar" else f"Open {name}"), "send": (f"افتح {name}" if lang == "ar" else f"open {name}"), "open": tab}
+
+
+_NAV_VERB = re.compile(
+    r"\b(take me|go to|go back to|open|show me|bring up|pull up|jump to|navigate|switch to|i need to|i want to|let me see|lemme see|"
+    r"where is|where's|wheres|where can i|where do i)\b|"
+    r"(ودني|وديني|خذني|افتح|روح|اعرض|ابي اشوف|ابغى اشوف|ابي اجهز|ابغى اجهز|اجهز|ابي افتح|وين)"
+)
+
+
+def _topic_plan(plan: PlanOut, topic: knowledge.Topic, lang: str, tab: str, *, keep_nav: bool) -> PlanOut:
+    card = knowledge.card(topic, lang)
+    plan.reply = card["body"]
+    plan.ask = None
+    plan.ask_key = None
+    plan.confirm = False
+    plan.actions = [a for a in plan.actions if a.name == "navigate"] if keep_nav else []
+    plan.cards = [card]
+    chips: list[dict[str, Any]] = [{"label": f["title"], "topic": f["id"]} for f in card["follow"]][:3]
+    navigating = any(getattr(a, "tab", None) == topic.tab for a in plan.actions)
+    if topic.tab and topic.tab != tab and not navigating:
+        chips.insert(0, _open_chip(lang, topic.tab))
+    plan.suggest = chips or None
+    return plan
+
+
+def _examples(lang: str, tab: str) -> list[str]:
+    hint = hint_text(lang, tab)
+    found = re.findall(r"[\"“«]([^\"”»]{4,90})[\"”»]", hint)
+    return found[:3]
+
+
+def _clarify(plan: PlanOut, text: str, lang: str, tab: str) -> PlanOut:
+    """Could not read it: say so briefly and offer what they most likely meant, as one-tap chips."""
+    near = [t for score, t in knowledge.search(text, tab=tab, limit=2) if score >= 0.8]
+    chips: list[dict[str, Any]] = [{"label": t.title["ar" if lang == "ar" else "en"], "topic": t.id} for t in near]
+    chips += [{"label": ex, "send": ex} for ex in _examples(lang, tab or "market")]
+    if not chips:
+        chips = [{"label": ex, "send": ex} for ex in _examples(lang, "market")]
+    chips.append({"label": "ماذا تستطيع أن تفعل؟" if lang == "ar" else "What can you do?", "topic": "ai_help"})
+    plan.suggest = chips[:5]
+    plan.source = "clarify"
+    return plan
+
+
+def answer_topic(topic_id: str, lang: str, tab: str = "") -> PlanOut | None:
+    topic = knowledge.BY_ID.get(str(topic_id or ""))
+    if not topic:
+        return None
+    plan = PlanOut(lang=lang)  # type: ignore[arg-type]
+    plan = _topic_plan(plan, topic, lang, tab, keep_nav=False)
+    plan.source = "kb"
+    return plan
+
+
+def _answer_layer(plan: PlanOut, trace: dict[str, Any], text: str, ui_state: dict[str, Any]) -> PlanOut:
+    lang = plan.lang
+    tab = str(trace.get("tab") or "")
+    ents = trace.get("entities") or {}
+    if trace.get("route") in ("multi", "direct"):
+        plan.source = "rules"
+        return plan
+    if ents.get("smalltalk"):
+        plan.source = "model" if trace.get("used_model") else "smalltalk"
+        return plan
+    model_topic = knowledge.BY_ID.get(str(trace.get("model_topic") or ""))
+    if trace.get("used_model") and not trace.get("model_failed"):
+        plan.source = "model"
+        if model_topic:
+            _topic_plan(plan, model_topic, lang, tab, keep_nav=True)
+        elif not plan.actions and not plan.tool_results and not plan.confirm:
+            # The model asked a question back: keep its words, add one-tap guesses under them.
+            chips = _clarify(PlanOut(lang=lang), text, lang, tab).suggest  # type: ignore[arg-type]
+            plan.suggest = chips
+        return plan
+    if not trace.get("covered", True):
+        topic = trace.get("kb_topic")
+        if topic and topic.id.startswith("page_") and topic.tab and _NAV_VERB.search(knowledge.fold(text)):
+            # They asked to go somewhere ("take me to grants", "وين القى المنح"): open it, with the page's own
+            # figures under one short line, the same as "go to the ownership dashboard".
+            _topic_plan(plan, topic, lang, tab, keep_nav=False)
+            card = _page_card(topic.tab)
+            if topic.tab != tab:
+                plan.actions = [action_from_dict({"name": "navigate", "tab": topic.tab})]
+                plan.suggest = [c for c in (plan.suggest or []) if not c.get("open")] or None
+                if card:
+                    plan.reply = _nav_reply(lang, topic.tab, text)
+                    plan.cards = [card]
+            elif card:
+                plan.cards = [{**card, "asked": True}]
+            plan.source = "kb"
+            return plan
+        failed = bool(trace.get("model_failed"))
+        if failed and not plan.actions and not plan.confirm:
+            # The model was down or returned nothing usable: say what this page can do, not "offline".
+            plan.reply = hint_text(lang, tab or "market")
+            plan.ask = None
+            plan.ask_key = None
+        # The rules may still have done part of it ("go ahead and build" asks to confirm): keep that.
+        acted = bool(plan.actions) or plan.confirm or (bool(plan.ask) and not failed)
+        topic = trace.get("kb_topic")
+        if topic and (not acted or is_explain_question(text) or looks_like_question(text)):
+            _topic_plan(plan, topic, lang, tab, keep_nav=True)
+            plan.source = "kb"
+            return plan
+        if not acted:
+            return _clarify(plan, text, lang, tab)
+    # Covered by the rules, but it is really a "how / why / what is" question about the desk.
+    if (
+        is_explain_question(text)
+        and not plan.tool_results
+        and ents.get("intent") not in _DATA_INTENTS
+        and not any(ents.get(k) for k in _DATA_KEYS)
+        and not _mid_wizard(ui_state, tab)
+        and not plan.confirm
+    ):
+        # a plain "what does X mean" is a guide question even on a weaker word match
+        topic = knowledge.best(text, tab=tab, floor=1.4 if is_definition_question(text) else 2.0)
+        own_page = parse_own_topic(text) and any(getattr(a, "tab", None) == "own" for a in plan.actions)
+        if own_page and not (topic and topic.id.startswith("own_") and topic.id != "own_formula"):
+            topic = None  # "how does ownership work" / the formula keep the page's own explanation
+        if topic:
+            _topic_plan(plan, topic, lang, tab, keep_nav=True)
+            plan.source = "kb"
+            return plan
+    plan.source = "rules"
+    return plan
+
+
+def chat(req: ChatIn, llm: LLM | None = None, on_event: Any = None) -> PlanOut:
+    """One Plate AI turn: repair typos, let the rules act, answer questions from the knowledge base,
+    hand unreadable turns to the local model (when one is configured), else offer clear choices."""
+    t0 = time.perf_counter()
+    token = _EMIT.set(on_event)
+    try:
+        llm = llm or _default_llm()
+        lang = "ar" if req.lang == "ar" else "en"
+        topic_id = getattr(req, "topic", None)
+        if topic_id:
+            direct = answer_topic(str(topic_id), lang, str((req.ui_state or {}).get("tab") or ""))
+            if direct is not None:
+                direct.ms = int((time.perf_counter() - t0) * 1000)
+                return direct
+        _emit("read")
+        text = _user_text(req.messages)
+        fixed, fixes = fuzzy.correct(text)
+        if fixes:
+            _emit("fix", ", ".join(f"{a}→{b}" for a, b in fixes))
+            msgs = [dict(m) for m in req.messages]
+            for m in reversed(msgs):
+                if m.get("role") == "user":
+                    m["content"] = fixed
+                    break
+            req = req.model_copy(update={"messages": msgs})
+        trace: dict[str, Any] = {}
+        plan = _chat_core(req, llm, trace)
+        plan = _answer_layer(plan, trace, fixed if fixes else text, req.ui_state or {})
+        _add_page_card(plan, req.ui_state or {})
+        if fixes:
+            plan.read_as = fixed
+        plan.ms = int((time.perf_counter() - t0) * 1000)
+        _emit("done", plan.source or "")
+        return plan
+    finally:
+        _EMIT.reset(token)
+
+
+def _add_page_card(plan: PlanOut, ui_state: dict[str, Any]) -> None:
+    """A turn that only opens a page answers with that page's headline figures, not a bare "Here you go"."""
+    if plan.tool_results or plan.cards or plan.ask or plan.confirm:
+        return
+    names = [a.name for a in plan.actions]
+    if not names or names[0] != "navigate":
+        return
+    for extra in plan.actions[1:]:
+        # "open past sales" also clears the page's search: still just opening the page
+        fields = extra.model_dump(exclude_none=True)
+        if extra.name not in ("sold.search", "unsold.search") or set(fields) - {"name", "plate_type", "sort"} or fields.get("plate_type", "all") != "all":
+            return  # a real filter: the search result is the answer, not the page
+    dest = getattr(plan.actions[0], "tab", None)
+    if not dest or dest == str(ui_state.get("tab") or ""):
+        return
+    card = _page_card(str(dest))
+    if card:
+        plan.cards = [card]
 
 
 def json_dumps(obj: Any) -> str:
@@ -2364,6 +4096,8 @@ def _ack(lang: str, actions: list[Action], tab: str = "") -> str:
         return ack_text(lang, "strategy")
     if "set_language" in names:
         return ack_text(lang, "language")
+    if "set_theme" in names:
+        return ack_text(lang, "theme")
     if names == ["navigate"]:
         dest = next((getattr(a, "tab", None) for a in actions if a.name == "navigate"), None)
         if dest == "own":
@@ -2387,3 +4121,92 @@ def _default_llm() -> LLM:
 def set_llm(llm: LLM | None) -> None:
     global _LLM
     _LLM = llm
+
+
+def preview(text: str, ui_state: dict[str, Any] | None, lang: str) -> dict[str, Any]:
+    """What a turn would do, for the line under the input while the user types.
+
+    Rules only: no model, no data tools, no logging. Fast enough to run on every pause.
+    """
+    ui = ui_state or {}
+    lang = "ar" if lang == "ar" else "en"
+    raw = str(text or "").strip()
+    if len(raw) < 2:
+        return {"actions": [], "topic": None, "read_as": None, "intent": None}
+    fixed, fixes = fuzzy.correct(raw)
+    out: dict[str, Any] = {"actions": [], "topic": None, "read_as": fixed if fixes else None, "intent": None}
+    tab = str(ui.get("tab") or "")
+    acts: list[dict[str, Any]] = []
+    state = dict(ui)
+    segments = split_turns(fixed) or [fixed]
+    for seg in segments[:4]:
+        try:
+            ents = extract_entities(seg, state)
+            follow = _chart_followup(state.get("last_query"), seg, ents) if len(segments) == 1 else None
+            if follow is not None:
+                seg_acts = [follow]
+                out["drawn"] = True
+            else:
+                seg_acts = _force_named_tab(_entities_to_actions(ents, state), ents, seg)
+                if len(segments) == 1:
+                    seg_acts, drawn = _draw_policy(seg_acts, seg, tab)
+                    if drawn:
+                        out["drawn"] = True
+                        seg_acts = [a for a in seg_acts if a.get("name") != "navigate"]
+        except Exception:
+            continue
+        if ents.get("smalltalk"):
+            out["intent"] = "smalltalk"
+            continue
+        out["intent"] = out["intent"] or ents.get("intent")
+        acts.extend(seg_acts)
+        state = simulate(state, [a for a in seg_acts if a.get("name") in CLIENT_NAMES])
+    explain = is_explain_question(fixed)
+    meaningful = [a for a in acts if a.get("name") != "navigate"]
+    if explain or not meaningful:
+        topic = knowledge.best(fixed, tab=tab, floor=2.0 if explain else 2.4)
+        if topic and (explain or not acts):
+            out["topic"] = {"id": topic.id, "title": topic.title[lang]}
+            acts = [a for a in acts if a.get("name") == "navigate"]
+    out["actions"] = [{k: v for k, v in a.items() if v not in (None, "", [], {})} for a in acts[:6]]
+    return out
+
+
+def feedback_path() -> Path:
+    return Path(__file__).resolve().parents[2] / "data" / "assistant_feedback.jsonl"
+
+
+def record_feedback(row: dict[str, Any]) -> None:
+    """Thumbs up or down on a reply. Reviewed later and fed into the next fine-tune round."""
+    path = feedback_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+
+
+def warm() -> None:
+    """Pay the one-off costs at startup, not on the first question."""
+    try:
+        fuzzy.targets()
+        knowledge.search("warm up")
+        from ..predict import load_artifacts
+
+        load_artifacts()
+        from .data_tools import market_pulse
+
+        market_pulse()
+        from ..strategy import strategy_context
+
+        strategy_context("all")  # pattern masks over the stock: seconds once, then instant for the strategy page
+        from .books_data import warm as warm_books
+
+        warm_books()  # the ownership books and every page's headline figures
+        preview("estimate 7777 private category 8", {"tab": "market"}, "en")
+    except Exception:
+        pass
+    try:
+        llm = _default_llm()
+        if hasattr(llm, "warm"):
+            llm.warm()
+    except Exception:
+        pass

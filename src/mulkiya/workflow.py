@@ -185,21 +185,17 @@ def drop_requests_for_evaluation(evaluation_id: str) -> int:
     return n
 
 
-def _purge_orphan_requests() -> list[dict]:
-    """Drop company requests whose evaluation pack is no longer on disk."""
+def _live_rows() -> list[dict]:
+    """Requests whose evaluation pack still exists. Reading never deletes anything;
+    deleting a pack removes its requests (drop_requests_for_evaluation)."""
     live = _live_pack_ids()
-    rows = _load_all()
-    kept = []
-    docs: list[str] = []
-    for row in rows:
-        if _tied_to_live_pack(row, live):
-            kept.append(row)
-        else:
-            docs.extend(_request_doc_names(row))
-    if docs or len(kept) != len(rows):
-        _save_all(kept)
-        _unlink_docs(docs)
-    return kept
+    return [row for row in _load_all() if _tied_to_live_pack(row, live)]
+
+
+def _check_owner(row: dict, role: str | None, owner: str | None) -> None:
+    """A company account only reaches the requests it opened."""
+    if role == "company" and owner and row.get("owner_id") != owner:
+        raise MulkiyaError("request not found")
 
 
 def _now() -> str:
@@ -243,29 +239,33 @@ def _public(row: dict) -> dict:
     return out
 
 
-def get_request(request_id: str) -> dict:
+def get_request(request_id: str, *, role: str | None = None, owner: str | None = None) -> dict:
     with locked():
-        return _public(_find(_purge_orphan_requests(), request_id))
+        row = _find(_live_rows(), request_id)
+    _check_owner(row, role, owner)
+    return _public(row)
 
 
-def list_requests(role: str) -> list[dict]:
+def list_requests(role: str, owner: str | None = None) -> list[dict]:
     cfg = load_settings()
     revs = set(reviewer_ids(cfg))
     with locked():
-        rows = _purge_orphan_requests()
+        rows = _live_rows()
     if role == "evaluator":
         visible = []
     elif role == "committee" or role in revs:
         visible = []
     elif role == "dg":
         visible = [r for r in rows if r.get("status") in ("submitted", "approved")]
+    elif role == "company" and owner:
+        visible = [r for r in rows if r.get("owner_id") == owner]
     else:
         visible = rows
     visible.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
     return [_public(r) for r in visible]
 
 
-def create_request(body: dict, *, role: str = "company") -> dict:
+def create_request(body: dict, *, role: str = "company", owner: str | None = None) -> dict:
     if role not in ("company", "admin"):
         raise MulkiyaError("only a company can open a request")
     evaluation_id = str(body.get("evaluation_id") or "").strip()
@@ -311,6 +311,7 @@ def create_request(body: dict, *, role: str = "company") -> dict:
                 existing.get("evaluation_id") == pack["id"]
                 and str(existing.get("plate")) == str(line["plate"])
                 and int(existing.get("category_id")) == int(line["category_id"])
+                and existing.get("owner_id") == owner
             ):
                 return _public(existing)
         row = {
@@ -318,6 +319,7 @@ def create_request(body: dict, *, role: str = "company") -> dict:
             "status": "draft",
             "created_at": now,
             "updated_at": now,
+            "owner_id": owner,
             "entity_type": entity_type,
             "entity_name": entity_name,
             "applicant": applicant,
@@ -354,13 +356,14 @@ def create_request(body: dict, *, role: str = "company") -> dict:
         return _public(row)
 
 
-def update_draft(request_id: str, body: dict, *, role: str = "company") -> dict:
+def update_draft(request_id: str, body: dict, *, role: str = "company", owner: str | None = None) -> dict:
     if role not in ("company", "admin"):
         raise MulkiyaError("only a company can edit a draft")
     cfg = load_settings()
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
+        _check_owner(row, role, owner)
         if row["status"] != "draft":
             raise MulkiyaError("only a draft can be edited")
         if "applicant" in body:
@@ -414,13 +417,14 @@ def update_draft(request_id: str, body: dict, *, role: str = "company") -> dict:
         return _public(row)
 
 
-def delete_request(request_id: str, *, role: str = "company") -> dict:
+def delete_request(request_id: str, *, role: str = "company", owner: str | None = None) -> dict:
     """Remove a company request. Admin can clear any status; a company can drop drafts and approved rows."""
     if role not in ("company", "admin"):
         raise MulkiyaError("only a company can delete a request")
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
+        _check_owner(row, role, owner)
         if role != "admin" and row["status"] not in ("draft", "approved"):
             raise MulkiyaError("only a draft or an approved ownership can be deleted")
         docs = _request_doc_names(row)
@@ -444,6 +448,7 @@ def attach_letter(
     role: str = "company",
     kind: str = "letter",
     label: str = "",
+    owner: str | None = None,
 ) -> dict:
     if role not in ("company", "admin"):
         raise MulkiyaError("only a company can attach a letter")
@@ -454,6 +459,7 @@ def attach_letter(
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
+        _check_owner(row, role, owner)
         if row["status"] != "draft":
             raise MulkiyaError("only a draft can take a letter")
         if doc_kind == "extra":
@@ -471,9 +477,12 @@ def attach_letter(
         return _public(row)
 
 
-def letter_path(request_id: str, *, kind: str = "letter", label: str = "") -> Path:
+def letter_path(
+    request_id: str, *, kind: str = "letter", label: str = "", role: str | None = None, owner: str | None = None
+) -> Path:
     with locked():
         row = _find(_load_all(), request_id)
+    _check_owner(row, role, owner)
     doc_kind = kind or "letter"
     name = None
     if doc_kind == "extra":
@@ -511,11 +520,12 @@ def _quote_for(row: dict, cfg: dict, *, across_categories: bool | None = None) -
         raise MulkiyaError(str(exc)) from exc
 
 
-def refresh_quote(request_id: str) -> dict:
+def refresh_quote(request_id: str, *, role: str | None = None, owner: str | None = None) -> dict:
     cfg = load_settings()
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
+        _check_owner(row, role, owner)
         if row["status"] != "draft":
             raise MulkiyaError("quote is locked after submit")
         q = _quote_for(row, cfg)
@@ -525,13 +535,14 @@ def refresh_quote(request_id: str) -> dict:
         return _public(row)
 
 
-def submit_request(request_id: str, *, role: str = "company") -> dict:
+def submit_request(request_id: str, *, role: str = "company", owner: str | None = None) -> dict:
     if role not in ("company", "admin"):
         raise MulkiyaError("only a company can submit")
     cfg = load_settings()
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
+        _check_owner(row, role, owner)
         if row["status"] != "draft":
             raise MulkiyaError("only a draft can be submitted")
         individual = row.get("applicant") == "individual"
@@ -756,13 +767,14 @@ def decide(request_id: str, *, role: str, decision: str, remark: str) -> dict:
         return _public(row)
 
 
-def recalculate(request_id: str, *, role: str = "admin") -> dict:
+def recalculate(request_id: str, *, role: str = "admin", owner: str | None = None) -> dict:
     if role not in ("admin", "company"):
         raise MulkiyaError("only admin can recalculate")
     cfg = load_settings()
     with locked():
         rows = _load_all()
         src = _find(rows, request_id)
+        _check_owner(src, role, owner)
         if src["status"] != "approved":
             raise MulkiyaError("only an approved ownership can be recalculated")
         snap = src.get("snapshot") or {}
@@ -789,6 +801,7 @@ def recalculate(request_id: str, *, role: str = "admin") -> dict:
             "plate": q["plate"],
             "source": q.get("source") or "auction",
             "remark": q.get("remark"),
+            "evaluation_id": _pack_id_of(src),
         }
         now = _now()
         child = {
@@ -796,6 +809,9 @@ def recalculate(request_id: str, *, role: str = "admin") -> dict:
             "status": "in_review",
             "created_at": now,
             "updated_at": now,
+            # Same pack and same company as the approved request, so it stays listed.
+            "evaluation_id": _pack_id_of(src),
+            "owner_id": src.get("owner_id"),
             "entity_type": src["entity_type"],
             "entity_name": src["entity_name"],
             "applicant": src.get("applicant") or "company",
@@ -896,7 +912,7 @@ def mark_itc(request_id: str, *, role: str, signed: bool, paid: bool) -> dict:
 _TAMM_STEPS = ("open", "choose", "pay")
 
 
-def tamm_step(request_id: str, step: str, *, role: str = "company") -> dict:
+def tamm_step(request_id: str, step: str, *, role: str = "company", owner: str | None = None) -> dict:
     """Sample TAMM path. Nothing is sent to TAMM."""
     if role not in ("company", "admin"):
         raise MulkiyaError("only the applicant can walk through TAMM")
@@ -906,6 +922,7 @@ def tamm_step(request_id: str, step: str, *, role: str = "company") -> dict:
     with locked():
         rows = _load_all()
         row = _find(rows, request_id)
+        _check_owner(row, role, owner)
         if row.get("applicant") != "individual":
             raise MulkiyaError("only an individual finishes on TAMM")
         if row["status"] != "approved":
@@ -925,7 +942,7 @@ def tamm_step(request_id: str, step: str, *, role: str = "company") -> dict:
 
 def ownership_counts() -> dict:
     with locked():
-        rows = _purge_orphan_requests()
+        rows = _live_rows()
         packs = read_json(EVALUATIONS_NAME, [])
     if not isinstance(packs, list):
         packs = []

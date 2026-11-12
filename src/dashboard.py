@@ -37,6 +37,17 @@ def _filter(sold: pd.DataFrame, plate_type: str, digits: int | None, category_id
     return view.copy()
 
 
+def _price_band(view: pd.DataFrame, price_min: int | None = None, price_max: int | None = None) -> pd.DataFrame:
+    """Keep sales inside the price filter. Same rule as the KPI cards."""
+    if view is None or view.empty:
+        return view
+    if price_min is not None:
+        view = view[view["sale_value"] >= int(price_min)]
+    if price_max is not None:
+        view = view[view["sale_value"] <= int(price_max)]
+    return view
+
+
 def _is_electronic(series: pd.Series) -> pd.Series:
     return series.astype(str).str.strip().eq("Electronic Auction")
 
@@ -505,9 +516,11 @@ def timeline(
     channel: str | None = None,
     pattern: str | None = None,
     category_id: int | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
 ) -> dict:
     _, sold, _ = load_artifacts()
-    view = filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern)
+    view = _price_band(filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern), price_min, price_max)
     if view.empty:
         return {"years": []}
     view = view.copy()
@@ -574,9 +587,11 @@ def auction_event(
     channel: str | None = None,
     pattern: str | None = None,
     category_id: int | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
 ) -> dict:
     _, sold, _ = load_artifacts()
-    view = filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern)
+    view = _price_band(filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern), price_min, price_max)
     if "auction_number" in view.columns:
         view = view.copy()
         view["auction_number"] = view["auction_number"].fillna(0)
@@ -740,9 +755,11 @@ def series(
     channel: str | None = None,
     pattern: str | None = None,
     category_id: int | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
 ) -> dict:
     _, sold, _ = load_artifacts()
-    full = filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern)
+    full = _price_band(filter_sales(_filter(sold, plate_type, digits, category_id), channel, pattern), price_min, price_max)
     today = date.today()
     every_year = year in (None, "", "all")
 

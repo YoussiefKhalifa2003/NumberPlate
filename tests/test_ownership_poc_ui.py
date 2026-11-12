@@ -25,6 +25,21 @@ if not _desk_up():
     pytest.skip("desk is not running on :8766", allow_module_level=True)
 
 
+def _desk_open() -> bool:
+    """These walkthroughs switch roles with X-Mulkiya-Role, so they need a desk started with PLATE_AUTH=off."""
+    import json as _json
+
+    try:
+        with urllib.request.urlopen(BASE + "/api/auth/status", timeout=2) as res:
+            return not _json.load(res).get("enabled", False)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return True
+
+
+if not _desk_open():
+    pytest.skip("desk on :8766 requires sign-in; start it with PLATE_AUTH=off to run UI walkthroughs", allow_module_level=True)
+
+
 def _session(role: str, name: str) -> str:
     return json.dumps({"name": name, "role": role, "method": "demo"})
 

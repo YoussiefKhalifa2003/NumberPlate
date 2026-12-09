@@ -1,0 +1,467 @@
+/* Estimate: your price, the three sources, and how they sit on one scale.
+   Loaded after styles.css and theme.css, scoped to #panel-value.
+
+   Colour follows the source, everywhere on the page and in Plate AI's card: our model takes the desk's first series
+   colour (emerald, --viz-1), the marketplace its second (sand, --viz-2), the same pair Compare and the dashboards use;
+   your price is ink (it is all of them, so it takes no source's colour); social media is a dashed outline until it is
+   connected. --viz-* live in theme.css and pass the dataviz palette check on the desk's light and dark cards. Text
+   always wears ink or muted, never a source colour. */
+
+:root {
+  --est-model: var(--viz-1, #1d8e73);
+  --est-market: var(--viz-2, #bc8930);
+  --est-your: var(--ink);
+}
+
+/* ---------------------------------------------------------------- base (moved from marketplace.css) */
+
+.three-prices { margin: 22px 0 6px; }
+.three-prices h2 { margin: 0 0 12px; font: 700 18px/1.2 var(--display); color: var(--ink); }
+.tp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.tp-card {
+  position: relative;
+  padding: 16px 18px 15px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.tp-k {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font: 700 12.5px/1 var(--display);
+  color: var(--muted);
+}
+.tp-key { width: 10px; height: 10px; border-radius: 3px; background: var(--muted); flex: none; }
+.tp-card.is-model .tp-key { background: var(--est-model); }
+.tp-card.is-market .tp-key { background: var(--est-market); }
+.tp-card.is-social .tp-key { background: transparent; border: 1.5px dashed var(--muted); }
+.tp-tag {
+  margin-inline-start: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--paper-2);
+}
+.tp-v {
+  margin: 0;
+  font: 700 26px/1.15 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.tp-sub { margin: 7px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.tp-card.is-empty .tp-v,
+.tp-card.is-pending .tp-v { color: var(--muted); font-size: 20px; }
+.tp-card.is-pending { border-style: dashed; box-shadow: none; background: transparent; }
+.tp-card.is-loading .tp-v {
+  color: transparent;
+  width: 60%;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--paper-2) 0%, var(--rule) 50%, var(--paper-2) 100%);
+  background-size: 200% 100%;
+  animation: tp-shimmer 1.2s linear infinite;
+}
+@keyframes tp-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (max-width: 860px) {
+  .tp-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------------------------------------------------------------- your price (the hero) */
+
+#panel-value .slip.yp {
+  gap: 0;
+  padding: 22px 24px 20px;
+  background: var(--paper);
+}
+#panel-value .slip.yp.is-idle { background: var(--paper); }
+
+#panel-value .slip.yp .slip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: 700 12px/1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.yp-agree {
+  margin-inline-start: auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font: 700 11.5px/1 var(--display);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.yp-agree[hidden] { display: none; }
+.yp-agree::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--muted);
+}
+.yp-agree.is-close::before { background: var(--brand-3); }
+.yp-agree.is-apart::before { background: var(--sand); }
+
+#panel-value .slip.yp .slip-id {
+  margin: 14px 0 0;
+  font: 600 13px/1.3 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--muted);
+}
+#panel-value .slip.yp .money {
+  margin: 6px 0 0;
+  font: 800 clamp(34px, 3.1vw, 48px) / 1.05 var(--display);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+#panel-value .slip.yp .range {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 10px 0 0;
+  font: 700 17px/1.3 var(--display);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.yp-range-k {
+  font: 700 11px/1 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* the small picture under the range */
+.yp-bar { margin: 16px 0 4px; }
+.yp-track {
+  position: relative;
+  display: block;
+  height: 10px;
+  margin: 0 7px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.yp-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--est-your) 78%, transparent);
+}
+.yp-tick {
+  position: absolute;
+  top: -5px;
+  width: 4px;
+  height: 20px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px var(--paper);
+  transform: translateX(-50%);
+}
+.yp-tick.is-model { background: var(--est-model); }
+.yp-tick.is-market { background: var(--est-market); }
+.yp-mid {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 0 0 3px var(--est-your);
+  transform: translate(-50%, -50%);
+}
+html[dir="rtl"] .yp-tick { transform: translateX(50%); }
+html[dir="rtl"] .yp-mid { transform: translate(50%, -50%); }
+
+/* each source's own figure; the keys match the ticks above */
+.yp-src {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 16px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.yp-src li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font: 600 13px/1.2 var(--display);
+  color: var(--ink);
+}
+.yp-src li > i { width: 10px; height: 10px; border-radius: 3px; }
+.yp-src li.is-model > i { background: var(--est-model); }
+.yp-src li.is-market > i { background: var(--est-market); }
+.yp-src li.is-social > i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); border-radius: 50%; }
+.yp-src-v { text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
+.yp-src li.is-off { color: var(--muted); }
+.yp-src li.is-social .yp-src-v { font-weight: 600; font-size: 12px; }
+
+/* waiting for a plate */
+.yp-idle { margin: 18px 0 0; }
+.yp-idle-t {
+  margin: 0;
+  max-width: 24ch;
+  font: 800 24px/1.25 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.yp-idle-src {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.yp-idle-src li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  font: 700 12.5px/1 var(--display);
+  color: var(--ink);
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.yp-idle-src li i { width: 9px; height: 9px; border-radius: 3px; }
+.yp-idle-src li.is-model i { background: var(--est-model); }
+.yp-idle-src li.is-market i { background: var(--est-market); }
+.yp-idle-src li.is-social i { box-shadow: inset 0 0 0 1.5px var(--muted); border-radius: 50%; }
+.yp-idle-src li.is-social { color: var(--muted); }
+#panel-value .slip.yp:not(.is-idle) .yp-idle { display: none; }
+#panel-value .slip.yp.is-idle .yp-bar,
+#panel-value .slip.yp.is-idle .yp-src,
+#panel-value .slip.yp.is-idle .yp-agree { display: none; }
+
+/* while the sources load, the figures wait in place */
+#panel-value .slip.yp.is-loading .money span,
+#panel-value .slip.yp.is-loading .range > span:last-child {
+  color: transparent;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--paper-2) 0%, var(--rule) 50%, var(--paper-2) 100%);
+  background-size: 200% 100%;
+  animation: est-shimmer 1.1s linear infinite;
+}
+#panel-value .slip.yp.is-loading .yp-bar,
+#panel-value .slip.yp.is-loading .yp-src { opacity: 0.35; }
+@keyframes est-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* ---------------------------------------------------------------- the three sources */
+
+#panel-value .three-prices { margin: 26px 0 0; }
+.tp-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 12px;
+}
+#panel-value .three-prices h2 { margin: 0; font: 800 20px/1.2 var(--display); letter-spacing: -0.01em; color: var(--ink); }
+.tp-lead { margin: 0; font-size: 13px; color: var(--muted); }
+
+#panel-value .tp-grid { gap: 14px; }
+#panel-value .tp-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 16px;
+  border-radius: var(--radius-lg);
+}
+#panel-value .tp-k { margin: 0 0 12px; font: 700 13px/1 var(--display); color: var(--ink); }
+#panel-value .tp-key { width: 10px; height: 10px; border-radius: 3px; }
+#panel-value .tp-card.is-model .tp-key { background: var(--est-model); }
+#panel-value .tp-card.is-market .tp-key { background: var(--est-market); }
+#panel-value .tp-card.is-social .tp-key { background: transparent; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
+#panel-value .tp-tag {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font: 700 11px/1 var(--display);
+  color: var(--muted);
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+#panel-value .tp-tag:empty { display: none; }
+#panel-value .tp-v { font: 800 28px/1.1 var(--display); letter-spacing: -0.02em; }
+.tp-range {
+  margin: 6px 0 0;
+  font: 600 13.5px/1.35 var(--display);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+#panel-value .tp-sub { margin: 8px 0 0; min-height: 2.9em; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.tp-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: auto 0 0;
+  padding-top: 8px;
+  min-height: 1.4em;
+  font: 600 12px/1.3 var(--display);
+  color: var(--muted);
+}
+.tp-foot:empty { visibility: hidden; }
+.tp-foot.is-high::before,
+.tp-foot.is-medium::before,
+.tp-foot.is-low::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.tp-foot.is-high::before { background: var(--brand-3); }
+.tp-foot.is-medium::before { background: var(--sand); }
+.tp-foot.is-low::before { background: color-mix(in srgb, var(--muted) 60%, transparent); }
+
+#panel-value .tp-card.is-pending { background: transparent; box-shadow: none; border-style: dashed; }
+#panel-value .tp-card.is-pending .tp-v,
+#panel-value .tp-card.is-empty .tp-v { font-size: 22px; color: var(--muted); }
+#panel-value .tp-card.is-loading .tp-range,
+#panel-value .tp-card.is-loading .tp-foot { visibility: hidden; }
+
+/* ---------------------------------------------------------------- how our model priced it */
+
+.model-notes {
+  margin: 14px 0 0;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.model-notes[hidden] { display: none; }
+.model-notes > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  cursor: pointer;
+  list-style: none;
+  font: 700 14px/1.2 var(--display);
+  color: var(--ink);
+}
+.model-notes > summary::-webkit-details-marker { display: none; }
+.model-notes > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-inline-start: auto;
+  border-inline-end: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 0.2s var(--ease);
+}
+.model-notes[open] > summary::after { transform: rotate(225deg); }
+.mn-conf {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font: 700 11.5px/1 var(--display);
+  color: var(--muted);
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.mn-conf:empty { display: none; }
+.mn-body { display: grid; gap: 10px; padding: 0 20px 18px; }
+.mn-body .status { border-radius: 12px; font-size: 15px; }
+.mn-body .forecast,
+.mn-body .asof { margin: 0; border-radius: 12px; }
+.mn-body .caveat { margin: 0; font-size: 14px; }
+.mn-body .note {
+  margin: 0;
+  padding: 0;
+  font: 400 13px/1.6 var(--display);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- narrow */
+
+@media (max-width: 860px) {
+  #panel-value .tp-sub { min-height: 0; }
+}
+
+/* ---------------------------------------------------------------- idle: nothing to show yet */
+
+#panel-value .slip.yp.is-idle .slip-id,
+#panel-value .slip.yp.is-idle .money,
+#panel-value .slip.yp.is-idle .range { display: none; }
+
+/* ---------------------------------------------------------------- below: signals, why, the auction proof */
+
+#panel-value .signals { gap: 14px; margin: 14px 0 0; background: none; border: 0; }
+#panel-value .signal {
+  padding: 16px 18px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+#panel-value .signal-label { font: 700 11px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+#panel-value .signal-main { margin: 8px 0 0; font: 700 15.5px/1.3 var(--display); color: var(--ink); }
+#panel-value .signal-sub { margin: 5px 0 0; font: 500 12.5px/1.45 var(--display); color: var(--muted); }
+
+#panel-value .why-band { margin-top: 26px; padding-top: 0; border-top: 0; }
+#panel-value .why-band h2,
+#panel-value .comps-title { margin: 0 0 12px; font: 800 20px/1.2 var(--display); letter-spacing: -0.01em; color: var(--ink); }
+#panel-value .comps-title { margin-top: 30px; }
+#panel-value #why-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  columns: auto;
+  list-style: none;
+}
+#panel-value #why-list li {
+  margin: 0;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rule);
+  font: 600 13.5px/1.2 var(--display);
+  color: var(--ink);
+}
+#panel-value .honest { margin-top: 12px; font: 500 12.5px/1.45 var(--display); color: var(--muted); }
+#panel-value .comps-lead,
+#panel-value .file-cite { margin: 0 0 12px; font: 500 13px/1.45 var(--display); letter-spacing: 0; text-transform: none; color: var(--muted); }
+#panel-value .sale-card {
+  padding: 16px 16px 14px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease);
+}
+#panel-value .sale-card:hover { background: var(--paper); transform: translateY(-3px); box-shadow: var(--shadow-lift); }
+#panel-value .sold-kicker { margin: 12px 0 0; font: 700 10.5px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+#panel-value .sold-for { margin: 4px 0 0; font: 800 22px/1.15 var(--display); letter-spacing: -0.02em; color: var(--ink); }
+#panel-value .open-hint { margin: 4px 0 0; font: 600 12px/1.3 var(--display); color: var(--muted); }

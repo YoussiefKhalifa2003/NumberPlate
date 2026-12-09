@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 import pandas as pd
 
-from src import auth, marketplace
+from src import auth, live_model, market_model, marketplace, price_sources
 from src.clean import CATEGORY_TITLES, DATA_DIR
 from src.inventory import EXAMPLES_PATH
 from src.dashboard import (
@@ -762,13 +762,68 @@ def market_plate(plate_key: str, request: Request):
     return JSONResponse(data, headers=_NO_STORE)
 
 
+def _plate_number(raw: str) -> int:
+    s = (raw or "").strip().replace(" ", "")
+    if not s.isdigit() or not 1 <= int(s) <= 99999:
+        raise HTTPException(400, "Plates here are 1 to 5 digits")
+    return int(s)
+
+
+def _kind_or_400(plate_type: str, category_id: int | None) -> tuple[str, int | None]:
+    kind = (plate_type or "private").lower()
+    if kind not in ("private", "classic", "motorcycle"):
+        raise HTTPException(400, "plate_type must be private, classic, or motorcycle")
+    if kind == "private" and not category_id:
+        raise HTTPException(400, "category_id is needed for a private plate")
+    return kind, (category_id if kind == "private" else None)
+
+
 @app.get("/api/market/price")
 def market_price(
     number: str = Query(min_length=1, max_length=5),
     plate_type: str = "private",
     category_id: int | None = Query(default=None, ge=1, le=50),
 ):
-    return JSONResponse(marketplace.price_for(number, plate_type, category_id), headers=_NO_STORE)
+    """The marketplace's figure for one plate: its own asking price when listed, else what plates like it ask."""
+    kind, cat = _kind_or_400(plate_type, category_id)
+    return JSONResponse(price_sources.market_part(_plate_number(number), kind, cat), headers=_NO_STORE)
+
+
+@app.get("/api/price/sources")
+def price_sources_route(
+    number: str = Query(min_length=1, max_length=5),
+    plate_type: str = "private",
+    category_id: int | None = Query(default=None, ge=1, le=50),
+):
+    """Your price: our model, the marketplace and social media (pending), and the price and range they make."""
+    n = _plate_number(number)
+    kind, cat = _kind_or_400(plate_type, category_id)
+    try:
+        est = predict_plate(n, kind, cat or 0)
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return JSONResponse(price_sources.for_plate(n, kind, cat, est=est), headers=_NO_STORE)
+
+
+@app.get("/api/market/model")
+def market_model_route():
+    """The marketplace model: when it last learnt, from how many listings, how close it gets. No sources in it."""
+    return JSONResponse(market_model.TRAINER.status(), headers=_NO_STORE)
+
+
+@app.get("/api/model/live")
+def live_model_route(request: Request):
+    """Admin: when our model last learnt, from how many sales and listings, and how it checked out against sales it
+    never saw (with the market input and without)."""
+    _need_admin(request)
+    return JSONResponse({"model": live_model.status(), "error": market_model.TRAINER.live_error}, headers=_NO_STORE)
+
+
+@app.post("/api/market/model/retrain")
+def market_model_retrain(request: Request):
+    _need_admin(request)
+    Thread(target=market_model.TRAINER.tick, kwargs={"force": True}, daemon=True).start()
+    return {"ok": True}
 
 
 @app.get("/api/market/stream")
@@ -1691,6 +1746,12 @@ def _assistant_warm() -> None:
     from src.assistant.service import warm
 
     Thread(target=warm, daemon=True).start()
+
+
+@app.on_event("startup")
+def _market_model_trainer() -> None:
+    """Keep the marketplace model learning from PlateWatch (MARKET_MODEL_TRAINER=off turns it off)."""
+    market_model.TRAINER.start()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,27 @@
+# Exact versions the desk and PlateWatch run with today (Python 3.12). The one-click demo installs these,
+# so the saved models (joblib pickles) load on any machine exactly as they do on the office PC.
+# requirements.txt keeps the looser ranges for development.
+
+# desk
+fastapi==0.141.1
+starlette==1.6.0
+uvicorn==0.52.4
+pydantic==2.13.5
+pydantic_core==2.46.5
+python-multipart==0.0.32
+httpx==0.28.1
+anyio==4.15.0
+pandas==3.0.5
+numpy==2.5.2
+scipy==1.18.1
+scikit-learn==1.9.0
+lightgbm==4.7.0
+joblib==1.6.0
+threadpoolctl==3.6.0
+pyarrow==25.0.1
+openpyxl==3.1.5
+python-dateutil==2.9.0.post0
+tzdata==2026.3
+
+# PlateWatch
+xlsxwriter==3.2.9

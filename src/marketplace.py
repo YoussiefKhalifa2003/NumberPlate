@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import os
-import statistics
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,12 +21,12 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 
 TIMEOUT = 4.0
 MIN_ASK = 1_000  # PlateWatch keeps asks from AED 100; under 1,000 is a typo or a deposit, never a plate's price
-MIN_SIMILAR = 3  # fewer similar listings than this is not a market price
 SITE_LABELS = {
     "licenseplate": "licenseplate.ae",
     "xplate": "xplate.com",
     "buyanycar": "buyanycar.com",
     "autotraders": "autotraders.ae",
+    "luxuryplates": "luxuryplates.ae",
 }
 MARKET_EVENTS = ("new", "price", "back", "gone")
 VIEWS = ("forsale", "new", "changes", "gone")
@@ -269,104 +268,56 @@ def plate(plate_key: str, admin: bool) -> dict[str, Any] | None:
     }
 
 
-# ------------------------------------------------------------------------------------------------ the marketplace price
-
-
-SIMILAR_MAX = 10_000  # every similar listing is read, up to this many
-_ASKS: dict[tuple, tuple[float, list[tuple[str, int]]]] = {}
-_ASKS_TTL = 180.0  # seconds: the agents look every 5 minutes, so a few minutes old is current
+# ------------------------------------------------------------------------------------------------ one plate's own listing
+# What plates like it ask is the marketplace model's job (src/market_model.py); this only says whether the plate
+# itself is for sale, and at what.
 
 
 def clear_cache() -> None:
-    _ASKS.clear()
+    """Nothing is cached here any more (kept so callers and tests can still ask)."""
 
 
-def _all_asks(params: dict[str, Any]) -> list[tuple[str, int]]:
-    """Every listing for sale that matches, as (plate key, asking price), page by page (PlateWatch pages by 500).
-    Not just the newest page: a middle price from the newest 500 of 725 is not the middle price of 725."""
-    import time
-
-    key = tuple(sorted((k, str(v)) for k, v in params.items()))
-    hit = _ASKS.get(key)
-    if hit and time.monotonic() - hit[0] < _ASKS_TTL:
-        return hit[1]
-    out: list[tuple[str, int]] = []
-    offset = 0
-    while offset < SIMILAR_MAX:
-        data = _get("/api/plates", {**params, "limit": 500, "offset": offset}) or {}
-        rows = data.get("rows") or []
-        out += [(str(r.get("plate_key") or ""), int(r["price"])) for r in rows if r.get("price")]
-        offset += 500
-        if not rows or offset >= int(data.get("total") or 0):
-            break
-    _ASKS[key] = (time.monotonic(), out)
-    return out
-
-
-def _quartiles(values: list[int]) -> tuple[int, int, int]:
-    vals = sorted(values)
-    med = int(statistics.median(vals))
-    if len(vals) >= 4:
-        q1, _, q3 = statistics.quantiles(vals, n=4, method="inclusive")
-        return int(q1), med, int(q3)
-    return vals[0], med, vals[-1]
-
-
-def price_for(number: str, plate_type: str = "private", category_id: int | None = None) -> dict[str, Any]:
-    """What the marketplace says about one plate.
-
-    exact:   the plate itself when it is listed (its asking price, or "on request"), or its last asking price
-             when it was listed and has gone.
-    similar: what plates like it ask: same kind, same length, same pattern; the same category when at least
-             MIN_SIMILAR of them are priced, otherwise any category. Asks under MIN_ASK are left out.
-             median = the middle ask of all of them; low / high = the middle half (25th and 75th percentile)."""
+def plate_key_for(number: Any, plate_type: str = "private", category_id: Any = None) -> str | None:
     num = "".join(ch for ch in str(number or "") if ch.isdigit()).lstrip("0")
     kind = plate_type if plate_type in ("private", "classic", "motorcycle") else "private"
     if not num or len(num) > 5:
-        return {"up": True, "exact": None, "similar": None}
-    cat = str(int(category_id)) if kind == "private" and category_id else ("classic" if kind == "classic" else ("motorcycle" if kind == "motorcycle" else None))
-    key = f"{kind}:{cat}:{num}" if cat else None
-    out: dict[str, Any] = {"up": True, "plate_key": key, "exact": None, "similar": None}
-    try:
-        detail = _get(f"/api/plates/{urllib.parse.quote(key, safe=':')}") if key else None
-        if detail:
-            listed = detail.get("listings") or []
-            active = [l for l in listed if l.get("status") == "active"]
-            if active:
-                asks = sorted(int(l["price"]) for l in active if l.get("price") and int(l["price"]) >= MIN_ASK)
-                out["exact"] = {
-                    "listed": True,
-                    "low": asks[0] if asks else None,
-                    "high": asks[-1] if asks else None,
-                    "on_request": not asks,
-                    "listings": len(active),
-                    "days_listed": max((l.get("days_listed") or 0) for l in active),
-                }
-            elif listed:
-                last = max(listed, key=lambda l: str(l.get("gone_at") or ""))
-                price = last.get("price")
-                out["exact"] = {"listed": False, "last_ask": int(price) if price and int(price) >= MIN_ASK else None, "gone_at": last.get("gone_at")}
-        family = family_of(num)
-        base = {"type": kind, "digits": len(num), "family": family, "status": "active", "sort": "newest"}
-        basis, found = "any_category", []
-        if kind == "private" and category_id:
-            found = _all_asks({**base, "category": str(int(category_id))})
-            basis = "category"
-        asks = [p for k, p in found if p >= MIN_ASK and k != key]
-        if len(asks) < MIN_SIMILAR and basis == "category":
-            found = _all_asks(base)
-            basis = "any_category"
-            asks = [p for k, p in found if p >= MIN_ASK and k != key]
-    except MarketDown:
-        return {"up": False}
-    similar: dict[str, Any] = {"n": len(asks), "basis": basis, "digits": len(num), "family": family, "kind": kind}
-    if basis == "category":
-        similar["category_id"] = int(category_id) if category_id else None
-    if len(asks) >= MIN_SIMILAR:
-        low, mid, high = _quartiles(asks)
-        similar.update(low=low, median=mid, high=high)
-    out["similar"] = similar
-    return out
+        return None
+    if kind == "private":
+        return f"private:{int(category_id)}:{num}" if str(category_id or "").isdigit() and int(category_id) > 0 else None
+    return f"{kind}:{kind}:{num}"
+
+
+def listing_for(number: Any, plate_type: str = "private", category_id: Any = None) -> dict[str, Any] | None:
+    """The plate's own listing across the websites.
+
+    None when it has never been listed. listed=True with its asks (low / high, every ask, how many listings, the
+    longest time up; on_request when every listing hides the price). listed=False with its last ask once every
+    listing has gone. Asks under MIN_ASK are left out. Raises MarketDown when PlateWatch does not answer."""
+    key = plate_key_for(number, plate_type, category_id)
+    if not key:
+        return None
+    detail = _get(f"/api/plates/{urllib.parse.quote(key, safe=':')}")
+    if not detail:
+        return None
+    listed = detail.get("listings") or []
+    active = [l for l in listed if l.get("status") == "active"]
+    if active:
+        asks = sorted(int(l["price"]) for l in active if l.get("price") and int(l["price"]) >= MIN_ASK)
+        return {
+            "listed": True,
+            "plate_key": key,
+            "asks": asks,
+            "low": asks[0] if asks else None,
+            "high": asks[-1] if asks else None,
+            "on_request": not asks,
+            "listings": len(active),
+            "days_listed": max((l.get("days_listed") or 0) for l in active),
+        }
+    if listed:
+        last = max(listed, key=lambda l: str(l.get("gone_at") or ""))
+        price = last.get("price")
+        return {"listed": False, "plate_key": key, "last_ask": int(price) if price and int(price) >= MIN_ASK else None, "gone_at": last.get("gone_at")}
+    return None
 
 
 # ------------------------------------------------------------------------------------------------ live

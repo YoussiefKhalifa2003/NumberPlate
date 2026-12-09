@@ -1,0 +1,339 @@
+"""The loop every agent runs, day and night.
+
+  quick look  every few minutes: the newest page(s) only. Catches new listings and price changes fast.
+  full sweep  every few hours: every page, slowly. Catches listings that disappeared (two misses = gone).
+
+An agent pauses itself when a site is busy, stops for good when a site shows a bot check, and
+flags "needs a fix" when a page stops looking the way it should, instead of saving bad data.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+import traceback
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from .. import db, settings
+from ..fetch import Blocked, Busy, Disallowed, FetchError, Fetcher
+from ..models import REASONS, SITE_LABELS, RawListing, validate
+from ..plates import iso, now_utc, parse_iso
+
+log = logging.getLogger("platewatch.agents")
+
+
+class NeedsFix(Exception):
+    """A page came back but did not look the way the agent expects. Probably a site redesign."""
+
+
+@dataclass
+class RunContext:
+    mode: str
+    pages: int = 0
+    seen: int = 0
+    new: int = 0
+    changed: int = 0
+    rejected: int = 0
+    errors: int = 0
+    seen_ids: set = field(default_factory=set)
+    complete: bool = False
+    note: str = ""
+
+
+class Agent(threading.Thread):
+    site = ""
+    home = ""
+    monogram = ""
+
+    def __init__(self, manager):
+        super().__init__(daemon=True, name=f"agent-{self.site}")
+        self.manager = manager
+        self.stop_event = threading.Event()
+        self.wake = threading.Event()
+        cfg = self.cfg()
+        self.fetcher = Fetcher(self.site, cfg["delay_seconds"], self.stop_event)
+        self.state = "starting"
+        self.action = "Getting ready"
+        self.progress: dict | None = None
+        self.paused = False
+        self.blocked_reason: str | None = None
+        self.needs_fix: str | None = None
+        self.last_error: str | None = None
+        self.errors_in_row = 0
+        self.busy_until = 0.0
+        self.pending: str | None = None
+        self.last_quick = None
+        self.last_sweep = None
+        self.started_at = now_utc()
+        self.current_mode: str | None = None
+
+    # ----- settings and status -----
+
+    def cfg(self) -> dict:
+        return settings.load()["agents"][self.site]
+
+    @property
+    def label(self) -> str:
+        return SITE_LABELS[self.site]
+
+    def _next_quick(self):
+        if self.last_quick is None:
+            return now_utc()
+        return self.last_quick + timedelta(minutes=self.cfg()["quick_minutes"])
+
+    def _next_sweep(self):
+        if self.last_sweep is None:
+            return now_utc()
+        return self.last_sweep + timedelta(hours=self.cfg()["sweep_hours"])
+
+    def status(self) -> dict:
+        cfg = self.cfg()
+        return {
+            "site": self.site,
+            "label": self.label,
+            "home": self.home,
+            "monogram": self.monogram,
+            "enabled": cfg["enabled"],
+            "state": self.state,
+            "action": self.action,
+            "progress": self.progress,
+            "mode": self.current_mode,
+            "last_quick": iso(self.last_quick),
+            "last_sweep": iso(self.last_sweep),
+            "next_quick": iso(self._next_quick()) if cfg["enabled"] else None,
+            "next_sweep": iso(self._next_sweep()) if cfg["enabled"] else None,
+            "baseline": db.baseline_done(self.site),
+            "blocked": self.blocked_reason,
+            "needs_fix": self.needs_fix,
+            "last_error": self.last_error,
+            "requests": self.fetcher.requests,
+            "megabytes": round(self.fetcher.bytes / 1_048_576, 1),
+            "delay_seconds": cfg["delay_seconds"],
+            "quick_minutes": cfg["quick_minutes"],
+            "sweep_hours": cfg["sweep_hours"],
+        }
+
+    def _set(self, state: str | None = None, action: str | None = None, progress: dict | None | bool = False) -> None:
+        changed = False
+        if state is not None and state != self.state:
+            self.state = state
+            changed = True
+        if action is not None and action != self.action:
+            self.action = action
+            changed = True
+        if progress is not False:
+            self.progress = progress
+            changed = True
+        if changed:
+            self.manager.bus.publish("agent", self.status())
+
+    # ----- controls (called from the web server) -----
+
+    def pause(self) -> None:
+        self.paused = True
+        self.wake.set()
+
+    def resume(self) -> None:
+        self.paused = False
+        self.wake.set()
+
+    def run_now(self, mode: str = "quick") -> None:
+        self.pending = "sweep" if mode == "sweep" else "quick"
+        self.paused = False
+        self.wake.set()
+
+    def retry(self) -> None:
+        self.blocked_reason = None
+        self.needs_fix = None
+        self.errors_in_row = 0
+        self.busy_until = 0
+        self.pending = "quick"
+        self.wake.set()
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        self.wake.set()
+
+    # ----- the loop -----
+
+    def run(self) -> None:
+        q = db.last_good_run(self.site, "quick")
+        s = db.last_good_run(self.site, "sweep")
+        self.last_quick = parse_iso(q["finished"]) if q else None
+        self.last_sweep = parse_iso(s["finished"]) if s else None
+        if self.last_quick:
+            # always take a fresh look right after the app starts
+            self.last_quick = None
+        while not self.stop_event.is_set():
+            cfg = self.cfg()
+            self.fetcher.delay = float(cfg["delay_seconds"])
+            if not cfg["enabled"]:
+                self._set("off", "Turned off", None)
+                self._sleep(5)
+                continue
+            if self.paused:
+                self._set("paused", "Paused", None)
+                self._sleep(5)
+                continue
+            if self.blocked_reason:
+                self._set("blocked", self.blocked_reason, None)
+                self._sleep(30)
+                continue
+            if time.time() < self.busy_until:
+                self._set("waiting", "The site is busy, waiting a bit", None)
+                self._sleep(min(30, self.busy_until - time.time()))
+                continue
+            mode = self._due()
+            if mode is None:
+                nxt = min(self._next_quick(), self._next_sweep())
+                self._set("idle", "Waiting for the next check", None)
+                self._sleep(max(1.0, min(30.0, (nxt - now_utc()).total_seconds())))
+                continue
+            self._run_mode(mode)
+
+    def _due(self) -> str | None:
+        if self.pending:
+            mode, self.pending = self.pending, None
+            return mode
+        now = now_utc()
+        if self.last_quick is None or now >= self._next_quick():
+            return "quick"
+        if self.needs_fix:
+            return None
+        if self.last_sweep is None or now >= self._next_sweep():
+            return "sweep"
+        return None
+
+    def _sleep(self, seconds: float) -> None:
+        self.wake.wait(max(0.1, seconds))
+        self.wake.clear()
+
+    def _run_mode(self, mode: str) -> None:
+        ctx = RunContext(mode=mode)
+        run_id = db.run_start(self.site, mode)
+        self.current_mode = mode
+        status = "ok"
+        try:
+            if mode == "quick":
+                self._set("quick", "Looking at the newest listings", None)
+                self.quick(ctx)
+                self.last_quick = now_utc()
+            else:
+                self._set("sweep", "Starting a full sweep", {"done": 0, "total": None})
+                self.sweep(ctx)
+                self.last_sweep = now_utc()
+                if ctx.complete:
+                    gone = db.mark_unseen(self.site, ctx.seen_ids, plate_types=self.sweep_types())
+                    for g in gone:
+                        self.manager.bus.publish("gone", g)
+                # the first full pass is the starting point: what was already listed is not "new"
+                db.set_baseline_done(self.site)
+            self.errors_in_row = 0
+            self.last_error = None
+            self.needs_fix = None  # a clean run means the page parsed fine again
+        except Blocked as exc:
+            status = "blocked"
+            self.blocked_reason = f"Stopped: {exc}. PlateWatch does not work around bot checks."
+            self.last_error = str(exc)
+            log.warning("%s blocked: %s", self.site, exc)
+        except Disallowed as exc:
+            status = "disallowed"
+            self.last_error = str(exc)
+            self.needs_fix = str(exc)
+        except Busy as exc:
+            status = "busy"
+            self.busy_until = time.time() + exc.retry_after
+            self.last_error = str(exc)
+        except NeedsFix as exc:
+            status = "needs_fix"
+            self.needs_fix = str(exc)
+            self.last_error = str(exc)
+            log.warning("%s needs a fix: %s", self.site, exc)
+            if mode == "quick":
+                self.last_quick = now_utc()
+            else:
+                self.last_sweep = now_utc()
+        except FetchError as exc:
+            if self.stop_event.is_set():
+                status = "stopped"
+            else:
+                status = "error"
+                self.errors_in_row += 1
+                self.last_error = str(exc)
+                backoff = min(1800, 60 * (2 ** min(self.errors_in_row, 5)))
+                self.busy_until = time.time() + backoff
+        except Exception as exc:  # never let one bad page kill the agent
+            status = "error"
+            self.errors_in_row += 1
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            log.error("%s crashed in %s\n%s", self.site, mode, traceback.format_exc())
+            self.busy_until = time.time() + min(1800, 60 * (2 ** min(self.errors_in_row, 5)))
+        finally:
+            self.current_mode = None
+            db.run_finish(
+                run_id,
+                status=status,
+                pages=ctx.pages,
+                seen=ctx.seen,
+                new=ctx.new,
+                changed=ctx.changed,
+                rejected=ctx.rejected,
+                errors=ctx.errors,
+                note=ctx.note or (self.last_error or ""),
+            )
+            self.manager.bus.publish("run", {"site": self.site, "mode": mode, "status": status, "seen": ctx.seen, "new": ctx.new})
+            self._set(progress=None)
+
+    # ----- what subclasses use -----
+
+    def sweep_types(self) -> tuple[str, ...] | None:
+        """Plate types a full sweep covers. None = all types this agent saves."""
+        return None
+
+    def handle(self, ctx: RunContext, raws: list[RawListing]) -> None:
+        """Check every listing, save the good ones, keep out the rest with a reason."""
+        rows = []
+        for raw in raws:
+            row, reason = validate(raw)
+            if row is None:
+                ctx.rejected += 1
+                detail = json.dumps({"city": raw.city, "code": raw.code, "number": raw.number, "price": raw.price}, ensure_ascii=False)
+                if db.add_reject(self.site, raw.site_id, raw.url, reason, detail):
+                    self.manager.bus.publish(
+                        "kept_out",
+                        {"site": self.site, "site_id": raw.site_id, "reason": reason, "label": REASONS.get(reason, reason), "number": raw.number, "code": raw.code},
+                    )
+                continue
+            rows.append(row)
+        if not rows:
+            return
+        db.clear_rejects(self.site, [r["site_id"] for r in rows])
+        result = db.apply_listings(self.site, rows)
+        ctx.seen += result["seen"]
+        ctx.seen_ids.update(r["site_id"] for r in rows)
+        ctx.new += len(result["new"])
+        ctx.changed += len(result["price"])
+        for item in result["new"]:
+            self.manager.bus.publish("new", item)
+        for item in result["price"]:
+            self.manager.bus.publish("price", item)
+        for item in result["back"]:
+            self.manager.bus.publish("back", item)
+
+    def check_stop(self) -> None:
+        if self.stop_event.is_set():
+            raise FetchError("stopping")
+        while self.paused and not self.stop_event.is_set():
+            self._set("paused", "Paused", self.progress)
+            self._sleep(2)
+        if self.stop_event.is_set():
+            raise FetchError("stopping")
+
+    def quick(self, ctx: RunContext) -> None:  # pragma: no cover - implemented by each site
+        raise NotImplementedError
+
+    def sweep(self, ctx: RunContext) -> None:  # pragma: no cover - implemented by each site
+        raise NotImplementedError

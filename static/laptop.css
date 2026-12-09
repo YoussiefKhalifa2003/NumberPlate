@@ -1,0 +1,123 @@
+/* Laptop screens: about 1280–1400 px wide and 650–820 px tall once the browser's own bars are taken off
+   (a 1920 x 1080 laptop at 125–150% display scaling, or a 1366 x 768 one). Loaded last, so every rule here
+   only adjusts what the other sheets already do for that size. */
+
+/* ---------------------------------------------------------------- sidebar: every page fits without scrolling */
+
+@media (max-height: 820px) {
+  .app-side .brand { padding-top: 10px; padding-bottom: 6px; }
+  .nav-label { margin: 10px 12px 4px; }
+  .nav-label:first-child { margin-top: 2px; }
+  .app-nav .tab,
+  .nav-parent { padding-top: 5px; padding-bottom: 5px; }
+  .app-nav .tab .tab-ico,
+  .nav-parent .tab-ico { width: 26px; height: 26px; border-radius: 8px; }
+  .app-nav .tab.tab-child { padding-top: 5px; padding-bottom: 5px; }
+  .nav-sub { margin: 0 0 4px; }
+  .app-side-foot { padding: 8px 12px; }
+}
+@media (max-height: 680px) {
+  .nav-label { margin: 6px 12px 2px; }
+  .app-nav .tab,
+  .nav-parent,
+  .app-nav .tab.tab-child { padding-top: 3px; padding-bottom: 3px; }
+}
+
+/* ---------------------------------------------------------------- tables and the strategy steps: room to read
+   The ledger pages fill exactly one screen. On a short one that left three or four rows, so the table keeps
+   about six rows and the page scrolls a little instead. */
+
+@media (max-height: 820px) and (min-width: 701px) {
+  body.fit .app-main { overflow-y: auto; }
+  body.fit .sheet { height: auto; min-height: 100%; }
+  body.fit .panel.is-on { flex: 1 0 auto; }
+  body.fit .fit-body { min-height: 500px; }
+  body.fit .mk-body { min-height: 500px; }
+  body.fit .sk-pager { flex: 1 0 auto; min-height: 660px; }
+  /* Back and Next stay on screen while the step scrolls under them. */
+  body.fit .sk-pager .sk-wiz { overflow: clip; } /* clips like hidden, but lets the bar below stick */
+  body.fit .sk-pager .sk-wiz-bar { position: sticky; bottom: 0; z-index: 5; }
+}
+/* The short-screen rule above this sheet took the filter bar's side padding away. */
+@media (max-height: 760px) {
+  body.fit .sales-filters { padding: 10px 14px; }
+}
+
+/* ---------------------------------------------------------------- filters on one line */
+
+@media (max-width: 1400px) {
+  #book-filters.sales-filters { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; }
+  #book-filters.sales-filters label { min-width: 0; }
+  #book-filters.sales-filters select,
+  #book-filters.sales-filters input { min-width: 0; width: 100%; }
+}
+
+/* ---------------------------------------------------------------- Auction Dashboard: four tiles, never three and one */
+
+@media (max-width: 1400px) {
+  #market-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 1180px) {
+  #market-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+body.ai-open #market-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* ---------------------------------------------------------------- Auction Dashboard: top sales and meaningful numbers
+   Two lists of top sales share one card, so a row is about 240 px: the date squeezed to a sliver between the plate
+   and the price ("9 / December / 2025"). It goes under the price instead. */
+
+@media (max-width: 1400px) {
+  .top-row { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 3px; }
+  .top-row > span:first-child { grid-row: 1 / span 2; }
+  .top-row > strong { grid-column: 2; grid-row: 1; align-items: flex-start; }
+  .top-row > span:nth-child(2) { grid-column: 2; grid-row: 2; font-size: 12px; white-space: nowrap; }
+  .combo-copy b { white-space: normal; overflow: visible; line-height: 1.25; }
+}
+body.ai-open .top-row { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 3px; }
+body.ai-open .top-row > span:first-child { grid-row: 1 / span 2; }
+body.ai-open .top-row > strong { grid-column: 2; grid-row: 1; align-items: flex-start; }
+body.ai-open .top-row > span:nth-child(2) { grid-column: 2; grid-row: 2; font-size: 12px; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- Past sales: the date in full */
+
+@media (max-width: 1400px) {
+  #ledger th:nth-child(5), #ledger td:nth-child(5) { width: 13%; }
+  #ledger th:nth-child(6), #ledger td:nth-child(6) { width: 8%; }
+}
+
+/* ---------------------------------------------------------------- Ownership: the admin's manual sale form
+   Seven fields in one row left 120 px each: the drop-downs ran into the next field and the date was cut. */
+
+@media (max-width: 1400px) {
+  .own-grid-sale { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .own-grid-sale select,
+  .own-grid-sale input { min-width: 0; width: 100%; box-sizing: border-box; }
+}
+
+/* ---------------------------------------------------------------- Marketplace: columns for what is shown
+   Without the admin's Sources column its share went to the plate column, which then sat half empty. */
+
+#panel-marketplace:not(.show-src) .mk-table th:nth-child(2) { width: 19%; }
+#panel-marketplace:not(.show-src) .mk-table th:nth-child(3) { width: 33%; }
+#panel-marketplace:not(.show-src) .mk-table th:nth-child(4) { width: 16%; }
+#panel-marketplace:not(.show-src) .mk-table th:nth-child(5) { width: 11%; }
+
+/* ---------------------------------------------------------------- Auction strategy: target and date side by side
+   The amount column's widest part decided the split, which left the date box a sliver ("Pick / a / day"). */
+
+@media (max-width: 1400px) and (min-width: 901px) {
+  .sk-when-target { grid-template-columns: minmax(0, 1.3fr) minmax(250px, 1fr); }
+  .sk-target-col,
+  .sk-when-col { min-width: 0; }
+  .sk-target-col .sk-amount-row,
+  .sk-target-col .sk-amount { min-width: 0; max-width: 100%; }
+}
+
+/* ---------------------------------------------------------------- Auction strategy: the plate fan stays in its card */
+
+@media (max-width: 1400px) {
+  .sk-fan .plate.nano { margin: 0 -50px; }
+  .sk-fan .plate.nano:nth-child(1) { transform: rotate(-9deg) scale(0.52); }
+  .sk-fan .plate.nano:nth-child(2) { transform: rotate(2deg) scale(0.52); }
+  .sk-fan .plate.nano:nth-child(3) { transform: rotate(9deg) scale(0.52); }
+}

@@ -14,6 +14,49 @@ The interface is English and Arabic, with a light theme and a dark theme. People
 
 ---
 
+## Demo on a Mac (one click)
+
+Everything in this repository runs on a Mac: the desk, PlateWatch (the agents that scrape plate listings live), the
+models and all the data.
+
+```bash
+git clone https://github.com/YoussiefKhalifa2003/NumberPlate.git
+cd NumberPlate
+./start_demo.sh
+```
+
+After that, double-click **Start Demo.command** in Finder (or run `./start_demo.sh` again). On Windows, double-click
+**Start Demo.bat**.
+
+| | |
+| --- | --- |
+| First run | Installs [uv](https://docs.astral.sh/uv/), Python 3.12 and the exact package versions in `requirements-lock.txt`. A few minutes; needs internet. |
+| Every run | Starts PlateWatch and the desk, checks that the models price a plate, opens both in the browser. Under a minute. |
+| Desk | http://127.0.0.1:8766 |
+| PlateWatch | http://127.0.0.1:8790 |
+| Sign in | `demo@plates.local` / `Plates2026` (created on a machine that has no accounts yet) |
+| Stop | Close the Terminal window, or press Ctrl+C in it. |
+
+PlateWatch picks up where the office PC left off (`demo/seed/platewatch.db`) and keeps scraping live, and the
+marketplace model retrains from it as new listings arrive. Options: `--lan` lets phones and other laptops on the
+same Wi-Fi open the desk, `--fresh-data` restarts PlateWatch from the snapshot, `--rules` keeps Plate AI in its
+built-in mode, and `--check` only sets up and tests. Logs are in `.demo/logs/`.
+
+**Not in git, on purpose:**
+
+| What | Why | On the Mac |
+| --- | --- | --- |
+| `data/auth/` (accounts, sessions, mail settings) | Real people's emails, password hashes and session keys | The demo administrator above is created instead |
+| The plate-ai model (8.7 GB) | GitHub's limit is 100 MB a file | Plate AI runs in its built-in mode (rules, guide, charts: the same 339/339 eval). For the fine-tuned model too, install [Ollama](https://ollama.com) and copy `%USERPROFILE%\.ollama\models\blobs\sha256-1495a29ff797f2f9dde79c9c9ccd8778f3d5a43dfe3ea78ced4cb0d42b6f0568` from the office PC to `plate_ai/plate-ai-q8_0.gguf`; the next start adds it. Needs about 10 GB of free memory. |
+| `training/data`, `training/cache`, `training/out` | 5.8 GB of generated training files and checkpoints | Rebuilt by the scripts in `training/` |
+| `.venv/`, `PlateWatch/build`, `PlateWatch/dist` | Rebuilt on each machine | Made by Start Demo |
+| `data/uncovered_turns.jsonl`, `.specstory/`, `tmp_*` | Local chat logs and scratch | Not needed |
+
+If the Mac says the pricing models did not load, run `brew install libomp` once (the launcher tries this itself
+when Homebrew is there).
+
+---
+
 ## Open it
 
 Python 3.12.
@@ -82,7 +125,7 @@ The other pages sit beside Dashboard.
 | **Marketplace** | Abu Dhabi plates listed for sale on public websites, live from PlateWatch: for sale, new today, price changes, gone. Asking prices, not sale prices. Only admins can see which website a listing came from. |
 | **Compare** | Two sides: years, auctions, or live against electronic. A thin slice says there are not enough sales for that filter. |
 | **Auction strategy** | A four-step list from unsold stock. Every step shows the stock and past sales it decides on. A row can be removed and the list rebuilt without it. |
-| **Estimate** | Type a plate. Distinctive numbers are priced from the premium book. Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams. The slip states the mid and the range in plain language. Under it, three prices: the estimate, the marketplace's asking price, and social media (not connected yet). |
+| **Estimate** | Type a plate. **Your price** and **your range** lead, joined from three sources: our auction model, the marketplace, and social media (pending until another company delivers it). Each source has its own card with its figure and its range; the hero lists the three figures under your price. Our model's reasons, trend and comparable sales sit under it. |
 | **Ownership** | The mulkiya workflow. This is not Estimate, and it is not Ownership books. |
 | **Plate AI** | The copilot at the bottom right, or Ctrl+K anywhere. It follows the page language, repairs typos, opens pages, filters, values plates, compares, fills Auction strategy, and explains how the desk works. It does not invent plates or prices, and it does not vote or submit an ownership request. |
 
@@ -90,14 +133,15 @@ Signing in as a company does not hide the rest of the desk.
 
 ---
 
-## Two prices, kept apart
+## Prices, kept apart
 
 | Question | Answer | Source |
 | --- | --- | --- |
 | What would this plate sell for at auction? | The estimate. A quantile model on the premium sold book, or the general-lot figure for an ordinary 5-digit plate. | Sold book, LightGBM |
 | What is the ownership figure? | The average of sample sales for the same category and pattern, over the years the evaluator picks, times a percentage from the admin list. | `data/mulkiya/sample_sales.json` |
 | Has this plate been titled, granted, or transferred? | Facts from the ADTR extracts. Identity is **plate + category**. The same number in another category is a different plate. | The three workbooks below |
-| What do sellers ask for it today? | The marketplace: the plate's own asking price when it is listed, else what similar plates ask. An asking price is not a sale price. | PlateWatch (public listing websites) |
+| What do sellers ask for it today? | The marketplace: the plate's own asking price when it is listed, else the marketplace model's figure for plates like it. An asking price is not a sale price. | PlateWatch (public listing websites), `src/market_model.py` |
+| What is it worth, all told? | Your price: our model and the marketplace joined, each weighed by how sure it is. Social media joins when it is connected. | `src/price_sources.py` |
 
 An auction sale of the same plate is labelled as an auction price. It is never stored as a grant price or a transfer price. The ADTR files have no amounts.
 
@@ -113,19 +157,44 @@ The desk shows plates listed for sale on public websites. It never fetches a web
 price say the feed is offline; nothing else on the desk depends on it.
 
 - **Marketplace page.** Four numbers that are also the views (for sale, new today, price changes today, gone today),
-  filters (kind, category, digits, pattern, plate, asking price, sort), the table, and a *Just in* rail that updates
-  live as the agents find new plates, price changes and plates that went (`/api/market/stream`, relayed from
-  PlateWatch). New rows wait behind a "3 new · Show" pill instead of moving the list under the reader. Click a plate
-  to estimate it.
+  filters (kind, category, digits, pattern, plate, asking price, sort), the table, and a *Just in* rail. Everything
+  moves by itself (`/api/market/stream`, relayed from PlateWatch): on any market event the four figures count to
+  their new values and the page re-reads itself and patches in place (a new plate slides in, a re-priced one glows,
+  one that went fades out); every 30 seconds the figures are re-read anyway. Click a plate to estimate it.
 - **Sources are for admins.** Everyone sees "Marketplace". The server removes the website and the link from every
   answer for anyone who is not an admin, so they never reach that browser. An admin gets a **Sources** switch: a
   Source column, a source line in the rail, and a link to the original listing.
-- **Three prices on Estimate.** The model's estimate and range; the marketplace's asking price (the plate itself when
-  listed, else the middle half of what similar plates ask: same kind, length and pattern, the same category when at
-  least three are priced, asks under AED 1,000 left out); and social media, which shows "No data yet" until that
-  feed is connected. A small scale puts the estimate's range and the marketplace's asks side by side.
+- **The marketplace model.** A LightGBM model learns what sellers ask from every priced listing PlateWatch holds,
+  across all the websites, with the same number features as the auction model (plus how many of each digit, pairs,
+  repeated heads and tails). It is retrained in the background whenever PlateWatch reports a plate listed,
+  re-priced, back or gone (at most every 10 minutes, at least every 6 hours), so the marketplace figure follows the
+  websites within minutes. No medians: the target is the log of the ask with a Huber loss, asks more than about 3.3
+  times off what the other listings say are left out (only for patterns with 30 or more listings, so a rare plate is
+  never dropped for being rare), and the range is the 10th to 90th percentile of its own errors on listings it did
+  not train on, widened for patterns it has seen fewer than 30 times. On asks it never saw, about 6 in 10 are within
+  25% of its figure (the old "middle of similar listings" got under 5 in 10). The page shows when it last learnt.
+  `models/market_model.joblib` is rebuilt on the machine that runs the desk and is not in git.
+- **Your price on Estimate.** Our model's estimate and range; the marketplace (the plate's own ask when it is
+  listed, else the model's figure); social media, pending. See *How an estimate is made*.
 
 PlateWatch is the admin's own tool: it keeps the website names, the links and the per-site Excel tabs.
+
+---
+
+## Live data in Excel
+
+Every retrain of our model writes the data it learnt from to `data/live/` (not in git):
+
+| File | What a row is |
+| --- | --- |
+| `plates_live_data.csv` | One auction sale or one priced marketplace listing, side by side (*Source*), with its price, date and the market's reading of that plate. |
+| `plates_live_model.csv` | One fact about the model: when it last learnt, from how many sales and listings, and how it checks out. |
+
+`Documents\Plates\Plates live data.xlsx` reads both through Power Query, refreshes when it opens and then every
+minute while it is open, so it can stay on a screen and keep up by itself. It is built by
+`C:\Users\y.khalifa\PlatesServers\make_live_workbook.ps1` (run it again to rebuild). Nothing runs in a terminal: the
+desk and PlateWatch are kept running by the Windows task *Plates servers*. Copies of those scripts are in
+`windows_server/`, and a copy of the workbook is in `excel/` (its queries point at the office PC's folder).
 
 ---
 
@@ -173,9 +242,32 @@ Recalculate rebuilds the sample-average price for an approved request. It does n
 1. Features come from the digits: length, runs, palindrome, round zeros, sequences, pairs, and whether the number echoes its category.
 2. Distinctive plates are priced with quantile LightGBM models (10th, 50th, and 90th) trained on log sale price, then shown as a mid and a range.
 3. Ordinary 5-digit lots are not treated as premium. They use the general-auction figure. Category only moves that a little unless the category digits show up in the number.
+   A 5-digit plate of three digits or fewer whose shape (XXYZY, XYYXY, ...) sold at least 10 times at premium auctions
+   is not ordinary: the model prices it from those sales. Checked on the 1,994 auction sales of 2026 with everything
+   cut at 1 January 2026, the full estimate went from 47% to 69% within 25% of the real price (5-digit plates: 20% to
+   63%; with the market input, 70% and 66%). The 2026 file has premium-auction sales only, so plates that end up in a
+   general auction cannot be checked this way.
 4. Trend on a lot is the path of similar sold plates (same kind, length, and pattern class). If there are not enough sales, the desk says so. It does not invent a path.
 
 The 2026 holdout, sales from a year the model did not train on, sits in `models/metrics.json`. Overall median absolute error on that split is about **AED 19,000** across 1,994 sales. Short plates are few, and the error is larger there. That figure is in the file, not smoothed away.
+
+**Our model, kept current** (`src/live_model.py`). The quantile bank above is retrained in the background with one
+more input, `mkt`: the marketplace model's reading of the plate (what plates like it ask today, learnt from every
+scraped listing). The target stays the auction sale price. Checked on 2026 auction sales the model never saw, with
+the listings of those very plates left out so nothing leaks: 82% within 25% of the real sale with the input, 80%
+without. Adding the listings as rows, as if they were sales, made it worse (69–71%), so they never become targets.
+It retrains after the marketplace model, at most every 30 minutes, and whenever sales are added; each retrain is
+checked the same way, saved to `models/plate_model_live.joblib` (not in git) and used from the next estimate on.
+Without a marketplace model the plain auction model (`models/plate_model.joblib`) prices every plate. The screens
+call it *Our model* and do not list its inputs; admins see how it checks out at `GET /api/model/live`.
+
+**Your price.** Each source is a centre and an 80% range. A source counts by how sure it is: inverse variance in log
+(a narrow range counts more) times its trust (our model: its confidence, or a low trust for the general-lot rule;
+the marketplace: how many listings like the plate it learnt from, or full trust for the plate's own ask). Your price
+is the weighted average of the centres in log; your range is the 10th to 90th percentile of the weighted mix, so it
+is tight when the sources agree and wide when they do not, and the page says which. A plate's own ask far from what
+plates like it ask is shown, not counted. Social media has no weight until it is connected; it slots in as a third
+part in `src/price_sources.py`.
 
 Pattern names used across the desk: palindrome, all same digits, round (three or more trailing zeros), sequence, paired 4-digit, a year (1950–2030), a run of the same digit, and no special pattern. A 4-digit year wins over a palindrome. `1881` is a palindrome. `2024` is a year.
 
@@ -299,7 +391,9 @@ Paraphrasing streams each request with a 40 s cap (`PARA_TIMEOUT`), because the 
 py -3.12 -m pytest
 ```
 
-Book lookups in tests use small frames. They do not read the full workbooks.
+Book lookups in tests use small frames. They do not read the full workbooks. Tests never reach the live PlateWatch
+or the live marketplace model: `tests/conftest.py` points `PLATEWATCH_URL` at a closed port and `MARKET_MODEL_FILE`
+at a file that does not exist, and the marketplace tests train on synthetic listings.
 
 If estimates fail because the model file is missing:
 
@@ -329,6 +423,10 @@ src/
   features.py          Digit and category features
   inventory.py         Unsold distinctive stock
   predict.py           Estimate, comps, trend, manual sale entry
+  marketplace.py       PlateWatch reader: listings, feed, one plate's listing (sources for admins only)
+  market_model.py      The marketplace model and the trainer that keeps it current
+  live_model.py        Our model kept current: the auction model with the marketplace reading as an input
+  price_sources.py     Your price: our model, the marketplace and social media joined
   dashboard.py         Analysis and Compare aggregates
   strategy.py          Auction list builder
   queries.py           Shared sold and unsold filters
@@ -337,12 +435,21 @@ src/
   compare_books.py     Plate and category pairs that repeat
   combine_books.py     Joined workbooks for that check
   assistant/           Plate AI: schema, tools, rule parser, typo repair, guide, optional Ollama
-training/              Plate AI fine-tune: dataset builder, QLoRA trainer, Ollama export, eval, harvest
   mulkiya/             Ownership workflow, sample pricing, ADTR book lookup
-data/                  Sold and unsold parquet, market snapshot, sample sales
+training/              Plate AI fine-tune: dataset builder, QLoRA trainer, Ollama export, eval, harvest
+data/                  Sold and unsold parquet, market snapshot, sample sales, ownership workflow files
 models/                Fitted model and holdout metrics
 static/                HTML, CSS, JS, favicon, plate face
-translated_files/      Local only. Sold book, inventories, and the three ADTR extracts. Not in git.
+translated_files/      Sold book, inventories, the three ADTR extracts (English), and the joined workbooks
+PlateWatch/            The listing agents: scrapers for five sites, SQLite, live page, Excel export (own README)
+run_demo.py            One-click demo: PlateWatch + desk (+ plate-ai on Ollama), opened in the browser
+start_demo.sh          Mac / Linux launcher ("Start Demo.command" is the double-click version)
+Start Demo.bat         Windows launcher
+requirements-lock.txt  Exact package versions the demo installs
+demo/seed/             What a new machine starts from: PlateWatch's database, the current models, live data
+plate_ai/              Modelfile for the plate-ai model (the 8.7 GB model file itself is not in git)
+windows_server/        The office PC's keep-alive task, deploy script and Excel workbook builder
+excel/                 The live Excel workbook (Power Query over data/live)
 ```
 
 ---
@@ -371,7 +478,11 @@ translated_files/      Local only. Sold book, inventories, and the three ADTR ex
 | `GET` | `/api/market/listings` | Marketplace plates: view, filters, sort, paging |
 | `GET` | `/api/market/feed` | Latest marketplace news |
 | `GET` | `/api/market/plate/{key}` | One plate's listings (website and link for admins only) |
-| `GET` | `/api/market/price` | The marketplace price for Estimate |
+| `GET` | `/api/market/price` | The marketplace's figure for one plate: its own ask when listed, else the marketplace model's |
+| `GET` | `/api/price/sources` | Your price: the three sources, their weights, and the price and range they make |
+| `GET` | `/api/market/model` | The marketplace model: when it last learnt, from how many listings, how close it gets |
+| `POST` | `/api/market/model/retrain` | Admin: retrain the marketplace model now |
+| `GET` | `/api/model/live` | Admin: when our model last learnt and how it checks out |
 | `GET` | `/api/market/status` | Is the feed running and fetching |
 | `GET` | `/api/market/stream` | Live marketplace events (server-sent events) |
 | `GET` | `/api/mulkiya/meta` | Categories, patterns, settings, roles |
@@ -415,7 +526,8 @@ These workbooks are client data. They stay on the machine that runs the desk and
 | `translated_files/Ownership transactions.xlsx` | Grants. 9,912 rows, 1 September 2025 – 16 September 2026. No amounts. |
 | `translated_files/Distinctive plate transfers.xlsx` | Transfers. 27,143 rows, 1 January 2023 – 15 September 2026. No amounts. |
 
-Charts and typical figures are medians and counts from the sold book. They are not forecasts. The ownership-books yearly figure is the average count of finished years. It is a count of transfers, not a price.
+Charts and typical figures are medians and counts from the sold book. They are not forecasts. Prices on Estimate
+do not use medians: see *How an estimate is made*. The ownership-books yearly figure is the average count of finished years. It is a count of transfers, not a price.
 
 ---
 
@@ -438,7 +550,8 @@ The stack is Python, FastAPI, pandas, LightGBM, and a static front end with no b
 - It will not show a fake gauge, an invented mid-total, or an “AI score.”
 - Analysis does not mix in general-lot prices, and it does not show ownership counts.
 - Search does not do a contains-match. The plate on file has to equal the number typed.
-- An estimate is the model’s mid and range. It is not a sale and not a bid.
+- An estimate is the model’s mid and range, and your price joins it with what sellers ask. Neither is a sale or a bid.
+- Asking prices never train the auction model. They train the marketplace model only.
 - An ownership price is the sample average times the evaluator’s percentage. It is not the estimate, and it is not an ADTR amount.
 - Stock, grant, transfer, and auction are separate facts about one plate and category. They are never added into one total.
 - ADTR, SMS, and TAMM are recorded as sample lines and labelled as not sent. The desk does not call those systems.

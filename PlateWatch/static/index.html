@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>PlateWatch</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/Manrope-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/BarlowCondensed-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css">
+<script>
+  try { var t = localStorage.getItem("pw-theme"); if (t === "day" || t === "night") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<a class="sr-only" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="topbar__in">
+    <a class="brand" href="#/live" aria-label="PlateWatch home">
+      <span class="brand__mark" aria-hidden="true">P</span>
+      <span class="brand__name">PlateWatch</span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="#/live" data-route="live">Live</a>
+      <a href="#/sheet" data-route="sheet">Sheet</a>
+    </nav>
+    <div class="tools">
+      <button class="pill pill--brand" id="ad-only" type="button" title="Only Abu Dhabi plates are saved" aria-label="Abu Dhabi only: see what the checks kept out">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+        <span class="label-wide">Abu Dhabi only</span>
+      </button>
+      <button class="switch" id="desk-toggle" type="button" role="switch" aria-checked="false" aria-label="Show desk estimates">
+        <span>Desk</span><span class="switch__track" aria-hidden="true"></span><span class="switch__state" id="desk-state">Off</span>
+      </button>
+      <button class="btn icon-btn" id="theme-btn" type="button" aria-label="Switch to day"></button>
+      <button class="btn" id="excel-btn" type="button" aria-label="Excel workbook" aria-haspopup="dialog">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 10h18M9 10v10"/></svg>
+        <span class="label-wide">Excel</span>
+      </button>
+      <button class="btn icon-btn" id="settings-btn" type="button" aria-label="Settings" title="Settings">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M18.94 12.91L21.02 14.25L19.97 16.79L17.55 16.26A7 7 0 0 1 16.26 17.55L16.79 19.97L14.25 21.02L12.91 18.94A7 7 0 0 1 11.09 18.94L9.75 21.02L7.21 19.97L7.74 17.55A7 7 0 0 1 6.45 16.26L4.03 16.79L2.98 14.25L5.06 12.91A7 7 0 0 1 5.06 11.09L2.98 9.750L4.03 7.21L6.45 7.74A7 7 0 0 1 7.74 6.45L7.21 4.03L9.75 2.98L11.09 5.06A7 7 0 0 1 12.91 5.06L14.25 2.98L16.79 4.03L16.26 6.45A7 7 0 0 1 17.55 7.74L19.97 7.21L21.02 9.75L18.94 11.09A7 7 0 0 1 18.94 12.91Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<main id="main" class="main" tabindex="-1"></main>
+<div class="toasts" aria-live="polite"></div>
+<div class="tip" role="tooltip"></div>
+<noscript><p style="padding:24px">PlateWatch needs JavaScript turned on.</p></noscript>
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

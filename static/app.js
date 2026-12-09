@@ -771,13 +771,22 @@ function renderResult(data) {
   const recent = $("value-recent");
   if (recent) recent.hidden = true;
   $("slip-id").textContent = `${data.plate} · ${I18n.categoryTitle(data.category_id, data.category_title)} · ${I18n.kind(data.plate_type)}`;
+  // Your price arrives with the three sources (renderThreePrices). Until then the hero holds our model's figure, dimmed.
+  const slip = document.querySelector(".slip");
+  slip.classList.add("is-loading");
   $("slip-mid").textContent = aed(data.mid);
+  $("slip-range").textContent = t("range_to", { low: aed(data.low), high: aed(data.high) });
   renderAsOf($("slip-asof"), data.as_of, data.plate_type, data.n_digits);
   renderForecast($("slip-forecast"), data.trend, data.plate_type, data.n_digits);
   renderSignals(data);
-  $("slip-range").textContent = t("range_to", { low: aed(data.low), high: aed(data.high) });
-  $("slip-conf").textContent = t(`conf_${data.confidence}`) || t("conf_low");
-  const caveats = (data.caveats || []).map((c) => I18n.tx(c)).filter(Boolean);
+  const conf = ["high", "medium", "low"].includes(data.confidence) ? data.confidence : "low";
+  const confEl = $("slip-conf");
+  confEl.textContent = t(`conf_chip_${conf}`);
+  confEl.className = `mn-conf is-${conf}`;
+  const notes = $("model-notes");
+  notes.hidden = false;
+  notes.open = Boolean(data.as_of);
+  const caveats = [t(`conf_${conf}`), ...(data.caveats || []).map((c) => I18n.tx(c))].filter(Boolean);
   $("slip-caveat").textContent = caveats.join(" ");
   $("slip-note").textContent = t("estimate_plain") + " " + (I18n.tx(data.blend_note) || "");
   $("why-list").innerHTML = (data.reasons || []).map((r) => `<li>${I18n.tx(r)}</li>`).join("");
@@ -805,105 +814,224 @@ function renderResult(data) {
   renderThreePrices(data);
 }
 
-/* ------------------------------------------------------------------ three prices
-   The model's estimate, what the marketplace asks (PlateWatch), and social media (not connected yet). The
-   marketplace price loads after the estimate, so a slow or missing feed never holds the estimate up. */
+/* ------------------------------------------------------------------ your price: three sources
+   Our model (the estimate above), the marketplace (PlateWatch: the plate's own ask, else the marketplace model) and
+   social media (pending). /api/price/sources joins them: each counts by how sure it is. It loads after the
+   estimate, so a slow or missing marketplace never holds the estimate up. */
 
 let tpSeq = 0;
+let lastSources = null;
+let sourcesPending = null; // the running /api/price/sources request, for Plate AI to wait on
 
 function renderThreePrices(data) {
   const box = $("three-prices");
   if (!box || !data || data.mid == null) return;
   box.hidden = false;
-  $("tp-model-v").textContent = aed(data.mid);
-  $("tp-model-sub").textContent = t("range_to", { low: aed(data.low), high: aed(data.high) });
+  lastSources = null;
+  paintModelCard(modelPartFrom(data));
   const card = $("tp-market");
   card.classList.add("is-loading");
   card.classList.remove("is-empty");
   $("tp-market-v").textContent = "…";
+  $("tp-market-range").textContent = "";
   $("tp-market-sub").textContent = t("tp_market_loading");
-  $("tp-axis").hidden = true;
+  $("tp-market-foot").textContent = "";
   const seq = ++tpSeq;
   const q = new URLSearchParams({ number: String(data.plate || ""), plate_type: data.plate_type || "private" });
   if (data.plate_type === "private" && data.category_id) q.set("category_id", String(data.category_id));
-  jget("/api/market/price?" + q.toString())
-    .then((m) => {
-      if (seq === tpSeq) paintMarketPrice(m, data);
+  sourcesPending = jget("/api/price/sources?" + q.toString())
+    .then((src) => {
+      if (seq === tpSeq) paintSources(src, data);
     })
     .catch(() => {
-      if (seq === tpSeq) paintMarketPrice({ up: false }, data);
+      if (seq === tpSeq) paintSources(null, data);
     });
 }
 
-function paintMarketPrice(m, data) {
+/** Your price as Plate AI's card reads it: the joined figures and each source's figure and share. */
+function yourForCard() {
+  if (!lastSources) return null;
+  const part = (p) => ({ key: p.key, state: p.state, mid: p.mid, weight: p.weight });
+  return {
+    mid: lastSources.price.mid,
+    low: lastSources.price.low,
+    high: lastSources.price.high,
+    used: lastSources.used,
+    total: lastSources.total,
+    sources: [part(lastSources.model), part(lastSources.market), { key: "social", state: "pending", weight: 0 }],
+  };
+}
+
+function modelPartFrom(data) {
+  return {
+    key: "model",
+    state: "ok",
+    mid: data.mid,
+    low: data.low,
+    high: data.high,
+    confidence: data.confidence,
+    premium: data.market === "premium",
+    n_comps: data.n_comps || 0,
+    own_sale: Boolean(data.sold_history && data.sold_history.length),
+    weight: 1,
+  };
+}
+
+function agoText(iso) {
+  const ms = Date.now() - Date.parse(String(iso || ""));
+  if (!Number.isFinite(ms)) return "";
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 1) return t("ago_now");
+  if (min < 60) return t("ago_min", { n: min });
+  const h = Math.round(min / 60);
+  return h < 48 ? t("ago_h", { n: h }) : t("ago_d", { n: Math.round(h / 24) });
+}
+
+function paintSources(src, data) {
+  const slip = document.querySelector(".slip");
+  slip.classList.remove("is-loading");
+  const parts = (src && src.sources) || [];
+  const model = parts.find((p) => p.key === "model") || modelPartFrom(data);
+  const market = parts.find((p) => p.key === "market") || { key: "market", state: "down", weight: 0 };
+  const price = (src && src.price) || { mid: data.mid, low: data.low, high: data.high };
+  lastSources = src ? { price, used: src.used, total: src.total, agree: src.agree, model, market } : null;
+  $("slip-mid").textContent = aed(price.mid);
+  $("slip-range").textContent = t("range_to", { low: aed(price.low), high: aed(price.high) });
+  paintAgree(src);
+  paintSourceList([model, market]);
+  paintModelCard(model);
+  paintMarketCard(market);
+  paintYourBar(price, [model, market]);
+  if (typeof Assistant !== "undefined" && Assistant.onState) Assistant.onState();
+}
+
+function paintAgree(src) {
+  const el = $("yp-agree");
+  if (!el) return;
+  if (src && src.agree) {
+    const r = Number(src.agree.ratio) || 1;
+    el.className = "yp-agree " + (src.agree.close ? "is-close" : "is-apart");
+    el.textContent = src.agree.close
+      ? t("yp_agree")
+      : t("yp_apart", { x: r < 10 ? r.toFixed(1).replace(/\.0$/, "") : String(Math.round(r)) });
+    el.hidden = false;
+  } else if (!src || src.used === 1) {
+    el.className = "yp-agree is-one";
+    el.textContent = t("yp_model_only");
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+  }
+}
+
+/** The hero's source lines: each source's own figure, in the colour of its tick on the bar above. Social media is
+    listed as pending, never hidden. */
+function paintSourceList(parts) {
+  const el = $("yp-src");
+  if (!el) return;
+  const row = (key, label, part) => {
+    const on = Boolean(part && part.state === "ok" && part.weight > 0);
+    const v = key === "social" ? t("tp_pending") : on ? sourceFigure(part) : t("dash");
+    return `<li class="is-${key}${on ? "" : " is-off"}"><i aria-hidden="true"></i><span class="yp-src-k">${label}</span><span class="yp-src-v">${v}</span></li>`;
+  };
+  el.innerHTML = row("model", t("tp_model"), parts[0]) + row("market", t("tp_market"), parts[1]) + row("social", t("tp_social"), null);
+}
+
+/** A source's figure as its card shows it: the plate's own asks when it is listed, else the source's centre. */
+function sourceFigure(p) {
+  const own = p.basis === "listed" && p.listed;
+  if (own) return own.low === own.high ? aed(own.low) : `${aed(own.low)} – ${aed(own.high)}`;
+  return aed(p.mid);
+}
+
+function paintModelCard(m) {
+  $("tp-model-v").textContent = aed(m.mid);
+  $("tp-model-range").textContent = t("range_to", { low: aed(m.low), high: aed(m.high) });
+  $("tp-model-tag").textContent = m.premium ? t("tp_tag_auction") : t("tp_tag_rule");
+  $("tp-model-sub").textContent = m.own_sale
+    ? t("tp_model_own")
+    : !m.premium
+      ? t("tp_model_general")
+      : m.n_comps
+        ? t("tp_model_comps", { n: Number(m.n_comps).toLocaleString("en-AE") })
+        : t("tp_model_book");
+  const conf = ["high", "medium", "low"].includes(m.confidence) ? m.confidence : "low";
+  const foot = $("tp-model-foot");
+  foot.textContent = t(`conf_chip_${conf}`);
+  foot.className = `tp-foot is-${conf}`;
+}
+
+function paintMarketCard(m) {
   const card = $("tp-market");
   card.classList.remove("is-loading");
-  let value = "—";
+  const own = m.listed;
+  let v = t("dash");
+  let range = "";
   let sub = "";
-  let band = null;
-  const ex = m && m.exact;
-  const sim = m && m.similar;
-  const simLine =
-    sim && sim.median != null
-      ? t(sim.basis === "category" ? "tp_similar_cat" : "tp_similar_any", { low: aed(sim.low), high: aed(sim.high), n: sim.n.toLocaleString("en-AE") })
-      : "";
-  if (!m || !m.up) {
+  if (m.state === "ok" && m.basis === "listed" && own) {
+    v = sourceFigure(m);
+    range = own.listings > 1 ? t("tp_listed_now_n", { n: own.listings }) : t("tp_listed_now");
+    sub = m.similar ? t("tp_like_ask", { price: aed(m.similar.mid) }) : "";
+  } else if (m.state === "ok") {
+    v = aed(m.mid);
+    range = t("range_to", { low: aed(m.low), high: aed(m.high) });
+    const bits = [t("tp_like_n", { n: Number(m.n_like || 0).toLocaleString("en-AE") })];
+    if (m.ask_far && own && own.low) bits.push(t("tp_ask_far", { price: aed(own.low) }));
+    else if (own && own.on_request) bits.push(t("tp_listed_hidden"));
+    else if (m.was_listed && m.was_listed.last_ask) bits.push(t("tp_was_listed", { price: aed(m.was_listed.last_ask) }));
+    sub = bits.join(" · ");
+  } else if (m.state === "down") {
     sub = t("tp_market_down");
-  } else if (ex && ex.listed && ex.low) {
-    value = ex.low === ex.high ? aed(ex.low) : `${aed(ex.low)} – ${aed(ex.high)}`;
-    sub = ex.listings > 1 ? t("tp_listed_now_n", { n: ex.listings }) : t("tp_listed_now");
-    band = { low: ex.low, high: ex.high, mid: ex.low, exact: true };
-  } else if (ex && ex.listed) {
-    value = t("tp_on_request");
-    sub = [t("tp_listed_hidden"), simLine].filter(Boolean).join(" · ");
-    if (sim && sim.median != null) band = { low: sim.low, high: sim.high, mid: sim.median };
-  } else if (sim && sim.median != null) {
-    value = aed(sim.median);
-    sub = simLine;
-    if (ex && ex.last_ask) sub += " · " + t("tp_was_listed", { price: aed(ex.last_ask) });
-    band = { low: sim.low, high: sim.high, mid: sim.median };
-  } else if (ex && ex.last_ask) {
-    value = aed(ex.last_ask);
-    sub = t("tp_was_listed", { price: aed(ex.last_ask) });
+  } else if (own && own.on_request) {
+    v = t("tp_on_request");
+    sub = t("tp_listed_hidden");
+  } else if (m.was_listed && m.was_listed.last_ask) {
+    sub = t("tp_was_listed", { price: aed(m.was_listed.last_ask) });
   } else {
     sub = t("tp_too_few");
   }
-  card.classList.toggle("is-empty", value === "—");
-  $("tp-market-v").textContent = value;
+  card.classList.toggle("is-empty", m.state !== "ok");
+  $("tp-market-v").textContent = v;
+  $("tp-market-range").textContent = range;
   $("tp-market-sub").textContent = sub;
-  paintPriceAxis(data, band);
+  $("tp-market-foot").textContent =
+    m.trained_at && m.learned_from
+      ? t("tp_learnt", { ago: agoText(m.trained_at), n: Number(m.learned_from).toLocaleString("en-AE") })
+      : "";
 }
 
-/** The estimate's range and the marketplace's asks on one scale, so the gap between them is seen, not read. */
-function paintPriceAxis(data, band) {
-  const axis = $("tp-axis");
-  if (!axis) return;
-  if (!band || band.low == null || data.low == null || data.high == null) {
-    axis.hidden = true;
-    axis.innerHTML = "";
-    return;
-  }
-  const rows = [
-    { key: "model", label: t("tp_model"), low: Number(data.low), high: Number(data.high), mid: Number(data.mid) },
-    { key: "market", label: t("tp_market"), low: Number(band.low), high: Number(band.high), mid: Number(band.mid) },
-  ];
-  // The scale runs from the lowest price shown to the highest, and its two ends are labelled with them.
-  const lo = Math.min(...rows.map((r) => r.low));
-  let hi = Math.max(...rows.map((r) => r.high));
-  if (!(hi > lo)) hi = lo + 1;
-  const at = (v) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
-  axis.innerHTML =
-    rows
-      .map((r) => {
-        const left = at(r.low);
-        const width = Math.max(0.8, at(r.high) - left);
-        return `<div class="tp-row is-${r.key}">
-          <span class="tp-row-k">${r.label}</span>
-          <span class="tp-track"><i class="tp-band" style="inset-inline-start:${left}%;width:${width}%"></i><i class="tp-mid" style="inset-inline-start:${at(r.mid)}%" title="${aed(r.mid)}"></i></span>
-        </div>`;
-      })
-      .join("") + `<div class="tp-ends"><span>${aed(lo)}</span><span>${aed(hi)}</span></div>`;
-  axis.hidden = false;
+/** One scale for every price shown: logarithmic once the highest is over three times the lowest, so a band of
+    thousands and a band of a hundred thousand can sit on the same line and both be read. */
+function priceScale(values) {
+  const vals = values.filter((v) => Number(v) > 0).map(Number);
+  const lo = Math.min(...vals);
+  let hi = Math.max(...vals);
+  if (!(hi > lo)) hi = lo * 1.1 + 1;
+  const log = hi / lo > 3;
+  const f = log ? Math.log : (v) => v;
+  const a = f(lo);
+  const b = f(hi);
+  return { lo, hi, log, at: (v) => Math.max(0, Math.min(100, ((f(Math.max(Number(v), 1)) - a) / (b - a)) * 100)) };
+}
+
+function bandsOf(price, parts) {
+  const ok = parts.filter((p) => p && p.state === "ok" && p.low && p.high);
+  return { ok, scale: priceScale([price.low, price.high, ...ok.flatMap((p) => [p.low, p.high])]) };
+}
+
+/** The hero's small picture: your range as a dark band, and where each source's own figure sits on it. */
+function paintYourBar(price, parts) {
+  const el = $("yp-bar");
+  if (!el) return;
+  const { ok, scale } = bandsOf(price, parts);
+  const left = scale.at(price.low);
+  const width = Math.max(1.2, scale.at(price.high) - left);
+  const tick = (p) =>
+    `<i class="yp-tick is-${p.key}" style="inset-inline-start:${scale.at(p.mid)}%" title="${t(p.key === "model" ? "tp_model" : "tp_market")}: ${aed(p.mid)}"></i>`;
+  el.innerHTML =
+    `<span class="yp-track"><i class="yp-band" style="inset-inline-start:${left}%;width:${width}%"></i>` +
+    ok.map(tick).join("") +
+    `<i class="yp-mid" style="inset-inline-start:${scale.at(price.mid)}%" title="${t("yp_head")}: ${aed(price.mid)}"></i></span>`;
 }
 
 function catCell(c) {
@@ -1192,14 +1320,17 @@ function kpiCell(label, value, sub, mark, attrs, opt) {
   const titleSrc = go || opt.title || "";
   const title = titleSrc ? ` title="${String(titleSrc).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"` : "";
   const glyph = mark && typeof Marks !== "undefined" ? Marks.svg(mark, "kpi-ico") : "";
-  const foot = opt.foot
-    ? `<p class="kpi-foot"><span>${opt.foot}</span>${trendGlyph(opt.dir)}</p>`
-    : "";
-  return `<div class="kpi has-tone${click}" data-tone="${opt.tone}"${title} ${attrs || ""}${a11y}>
+  const foot = opt.footHtml
+    ? `<p class="kpi-foot">${opt.footHtml}</p>`
+    : opt.foot
+      ? `<p class="kpi-foot"><span>${opt.foot}</span>${trendGlyph(opt.dir)}</p>`
+      : "";
+  return `<div class="kpi has-tone${click}${opt.spark ? " has-spark" : ""}" data-tone="${opt.tone}"${title} ${attrs || ""}${a11y}>
     ${glyph}
     <p class="kpi-value">${value}</p>
     <p class="kpi-label">${label}</p>
-    ${sub ? `<p class="kpi-sub">${sub}</p>` : ""}
+    ${sub ? `<div class="kpi-sub">${sub}</div>` : ""}
+    ${opt.spark ? `<div class="kpi-spark" aria-hidden="true">${opt.spark}</div>` : ""}
     ${foot}
     ${more}
   </div>`;
@@ -1324,19 +1455,66 @@ function marketKpiGo(key) {
   }
 }
 
+/** Every month on record as small bars, the latest one solid: the shape of the book at a glance. */
+function kpiMonths(key) {
+  const years = (marketUi.tl && marketUi.tl.years) || [];
+  const vals = [];
+  years.forEach((y) => (y.months || []).forEach((m) => vals.push(Number(m[key]) || 0)));
+  while (vals.length && !vals[vals.length - 1]) vals.pop(); // no empty tail after the last auction
+  if (vals.length < 4) return "";
+  const max = Math.max(...vals) || 1;
+  const w = 4;
+  const bars = vals
+    .map((v, i) => {
+      const h = v ? Math.max(1.5, (v / max) * 34) : 0;
+      return h ? `<rect class="${i === vals.length - 1 ? "is-last" : ""}" x="${i * w}" y="${(36 - h).toFixed(2)}" width="${w - 1.2}" height="${h.toFixed(2)}" rx="0.8"/>` : "";
+    })
+    .join("");
+  return `<svg viewBox="0 0 ${vals.length * w} 36" preserveAspectRatio="none">${bars}</svg>`;
+}
+
+/** The unsold stock as one bar split by length, in the month chart's digits colours, the biggest part named. */
+function kpiStock(byDigits) {
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const parts = Object.entries(byDigits || {})
+    .map(([d, n]) => ({ d: Number(d), n: Number(n) || 0 }))
+    .filter((p) => p.n > 0)
+    .sort((a, b) => a.d - b.d);
+  const total = parts.reduce((s, p) => s + p.n, 0);
+  if (!total || parts.length < 2) return "";
+  const big = parts.reduce((m, p) => (p.n > m.n ? p : m), parts[0]);
+  const seg = parts
+    .map((p) => `<i class="d${Math.min(Math.max(p.d, 1), 5)}" style="flex-grow:${p.n}" title="${esc(I18n.digitsLabel(p.d))}: ${p.n.toLocaleString("en-AE")}"></i>`)
+    .join("");
+  return `<span class="kpi-stack">${seg}</span><span class="kpi-stack-note"><b>${Math.round((big.n / total) * 100)}%</b> ${esc(I18n.digitsLabel(big.d))}</span>`;
+}
+
+/** "+12%  vs 2025, through Jul": the change against the same months last year, arrow coloured, words in ink. */
+function kpiYoy(ov, key, fallback) {
+  const y = yoyBits(ov, key);
+  if (!y || y.dir === "flat") return { foot: fallback };
+  return {
+    footHtml: `<span class="kpi-yoy is-${y.dir}">${trendGlyph(y.dir)}${y.foot}</span><span class="kpi-yoy-note">${y.note}</span>`,
+    title: y.title,
+  };
+}
+
 function renderKpis(ov) {
   const clearBtn = $("market-clear");
   if (clearBtn) clearBtn.hidden = !marketSliced();
   const rec = ov.record;
   const slice = marketSliceLabel();
+  const recPlate = rec
+    ? `<span class="kpi-plate">${plateFace({ plate_number: rec.plate_number, plate_type: rec.plate_type, category_id: rec.category_id }, "nano")}</span>`
+    : "";
   $("market-kpis").innerHTML = [
     kpiCell(
       t("kpi_n_sales"),
       (ov.n_sales || 0).toLocaleString("en-AE"),
-      slice,
+      "",
       "sales",
       'data-kpi="sales"',
-      { tone: "sales", foot: slice, go: t("kpi_go_sales") }
+      { tone: "sales", ...kpiYoy(ov, "n_pct", slice), spark: kpiMonths("n_sales"), go: t("kpi_go_sales") }
     ),
     kpiCell(
       t("kpi_aed_sales"),
@@ -1344,17 +1522,17 @@ function renderKpis(ov) {
       "",
       "money",
       'data-kpi="money"',
-      { tone: "money", foot: t("kpi_in_view"), go: t("kpi_go_total") }
+      { tone: "money", ...kpiYoy(ov, "total_pct", t("kpi_in_view")), spark: kpiMonths("total"), go: t("kpi_go_total") }
     ),
     kpiCell(
       t("kpi_record"),
       rec ? aed(rec.sale_value) : t("dash"),
-      rec ? `${t("plate")} ${rec.plate_number}` : "",
+      rec ? `<span class="kpi-rec">${recPlate}<span>${I18n.categoryTitle(rec.category_id, rec.category_title)}</span></span>` : "",
       "estimate",
       rec ? `data-kpi="record"` : "",
       { tone: "record", foot: rec ? prettyDate(rec.sale_date) : t("dash"), go: rec ? t("kpi_go_record") : "" }
     ),
-    kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), t("kpi_unsold_sub"), "unsold", 'data-kpi="unsold"', { tone: "unsold", foot: t("kpi_unsold_foot"), go: t("kpi_go_unsold") }),
+    kpiCell(t("kpi_unsold"), (ov.n_unsold || 0).toLocaleString("en-AE"), "", "unsold", 'data-kpi="unsold"', { tone: "unsold", foot: t("kpi_unsold_foot"), spark: kpiStock(ov.unsold_by_digits), go: t("kpi_go_unsold") }),
   ].join("");
   renderTopSales(ov);
   loadCombos();
@@ -1451,11 +1629,11 @@ function renderTopSales(ov) {
   box.innerHTML = rows
     .map((r, i) => {
       const pct = Math.max(8, Math.round(((Number(r.sale_value) || 0) / max) * 100));
-      const color = Charts.PALETTE[i % Charts.PALETTE.length];
+      // One series, one colour: the bar length carries the size, so every meter is the same emerald.
       return `<button type="button" class="top-row" data-n="${r.plate_number}" data-t="${r.plate_type}" data-c="${r.category_id}">
         <span>${plateFace(r, "nano")}</span>
         <span>${prettyDate(r.sale_date)}</span>
-        <strong>${aed(r.sale_value)}<i class="top-meter" aria-hidden="true"><b style="width:${pct}%;background:${color}"></b></i></strong>
+        <strong>${aed(r.sale_value)}<i class="top-meter" aria-hidden="true"><b style="width:${pct}%"></b></i></strong>
       </button>`;
     })
     .join("");
@@ -1473,7 +1651,7 @@ function renderDigitCliff(ov) {
       high: d.high,
       digits: d.n_digits,
       weak: d.n < 25,
-      color: Charts.PALETTE[i % Charts.PALETTE.length],
+      color: Charts.seriesColor("digits", d.n_digits),
       on: picked === id,
       off: Boolean(picked) && picked !== id,
     };
@@ -1580,7 +1758,7 @@ function renderKinds(ov) {
     total: k.total,
     mean: saleAvg(k),
     median: saleAvg(k),
-    color: Charts.PALETTE[i % Charts.PALETTE.length],
+    color: Charts.seriesColor("kind", k.id),
   }));
   Charts.pie($("chart-kinds"), rows, {
     slice: "total",
@@ -1626,10 +1804,10 @@ function fillChartFilters() {
   monthSel.disabled = marketUi.year === ALL_YEARS;
 }
 
+// The same colour the chart gives this series: by what it is (digits, kind, channel), else its slot.
 function colorForKey(id) {
-  const keys = (marketUi.series && marketUi.series.keys) || [];
-  const idx = keys.findIndex((k) => k.id === id);
-  return Charts.PALETTE[(idx < 0 ? 0 : idx) % Charts.PALETTE.length];
+  const keys = ((marketUi.series && marketUi.series.keys) || []).filter((k) => String(k.id) !== "other");
+  return Charts.seriesColor(marketUi.seriesGroup, id, keys.findIndex((k) => k.id === id));
 }
 
 function renderLegend(data) {
@@ -1669,6 +1847,7 @@ function renderUsageChart() {
   if (!s || !mount) return;
   Charts.stackedCols(mount, locSeries(s), {
     metric: $("usage-metric").value,
+    group: marketUi.seriesGroup,
     hidden: marketUi.hidden,
     focus: marketUi.focus,
     onPointClick: (pt) => {
@@ -1751,10 +1930,13 @@ async function loadSeries() {
   if (marketUi.year === ALL_YEARS) marketUi.month = null;
   if (marketUi.month) q.set("month", String(marketUi.month));
   const seq = marketUi.loadSeq;
+  const group = $("usage-group").value;
   const series = await jget("/api/market/series?" + q.toString());
   // A newer kind / digits / channel / pattern load started meanwhile: drop this one.
   if (seq !== marketUi.loadSeq) return;
-  marketUi.series = series;
+  // Eight named series at most; the smallest of the rest join "Other" (never a ninth colour).
+  marketUi.series = Charts.foldSeries(series);
+  marketUi.seriesGroup = group;
   renderUsage();
 }
 
@@ -3037,6 +3219,8 @@ function getUiState() {
         status: lastEstimate.status,
         target_date: lastEstimate.as_of ? lastEstimate.as_of.date : null,
         as_of_mid: lastEstimate.as_of ? lastEstimate.as_of.mid : null,
+        // Your price, once the three sources are in (our model's own figures stay in mid / low / high)
+        your: yourForCard(),
       }
     : null;
   return {
@@ -3337,6 +3521,8 @@ async function estimateFromApp(number, plateType, categoryId, targetDate) {
   } catch (err) {
     return { ok: false, error: (err && err.message) || t("err_value") };
   }
+  // The three sources load right after the estimate; give them a moment so the chat card can show your price.
+  if (sourcesPending) await Promise.race([sourcesPending, new Promise((r) => setTimeout(r, 4000))]);
   const d = lastEstimate;
   return {
     ok: true,
@@ -3351,6 +3537,7 @@ async function estimateFromApp(number, plateType, categoryId, targetDate) {
           status: d.status,
           target_date: d.as_of ? d.as_of.date : null,
           as_of_mid: d.as_of ? d.as_of.mid : null,
+          your: yourForCard(),
         }
       : {},
   };
@@ -3538,7 +3725,19 @@ function renderCompareSide(side, s) {
     kpiCell(t("kpi_mean"), aed(s.mean), s.top && s.top[0] ? t("compare_top", { plate: s.top[0].plate_number, v: aed(s.top[0].sale_value) }) : "", "estimate");
 }
 
-function deltaCell(label, d, isMoney) {
+// Side A against side B as two short bars on one scale (A emerald, B sand, like the side strips).
+function deltaPair(a, b, isMoney) {
+  const va = Number(a);
+  const vb = Number(b);
+  if (!Number.isFinite(va) || !Number.isFinite(vb)) return "";
+  const top = Math.max(Math.abs(va), Math.abs(vb), 1);
+  const fmt = (v) => (isMoney ? Charts.moneyShort(v) : Math.round(v).toLocaleString("en-AE"));
+  const row = (side, v) =>
+    `<span class="is-${side}"><em>${t("side_" + side).split(" ").pop()}</em><i><b style="width:${Math.max(2, Math.round((Math.abs(v) / top) * 100))}%"></b></i><bdi>${fmt(v)}</bdi></span>`;
+  return `<div class="delta-pair" aria-hidden="true">${row("a", va)}${row("b", vb)}</div>`;
+}
+
+function deltaCell(label, d, isMoney, a, b) {
   if (!d) return "";
   const abs = Number(d.abs || 0);
   const sign = abs > 0 ? "+" : abs < 0 ? "\u2212" : "";
@@ -3555,6 +3754,7 @@ function deltaCell(label, d, isMoney) {
     <p class="kpi-label">${label}</p>
     <p class="kpi-value"><bdi>${sign}${shown}</bdi></p>
     ${pctText}
+    ${a != null && b != null ? deltaPair(a, b, isMoney) : ""}
   </div>`;
 }
 
@@ -3573,10 +3773,12 @@ function renderCompare(data) {
   renderCompareSide("a", data.a);
   renderCompareSide("b", data.b);
   const d = data.deltas || {};
+  const sa = data.a || {};
+  const sb = data.b || {};
   $("compare-deltas").innerHTML =
-    deltaCell(t("kpi_sales"), d.n_sales, false) +
-    deltaCell(t("kpi_total"), d.total, true) +
-    deltaCell(t("kpi_mean"), d.mean, true);
+    deltaCell(t("kpi_sales"), d.n_sales, false, sa.n_sales, sb.n_sales) +
+    deltaCell(t("kpi_total"), d.total, true, sa.total, sb.total) +
+    deltaCell(t("kpi_mean"), d.mean, true, sa.mean, sb.mean);
   const shared = [];
   if (data.plate_type && data.plate_type !== "all") shared.push(I18n.kind(data.plate_type));
   if (data.digits) shared.push(I18n.digitsLabel(data.digits));

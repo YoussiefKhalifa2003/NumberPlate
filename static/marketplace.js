@@ -29,7 +29,11 @@
     ticker: null,
     feed: [],
     summaryTimer: null,
+    tableTimer: null,
+    tick: 0,
   };
+
+  const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -96,6 +100,39 @@
     setLive();
   }
 
+  /* ---------------------------------------------------------------- the price model
+     The marketplace model retrains itself when listings change; the chip says when it last learnt, and from how many. */
+
+  function sinceText(iso) {
+    const min = Math.round((Date.now() - Date.parse(String(iso || ""))) / 60000);
+    if (!Number.isFinite(min)) return "";
+    if (min < 1) return t("ago_now");
+    if (min < 60) return t("ago_min", { n: min });
+    const h = Math.round(min / 60);
+    return h < 48 ? t("ago_h", { n: h }) : t("ago_d", { n: Math.round(h / 24) });
+  }
+
+  function paintModel() {
+    const chip = $("mk-model");
+    const m = st.model;
+    if (!chip) return;
+    chip.hidden = !m;
+    if (!m) return;
+    $("mk-model-text").textContent = t("mk_model", { ago: sinceText(m.trained_at) });
+    const within = m.accuracy && m.accuracy.overall ? Math.round(m.accuracy.overall.within_25 * 100) : null;
+    chip.title = t("mk_model_tip", { n: num(m.n_train), pct: within == null ? "—" : String(within) });
+  }
+
+  async function loadModel() {
+    try {
+      const s = await jget("/api/market/model");
+      st.model = s && s.model ? s.model : null;
+    } catch (e) {
+      st.model = null;
+    }
+    paintModel();
+  }
+
   /* ---------------------------------------------------------------- numbers */
 
   async function loadSummary() {
@@ -110,12 +147,41 @@
       return;
     }
     if (st.down) setDown(false);
-    $("mk-n-forsale").textContent = num(s.for_sale);
-    $("mk-n-new").textContent = num(s.new_today);
-    $("mk-n-changes").textContent = num(s.changes_today);
-    $("mk-n-gone").textContent = num(s.gone_today);
+    setCount("mk-n-forsale", s.for_sale);
+    setCount("mk-n-new", s.new_today);
+    setCount("mk-n-changes", s.changes_today);
+    setCount("mk-n-gone", s.gone_today);
     st.at = s.at || st.at;
     setLive();
+  }
+
+  /** A figure that changes counts to its new value and its tile glows once, so a move is seen, not hunted for. */
+  function setCount(id, value) {
+    const el = $(id);
+    if (!el) return;
+    const to = Number(value || 0);
+    const from = Number(el.dataset.v);
+    el.dataset.v = String(to);
+    if (!Number.isFinite(from) || from === to || el.textContent === "—" || calm()) {
+      el.textContent = num(to);
+      return;
+    }
+    const tile = el.closest(".mk-stat");
+    if (tile) {
+      tile.classList.remove("is-bump", "is-rise", "is-fall");
+      void tile.offsetWidth; // restart the glow when two moves come close together
+      tile.classList.add("is-bump", to > from ? "is-rise" : "is-fall");
+      clearTimeout(tile._bump);
+      tile._bump = setTimeout(() => tile.classList.remove("is-bump", "is-rise", "is-fall"), 1800);
+    }
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / 800);
+      const e = 1 - Math.pow(1 - k, 3);
+      el.textContent = num(Math.round(from + (to - from) * e));
+      if (k < 1 && el.dataset.v === String(to)) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   function summarySoon() {
@@ -195,8 +261,12 @@
     return Number(v) >= 10000 ? `<span title="${num(v)}">${compact.format(Number(v))}</span>` : num(v);
   }
 
+  function rowSig(r) {
+    return [r.price, r.price_max, r.views, r.days_listed, r.is_new ? 1 : 0, r.gone ? 1 : 0, r.price_changes, (r.sources || []).map((x) => x.site).join(",")].join("|");
+  }
+
   function rowHtml(r) {
-    return `<tr data-n="${esc(r.number)}" data-t="${esc(r.plate_type)}" data-c="${r.category_id ?? ""}" data-key="${esc(r.plate_key)}">
+    return `<tr data-n="${esc(r.number)}" data-t="${esc(r.plate_type)}" data-c="${r.category_id ?? ""}" data-key="${esc(r.plate_key)}" data-sig="${esc(rowSig(r))}">
       <td>${face(r)}</td>
       <td class="mk-cat">${esc(catText(r))}</td>
       <td class="mk-ask">${askCell(r)}</td>
@@ -206,7 +276,57 @@
     </tr>`;
   }
 
-  async function loadTable() {
+  function rowNode(r, cls) {
+    const box = document.createElement("tbody");
+    box.innerHTML = rowHtml(r);
+    const tr = box.firstElementChild;
+    if (cls) tr.classList.add(cls);
+    return tr;
+  }
+
+  /** The page re-read after a market event, patched in place: a new plate slides in, a re-priced one glows, one
+      that went fades out. Rows that did not change are left alone, so the reader's place holds. */
+  function patchTable(rows) {
+    const tb = document.querySelector("#mk-table tbody");
+    if (!rows.length) {
+      tb.innerHTML = `<tr class="empty"><td colspan="6">${t("mk_empty")}</td></tr>`;
+      return;
+    }
+    tb.querySelectorAll("tr.empty").forEach((x) => x.remove());
+    const old = new Map([...tb.querySelectorAll("tr[data-key]:not(.is-leave)")].map((tr) => [tr.dataset.key, tr]));
+    const animate = !calm() && old.size > 0;
+    const keep = new Set();
+    let prev = null;
+    rows.forEach((r) => {
+      let tr = old.get(r.plate_key);
+      if (tr && tr.dataset.sig !== rowSig(r)) {
+        const next = rowNode(r, animate ? "is-flash" : "");
+        tr.replaceWith(next);
+        tr = next;
+      } else if (!tr) {
+        tr = rowNode(r, animate ? "is-enter" : "");
+      }
+      keep.add(r.plate_key);
+      const want = prev ? prev.nextElementSibling : tb.firstElementChild;
+      if (tr !== want) tb.insertBefore(tr, want);
+      prev = tr;
+    });
+    old.forEach((tr, key) => {
+      if (keep.has(key)) return;
+      if (!animate) return tr.remove();
+      tr.classList.add("is-leave");
+      setTimeout(() => tr.remove(), 500);
+    });
+    setTimeout(() => tb.querySelectorAll("tr.is-enter, tr.is-flash").forEach((tr) => tr.classList.remove("is-enter", "is-flash")), 2200);
+  }
+
+  function tableSoon() {
+    clearTimeout(st.tableTimer);
+    st.tableTimer = setTimeout(() => loadTable({ live: true }), 1200);
+  }
+
+  async function loadTable(opts = {}) {
+    const live = Boolean(opts.live);
     const seq = ++st.seq;
     let data;
     try {
@@ -224,7 +344,8 @@
     st.fresh = 0;
     paintFresh();
     const tb = document.querySelector("#mk-table tbody");
-    tb.innerHTML = data.rows.length ? data.rows.map(rowHtml).join("") : `<tr class="empty"><td colspan="6">${t("mk_empty")}</td></tr>`;
+    if (live) patchTable(data.rows);
+    else tb.innerHTML = data.rows.length ? data.rows.map(rowHtml).join("") : `<tr class="empty"><td colspan="6">${t("mk_empty")}</td></tr>`;
     const from = st.total ? st.offset + 1 : 0;
     const to = Math.min(st.offset + st.limit, st.total);
     // the range is kept left-to-right inside an Arabic sentence, so "1–40" never reads "40–1"
@@ -315,12 +436,7 @@
     paintFeed();
     st.at = data.ts;
     summarySoon();
-    // A list someone is reading does not jump: the newest go behind a pill that shows them.
-    const affects = (st.view === "forsale" && kind === "new") || st.view === kind || (st.view === "changes" && kind === "price");
-    if (affects && st.offset === 0) {
-      st.fresh += 1;
-      paintFresh();
-    }
+    tableSoon(); // the page re-reads itself and moves in place: nothing to press, nothing to refresh
   }
 
   /* ---------------------------------------------------------------- live */
@@ -487,13 +603,20 @@
     syncCategory();
     loadStatus();
     loadSummary();
+    loadModel();
     loadTable();
     loadFeed();
     connect();
     clearInterval(st.ticker);
+    st.modelTick = 0;
     st.ticker = setInterval(() => {
+      st.tick += 1;
       setLive();
+      if (++st.modelTick % 4 === 0) loadModel();
+      else paintModel();
       document.querySelectorAll("#mk-feed time[data-ts]").forEach((el) => (el.textContent = ago(el.dataset.ts)));
+      loadSummary(); // the numbers keep up even when no event came through
+      if (st.tick % 2 === 0) loadTable({ live: true });
     }, 30000);
   }
 

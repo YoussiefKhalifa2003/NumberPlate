@@ -52,3 +52,18 @@ training/out/
 *.gguf
 data/assistant_feedback.jsonl
 training/review.csv
+
+# The marketplace model retrains itself from PlateWatch every few minutes on the machine that runs the desk.
+models/market_model.joblib
+models/*.tmp
+
+# Our model kept current, and the live data view it writes for Excel (rebuilt on the machine that runs the desk).
+models/plate_model_live.joblib
+data/live/
+
+# One-click demo (run_demo.py): logs and PlateWatch's working database. The snapshot it starts from is demo/seed/.
+.demo/
+
+# PlateWatch's PyInstaller output (rebuilt by PlateWatch/build_exe.bat)
+PlateWatch/build/
+PlateWatch/dist/

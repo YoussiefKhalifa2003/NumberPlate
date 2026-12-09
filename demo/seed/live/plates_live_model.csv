@@ -1,0 +1,12 @@
+﻿What,Now
+Our model last learnt,2026-12-09 15:52:42 UTC
+Auction sales it learns from,"10,799"
+Listings it reads the market from,"9,686"
+Marketplace model last learnt,2026-12-09 15:42:25 UTC
+Marketplace model: asks within 25% of its figure,64%
+"Checked on sales it never saw, from",2026-01-19
+"Within 25% of the real sale, with the market",81%
+"Within 25% of the real sale, history only",80%
+"Typical miss, with the market (AED)","13,117"
+Rows in this view,"21,002"
+This view written,2026-12-09 15:52:44 UTC

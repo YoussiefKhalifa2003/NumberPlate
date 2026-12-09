@@ -71,7 +71,7 @@ def feed(monkeypatch):
 def _no_sources(obj):
     """Nothing about where a listing came from, anywhere in what a non-admin receives."""
     text = json.dumps(obj)
-    return not any(s in text for s in ("xplate", "licenseplate", "buyanycar", "autotraders", "https://"))
+    return not any(s in text for s in ("xplate", "licenseplate", "buyanycar", "autotraders", "luxuryplates", "https://"))
 
 
 # ------------------------------------------------------------------------------------------- sources: admins only
@@ -104,51 +104,36 @@ def test_the_live_relay_strips_sources_for_non_admins():
     assert mk.relay_event("kept_out", "{}", admin=True) is None  # rejects stay inside PlateWatch
 
 
-# ------------------------------------------------------------------------------------------- the marketplace price
+# ------------------------------------------------------------------------------------------- one plate's own listing
 
 
-def test_a_listed_plate_gives_its_own_asking_price(feed):
-    p = mk.price_for("7777", "private", 2)
-    assert p["exact"] == {"listed": True, "low": 1_450_000, "high": 1_500_000, "on_request": False, "listings": 2, "days_listed": 30}
-
-
-def test_an_unlisted_plate_gives_what_similar_plates_ask(feed):
-    p = mk.price_for("8888", "private", 7)
-    sim = p["similar"]
-    assert p["exact"] is None
-    assert sim["basis"] == "any_category"  # category 7 has no repdigits listed: any category
-    assert sim["n"] == 3 and sim["median"] == 1_400_000  # the AED 300 ask is left out
-    assert sim["low"] <= sim["median"] <= sim["high"]
-    ask = dict(feed.calls[-1][1])
-    assert ask["family"] == "repdigit" and ask["digits"] == 4 and ask["type"] == "private"
-
-
-def test_too_few_similar_plates_gives_no_price(monkeypatch):
-    monkeypatch.setattr(mk, "_get", FakeFeed(plates=ROWS[:1]))
-    sim = mk.price_for("2222", "private", 9)["similar"]
-    assert sim["n"] == 1 and "median" not in sim
+def test_a_listed_plate_gives_its_own_asks(feed):
+    ex = mk.listing_for("7777", "private", 2)
+    assert ex == {"listed": True, "plate_key": "private:2:7777", "asks": [1_450_000, 1_500_000], "low": 1_450_000, "high": 1_500_000, "on_request": False, "listings": 2, "days_listed": 30}
+    assert mk.listing_for("8888", "private", 7) is None  # never listed
 
 
 def test_a_plate_on_request_and_a_plate_that_has_gone(monkeypatch):
     hidden = {**LISTED, "listings": [{**LISTED["listings"][0], "price": None, "call_for_price": 1}]}
     gone = {**LISTED, "listings": [{**LISTED["listings"][0], "status": "gone", "gone_at": "2026-11-01T00:00:00Z"}]}
     monkeypatch.setattr(mk, "_get", FakeFeed(detail={"private:2:7777": hidden}))
-    assert mk.price_for("7777", "private", 2)["exact"]["on_request"] is True
+    assert mk.listing_for("7777", "private", 2)["on_request"] is True
     monkeypatch.setattr(mk, "_get", FakeFeed(detail={"private:2:7777": gone}))
-    ex = mk.price_for("7777", "private", 2)["exact"]
-    assert ex == {"listed": False, "last_ask": 1_500_000, "gone_at": "2026-11-01T00:00:00Z"}
+    assert mk.listing_for("7777", "private", 2) == {"listed": False, "plate_key": "private:2:7777", "last_ask": 1_500_000, "gone_at": "2026-11-01T00:00:00Z"}
 
 
 def test_classic_and_motorcycle_keys(feed):
-    mk.price_for("333", "classic", None)
+    mk.listing_for("333", "classic", None)
     assert feed.calls[0][0] == "/api/plates/classic:classic:333"
-    mk.price_for("12", "motorcycle", None)
+    mk.listing_for("12", "motorcycle", None)
     assert any(c[0] == "/api/plates/motorcycle:motorcycle:12" for c in feed.calls)
+    assert mk.plate_key_for("7777", "private", None) is None  # a private plate needs its category
 
 
 def test_a_feed_that_is_down_says_so(monkeypatch):
     monkeypatch.setattr(mk, "_get", FakeFeed(down=True))
-    assert mk.price_for("7777", "private", 2) == {"up": False}
+    with pytest.raises(mk.MarketDown):
+        mk.listing_for("7777", "private", 2)
     assert mk.summary(False) == {"up": False}
     assert mk.listings({}, False)["up"] is False
     assert mk.status(False) == {"up": False}
@@ -175,20 +160,6 @@ def test_endpoints_strip_sources_for_a_non_admin(feed, monkeypatch):
     monkeypatch.setattr(appmod, "_sees_sources", lambda request: True)
     assert "xplate.com" in client.get("/api/market/listings").text
     price = client.get("/api/market/price", params={"number": "7777", "plate_type": "private", "category_id": 2}).json()
-    assert price["exact"]["low"] == 1_450_000
+    assert price["listed"]["low"] == 1_450_000 and price["key"] == "market"
+    assert client.get("/api/market/price", params={"number": "7777", "plate_type": "private"}).status_code == 400
     assert client.get("/api/market/plate/private:9:12345").status_code == 404
-
-
-def test_the_middle_ask_reads_every_similar_listing_not_just_the_first_page(monkeypatch):
-    # 725 listings like 45545: the newest 500 ask 6,000 each, the older 225 ask 3,000 each
-    many = [{"plate_key": f"private:5:{40000 + i}", "plate_type": "private", "category": "5", "number": str(40000 + i),
-             "price": 6000 if i < 500 else 3000, "family": "other"} for i in range(725)]
-    f = FakeFeed(plates=many)
-    monkeypatch.setattr(mk, "_get", f)
-    sim = mk.price_for("45545", "private", 5)["similar"]
-    assert sim["n"] == 725 and sim["basis"] == "category"
-    assert sim["median"] == 6000 and sim["low"] == 3000  # the older 225 count: the middle half reaches down to them
-    pages = [c for c in f.calls if c[0] == "/api/plates"]
-    assert [c[1]["offset"] for c in pages] == [0, 500]
-    mk.price_for("45545", "private", 5)  # asked again within minutes: read from memory, not from PlateWatch
-    assert len([c for c in f.calls if c[0] == "/api/plates"]) == 2

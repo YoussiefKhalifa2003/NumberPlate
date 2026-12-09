@@ -582,3 +582,28 @@ html[dir="rtl"] .pai-pstat-v { letter-spacing: 0; }
   font-weight: 700;
   color: var(--muted);
 }
+
+/* Your price on a chat card: each source's figure, coloured like Estimate's sources (estimate.css). */
+.pai-src {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 2px;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.pai-src li {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font: 600 12.5px/1.2 var(--display);
+  color: var(--ink);
+}
+.pai-src li > i { width: 8px; height: 8px; border-radius: 2px; }
+.pai-src li.is-model > i { background: var(--est-model, #17866f); }
+.pai-src li.is-market > i { background: var(--est-market, #e0702e); }
+.pai-src li.is-social > i { border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.pai-src-v { font-variant-numeric: tabular-nums; }
+.pai-src li.is-off { color: var(--muted); }
+

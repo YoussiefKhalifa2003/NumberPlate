@@ -51,5 +51,167 @@
         }
       }
     ]
+  },
+  {
+    "id": "mk-c723cf169f",
+    "status": "draft",
+    "created_at": "2026-12-07T11:30:00Z",
+    "updated_at": "2026-12-07T11:30:00Z",
+    "owner_id": "u-43336f36801f",
+    "entity_type": "private",
+    "entity_name": "Tatweer",
+    "applicant": "company",
+    "evaluation_id": "ev-19d43d8c0e",
+    "plate": "383",
+    "plate_type": "private",
+    "category_id": 4,
+    "pattern": "palindrome",
+    "years": 3,
+    "letter_name": null,
+    "licence_name": null,
+    "rep_card_name": null,
+    "history": null,
+    "itc": null,
+    "rejection": null,
+    "previous_snapshot": null,
+    "multiplier_pct": 25,
+    "suggested_pattern": "palindrome",
+    "quote": null,
+    "snapshot": {
+      "average": 1250000,
+      "n": 0,
+      "multiplier_pct": 25,
+      "price": 312500,
+      "years": 3,
+      "pattern": "palindrome",
+      "category_id": 4,
+      "plate": "383",
+      "source": "model",
+      "remark": null,
+      "evaluation_id": "ev-19d43d8c0e"
+    },
+    "votes": {},
+    "dg": null,
+    "parent_id": null,
+    "events": [
+      {
+        "at": "2026-12-07T11:30:00Z",
+        "kind": "created",
+        "role": "company",
+        "detail": {
+          "plate": "383",
+          "category_id": 4,
+          "evaluation_id": "ev-19d43d8c0e"
+        }
+      }
+    ]
+  },
+  {
+    "id": "mk-ba49d7a23c",
+    "status": "draft",
+    "created_at": "2026-12-07T11:31:35Z",
+    "updated_at": "2026-12-07T11:31:35Z",
+    "owner_id": "u-43336f36801f",
+    "entity_type": "private",
+    "entity_name": "Tatweer",
+    "applicant": "company",
+    "evaluation_id": "ev-19d43d8c0e",
+    "plate": "1001",
+    "plate_type": "private",
+    "category_id": 4,
+    "pattern": "palindrome",
+    "years": 3,
+    "letter_name": null,
+    "licence_name": null,
+    "rep_card_name": null,
+    "history": null,
+    "itc": null,
+    "rejection": null,
+    "previous_snapshot": null,
+    "multiplier_pct": 25,
+    "suggested_pattern": "palindrome",
+    "quote": null,
+    "snapshot": {
+      "average": 300000,
+      "n": 0,
+      "multiplier_pct": 25,
+      "price": 75000,
+      "years": 3,
+      "pattern": "palindrome",
+      "category_id": 4,
+      "plate": "1001",
+      "source": "model",
+      "remark": null,
+      "evaluation_id": "ev-19d43d8c0e"
+    },
+    "votes": {},
+    "dg": null,
+    "parent_id": null,
+    "events": [
+      {
+        "at": "2026-12-07T11:31:35Z",
+        "kind": "created",
+        "role": "company",
+        "detail": {
+          "plate": "1001",
+          "category_id": 4,
+          "evaluation_id": "ev-19d43d8c0e"
+        }
+      }
+    ]
+  },
+  {
+    "id": "mk-7a478935b7",
+    "status": "draft",
+    "created_at": "2026-12-07T12:10:07Z",
+    "updated_at": "2026-12-07T12:10:07Z",
+    "owner_id": "u-43336f36801f",
+    "entity_type": "private",
+    "entity_name": "Tatweer",
+    "applicant": "company",
+    "evaluation_id": "ev-19d43d8c0e",
+    "plate": "5665",
+    "plate_type": "private",
+    "category_id": 4,
+    "pattern": "palindrome",
+    "years": 3,
+    "letter_name": null,
+    "licence_name": null,
+    "rep_card_name": null,
+    "history": null,
+    "itc": null,
+    "rejection": null,
+    "previous_snapshot": null,
+    "multiplier_pct": 25,
+    "suggested_pattern": "palindrome",
+    "quote": null,
+    "snapshot": {
+      "average": 195000,
+      "n": 0,
+      "multiplier_pct": 25,
+      "price": 48750,
+      "years": 3,
+      "pattern": "palindrome",
+      "category_id": 4,
+      "plate": "5665",
+      "source": "model",
+      "remark": null,
+      "evaluation_id": "ev-19d43d8c0e"
+    },
+    "votes": {},
+    "dg": null,
+    "parent_id": null,
+    "events": [
+      {
+        "at": "2026-12-07T12:10:07Z",
+        "kind": "created",
+        "role": "company",
+        "detail": {
+          "plate": "5665",
+          "category_id": 4,
+          "evaluation_id": "ev-19d43d8c0e"
+        }
+      }
+    ]
   }
 ]

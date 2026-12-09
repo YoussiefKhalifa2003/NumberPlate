@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections import Counter
 from pathlib import Path
 
 import joblib
@@ -15,8 +17,11 @@ from .inventory import INV_PATH, build_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_PATH = ROOT / "models" / "plate_model.joblib"
+# Our model kept current (src/live_model.py): used when it is on disk, unless PLATE_LIVE_MODEL=off (tests).
+LIVE_ON = os.environ.get("PLATE_LIVE_MODEL", "on").lower() not in ("0", "off", "false", "no")
 
 _ART = None
+_BASE_ART = None  # the plain auction model (models/plate_model.joblib)
 _SOLD = None
 _INV = None
 _TREND: dict[tuple, dict] = {}
@@ -64,11 +69,18 @@ def _similar_unsold_count(inv: pd.DataFrame, plate_type: str, category_id: int, 
 
 
 def load_artifacts():
-    global _ART, _SOLD, _INV, _SOLD_IX, _INV_IX
+    global _ART, _BASE_ART, _SOLD, _INV, _SOLD_IX, _INV_IX
     from src.mulkiya.patterns import attach_pattern_family
 
     if _ART is None:
-        _ART = joblib.load(MODEL_PATH)
+        _BASE_ART = joblib.load(MODEL_PATH)
+        _ART = _BASE_ART
+        if LIVE_ON:
+            from .live_model import load_saved
+
+            live = load_saved()
+            if live is not None:
+                _ART = live
     if _SOLD is None:
         sold = pd.read_parquet(DATA_DIR / "sold.parquet")
         sold["sale_date"] = pd.to_datetime(sold["sale_date"])
@@ -85,6 +97,26 @@ def load_artifacts():
         _INV = attach_pattern_family(pd.read_parquet(INV_PATH))
         _INV_IX = _build_plate_index(_INV)
     return _ART, _SOLD, _INV
+
+
+def base_artifacts():
+    """The plain auction model, the sold book and the stock: what our model is retrained from."""
+    load_artifacts()
+    return (_BASE_ART or _ART), _SOLD, _INV
+
+
+def use_live(art: dict) -> None:
+    """Make a freshly retrained live model the one every estimate uses, from the next estimate on."""
+    global _ART
+    load_artifacts()
+    _ART = art
+    _ESTIMATE_CACHE.clear()
+
+
+def live_info() -> dict | None:
+    """When our model last learnt and how it checked out, or None while the plain auction model is in use."""
+    art = _ART
+    return dict(art["live"]) if isinstance(art, dict) and isinstance(art.get("live"), dict) else None
 
 
 # Hand-entered sales until ITC sends a feed. Kept beside the sold book, not inside it.
@@ -212,12 +244,22 @@ def _feature_row(number, plate_type: str, category_id: int, art: dict) -> tuple[
     n = int(plate_str_safe(number))
     feats["distinction_code"] = int(dmap.get(str(n), dmap.get(n, 0)))
     feats["months_from_start"] = int(art["max_months"])
-    row = pd.DataFrame([{k: feats[k] for k in FEATURE_COLUMNS}])
+    cols = art.get("features") or FEATURE_COLUMNS
+    if "mkt" in cols:
+        # our model reads the marketplace through the same marketplace model it learnt with
+        from . import market_model
+
+        mkt = market_model.reading(n, plate_type, category_id, art=art.get("market"))
+        if mkt is not None:
+            feats["mkt"] = mkt
+        else:
+            cols = FEATURE_COLUMNS  # no reading: the plain auction model prices it
+    row = pd.DataFrame([{k: feats[k] for k in cols}])
     return row, feats
 
 
 def _predict_quantiles(row: pd.DataFrame, art: dict, n_digits: int) -> dict[str, float]:
-    bank = art["models"]
+    bank = art["models"] if ("mkt" in row.columns or "base_models" not in art) else art["base_models"]
     models = bank.get(_bucket(n_digits), bank["all"]) if "all" in bank else bank
     out = {}
     for name in ("p10", "p50", "p90"):
@@ -1125,6 +1167,26 @@ def _strong_premium_pattern(feats: dict) -> bool:
     )
 
 
+# A 5-digit shape (XXYZY, XYYXY, ...) that sold this often at premium auctions is priced from those sales by the
+# model, not by the general-lot rule. Only shapes of three digits or fewer: plain-looking plates keep the rule.
+PREMIUM_SHAPE_MIN = 10
+_SHAPES: dict[int, Counter] = {}
+
+
+def _shape_sales(signature: str) -> int:
+    """How many private 5-digit plates of this shape are in the premium sold book."""
+    sold = _SOLD
+    if sold is None:
+        return 0
+    counts = _SHAPES.get(id(sold))
+    if counts is None:
+        five = sold[(sold["plate_type"] == "private") & (sold["n_digits"] == 5)]
+        counts = Counter(five["signature"].astype(str))
+        _SHAPES.clear()
+        _SHAPES[id(sold)] = counts
+    return int(counts.get(str(signature), 0))
+
+
 def _is_premium_lot(feats: dict, listing: dict, plate_type: str) -> bool:
     """
     Premium workbook lots vs ordinary 5-digit general-auction plates.
@@ -1132,8 +1194,10 @@ def _is_premium_lot(feats: dict, listing: dict, plate_type: str) -> bool:
     Being in the distinctive-pattern inventory is not enough: many of those
     5-digit templates still sell on the general live auction for a few thousand.
     Premium prices are for short plates, numbers that actually sold in the
-    premium file, or patterns that only appear as expensive lots (repdigits,
-    round numbers, full sequences).
+    premium file, patterns that only appear as expensive lots (repdigits,
+    round numbers, full sequences), and 5-digit shapes of three digits or fewer
+    that keep selling at premium auctions (PREMIUM_SHAPE_MIN sales or more):
+    those are priced from those sales, which the general-lot rule never read.
     """
     if plate_type == "classic":
         return True
@@ -1141,7 +1205,13 @@ def _is_premium_lot(feats: dict, listing: dict, plate_type: str) -> bool:
         return True
     if listing.get("sold_history"):
         return True
-    return _strong_premium_pattern(feats)
+    if _strong_premium_pattern(feats):
+        return True
+    return (
+        plate_type == "private"
+        and int(feats.get("unique_digits") or 9) <= 3
+        and _shape_sales(str(feats.get("signature") or "")) >= PREMIUM_SHAPE_MIN
+    )
 
 
 REFERENCE_CATEGORY = 15

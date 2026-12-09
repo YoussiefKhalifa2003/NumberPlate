@@ -10,10 +10,12 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
   <link rel="stylesheet" href="/static/styles.css?v=s1111" />
-  <link rel="stylesheet" href="/static/theme.css?v=s1111" />
-  <link rel="stylesheet" href="/static/assistant.css?v=s1115" />
+  <link rel="stylesheet" href="/static/theme.css?v=viz5k23" />
+  <link rel="stylesheet" href="/static/assistant.css?v=s1115yp" />
   <link rel="stylesheet" href="/static/account.css?v=fx1" />
-  <link rel="stylesheet" href="/static/marketplace.css?v=mk9" />
+  <link rel="stylesheet" href="/static/marketplace.css?v=mk12" />
+  <link rel="stylesheet" href="/static/estimate.css?v=e3xp" />
+  <link rel="stylesheet" href="/static/laptop.css?v=l1" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -493,6 +495,7 @@
             <label class="mk-src-switch" id="mk-src-wrap" hidden>
               <span class="mk-switch"><input id="mk-sources" type="checkbox" role="switch" /><i aria-hidden="true"></i><em data-i18n="mk_sources">Sources</em></span>
             </label>
+            <p class="mk-model" id="mk-model" hidden><i aria-hidden="true"></i><span id="mk-model-text"></span></p>
             <p class="mk-live" id="mk-live" aria-live="polite"><i class="mk-dot" aria-hidden="true"></i><span id="mk-live-text" data-i18n="mk_live">Live</span></p>
           </div>
         </div>
@@ -1008,8 +1011,7 @@
     <section id="panel-value" class="panel">
       <h1 class="page-title" data-i18n="tab_estimate">Estimate</h1>
       <p class="lede" data-i18n="lede_estimate">
-        Enter a plate. Distinctive numbers are priced from premium auctions.
-        Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams.
+        Type a plate. Your price joins our auction model and the live marketplace; social media joins once it is connected.
       </p>
 
       <div class="estimate-stage">
@@ -1064,64 +1066,66 @@
       </div>
 
       <aside class="stage-aside">
-        <div id="status-banner" class="status" hidden></div>
         <div id="result" class="result">
-          <aside class="slip is-idle">
-            <p class="slip-head" data-i18n="slip_head">Estimate</p>
-            <p class="slip-wait" id="slip-wait" data-i18n="slip_wait">Type a number on the plate, then press Estimate.</p>
-            <ul class="desk-points" id="desk-points">
-              <li data-i18n="desk_1">Distinctive plates follow the premium auction file.</li>
-              <li data-i18n="desk_2">Ordinary 5-digit plates are priced like general lots, usually a few thousand dirhams.</li>
-              <li data-i18n="desk_3">You get a mid price and a low to high band, not a single number.</li>
-              <li data-i18n="desk_4">The file mixes live (in the room) and online sales.</li>
-              <li data-i18n="desk_5">For rare plates (1–2 digits, motorcycles), trust the range, not the mid.</li>
-            </ul>
+          <aside class="slip yp is-idle" aria-live="polite">
+            <p class="slip-head"><span data-i18n="yp_head">Your price</span><span class="yp-agree" id="yp-agree" hidden></span></p>
+            <div class="yp-idle" id="slip-wait">
+              <p class="yp-idle-t" data-i18n="yp_idle">Type a plate, then press Estimate. One price from three sources.</p>
+              <ul class="yp-idle-src" aria-hidden="true">
+                <li class="is-model"><i></i><span data-i18n="tp_model">Our model</span></li>
+                <li class="is-market"><i></i><span data-i18n="tp_market">Marketplace</span></li>
+                <li class="is-social"><i></i><span data-i18n="tp_social">Social media</span></li>
+              </ul>
+            </div>
             <p class="slip-id" id="slip-id"></p>
-            <p class="money">
-              <span id="slip-mid"></span>
-              <button type="button" class="qmark" data-i18n-aria="mid_tip">
-                <span aria-hidden="true">?</span>
-                <span class="qmark-pop" role="tooltip" data-i18n="mid_tip">The middle estimate. A model trained on premium auction sales, blended with similar plates that sold. It is not a bid.</span>
-              </button>
-            </p>
-            <div id="slip-asof" class="asof" hidden></div>
-            <div id="slip-forecast" class="forecast" hidden></div>
-            <p class="range">
-              <span id="slip-range"></span>
-              <button type="button" class="qmark" data-i18n-aria="range_tip">
-                <span aria-hidden="true">?</span>
-                <span class="qmark-pop" role="tooltip" data-i18n="range_tip">The low and the high around that middle, from the same model and the same similar sales. On a rare plate, use this band, not only the middle.</span>
-              </button>
-            </p>
-            <p class="conf" id="slip-conf"></p>
-            <p class="caveat" id="slip-caveat"></p>
-            <p class="note" id="slip-note"></p>
+            <p class="money"><span id="slip-mid"></span></p>
+            <p class="range"><span class="yp-range-k" data-i18n="yp_range">Your range</span><span id="slip-range"></span></p>
+            <div class="yp-bar" id="yp-bar" aria-hidden="true"></div>
+            <ul class="yp-src" id="yp-src"></ul>
           </aside>
         </div>
       </aside>
       </div>
 
       <section id="three-prices" class="three-prices" hidden aria-labelledby="tp-title">
-        <h2 id="tp-title" data-i18n="tp_title">Three prices</h2>
+        <div class="tp-head">
+          <h2 id="tp-title" data-i18n="tp_title">Three sources</h2>
+          <p class="tp-lead" data-i18n="tp_lead">Each source counts by how sure it is.</p>
+        </div>
         <div class="tp-grid">
-          <article class="tp-card is-model">
-            <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_model">Estimate</span></p>
+          <article class="tp-card is-model" id="tp-model">
+            <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_model">Our model</span><em class="tp-tag" id="tp-model-tag"></em></p>
             <p class="tp-v" id="tp-model-v">—</p>
+            <p class="tp-range" id="tp-model-range"></p>
             <p class="tp-sub" id="tp-model-sub"></p>
+            <p class="tp-foot" id="tp-model-foot"></p>
           </article>
           <article class="tp-card is-market" id="tp-market">
             <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_market">Marketplace</span><em class="tp-tag" data-i18n="tp_asking">Asking</em></p>
             <p class="tp-v" id="tp-market-v">—</p>
+            <p class="tp-range" id="tp-market-range"></p>
             <p class="tp-sub" id="tp-market-sub"></p>
+            <p class="tp-foot" id="tp-market-foot"></p>
           </article>
-          <article class="tp-card is-social is-pending">
-            <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_social">Social media</span></p>
-            <p class="tp-v" data-i18n="tp_social_none">No data yet</p>
-            <p class="tp-sub" data-i18n="tp_social_sub">Social listening is being connected.</p>
+          <article class="tp-card is-social is-pending" id="tp-social">
+            <p class="tp-k"><i class="tp-key" aria-hidden="true"></i><span data-i18n="tp_social">Social media</span><em class="tp-tag" data-i18n="tp_pending">Pending</em></p>
+            <p class="tp-v" data-i18n="tp_social_none">Not connected yet</p>
+            <p class="tp-range">&nbsp;</p>
+            <p class="tp-sub" data-i18n="tp_social_sub">Joins your price when social listening is connected.</p>
           </article>
         </div>
-        <div class="tp-axis" id="tp-axis" hidden aria-hidden="true"></div>
       </section>
+
+      <details id="model-notes" class="model-notes" hidden>
+        <summary><span data-i18n="mn_title">How our model priced it</span><span class="mn-conf" id="slip-conf"></span></summary>
+        <div class="mn-body">
+          <div id="status-banner" class="status" hidden></div>
+          <div id="slip-asof" class="asof" hidden></div>
+          <div id="slip-forecast" class="forecast" hidden></div>
+          <p class="caveat" id="slip-caveat"></p>
+          <p class="note" id="slip-note"></p>
+        </div>
+      </details>
 
       <section id="value-recent" class="value-recent" hidden>
         <h2 data-i18n="est_recent">Recent premium sales</h2>
@@ -1584,15 +1588,15 @@
   <!--plate-user-->
   <script src="/static/session.js?v=fx1"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=s1117"></script>
+  <script src="/static/i18n.js?v=s1117e2m2wpa"></script>
   <script src="/static/marks.js?v=app15"></script>
-  <script src="/static/charts.js?v=fx1"></script>
+  <script src="/static/charts.js?v=viz4"></script>
   <script src="/static/prefs.js?v=ai68"></script>
-  <script src="/static/app.js?v=s1116"></script>
+  <script src="/static/app.js?v=s1116v2e1y2k23xp"></script>
   <script src="/static/strategy.js?v=s1111"></script>
   <script src="/static/mulkiya.js?v=s1111"></script>
-  <script src="/static/marketplace.js?v=mk6"></script>
-  <script src="/static/assistant.js?v=s1116"></script>
+  <script src="/static/marketplace.js?v=mk8"></script>
+  <script src="/static/assistant.js?v=s1116ypa"></script>
   <script src="/static/account.js?v=fx1"></script>
   <script src="/static/ui.js?v=ui1"></script>
 </body>

@@ -1,36 +1,135 @@
 const Charts = (() => {
-  const PAPER_PALETTE = [
-    "#1f4e46",
-    "#3d5a80",
-    "#c45c26",
-    "#5b4b8a",
-    "#2f6f4e",
-    "#8a4a3b",
-    "#2c6a7a",
-    "#6b5344",
-    "#4a6fa5",
-    "#7a3e5c",
-  ];
-  const DASH_PALETTE = [
-    "#3b82f6",
-    "#22c55e",
-    "#a78bfa",
-    "#eab308",
-    "#22d3ee",
-    "#f97316",
-    "#f43f5e",
-    "#38bdf8",
-    "#84cc16",
-    "#818cf8",
-  ];
+  /* Chart colours come from the --viz-* tokens in theme.css (one place, a day and a night
+     step for each). These fallbacks are the same validated values, used only if the CSS is missing. */
+  const FALLBACK = {
+    day: {
+      cat: ["#1d8e73", "#bc8930", "#91529b", "#c65d36", "#2a93b6", "#6d9137", "#4370b2", "#cd677d"],
+      ord: ["#024939", "#046450", "#168369", "#439d84", "#6bb8a0"],
+      other: "#a9b3b0", accent: "#bc8930", accentInk: "#1c1407", track: "#edf2f0", grid: "#e7ecea", axis: "#c5cecb",
+      ink: "#0e1a17", ink2: "#3c4a46", muted: "#5e6b68", surface: "#ffffff", up: "#1f8a68", down: "#c43d3d",
+    },
+    night: {
+      cat: ["#31aa8c", "#ba8a36", "#a96bb3", "#d26b46", "#35a0c4", "#779a45", "#638dcc", "#d26f83"],
+      ord: ["#8beacd", "#59ccac", "#33ac8d", "#238a71", "#136a55"],
+      other: "#4f5a69", accent: "#d9b45f", accentInk: "#15110a", track: "#1b2330", grid: "#222b37", axis: "#364250",
+      ink: "#e8eef6", ink2: "#c3cdd9", muted: "#8e9bab", surface: "#121821", up: "#6fe0b7", down: "#f08a8a",
+    },
+  };
+  const KIND_ORDER = ["private", "classic", "motorcycle"];
+  const CHANNEL_ORDER = ["live", "electronic"];
+  const MAX_SERIES = 8; // categorical slots; past this, series fold into "Other"
 
   function isDash() {
     return document.documentElement.classList.contains("market-night")
       || document.body.classList.contains("market-night");
   }
 
+  /** Every chart colour, read from the tokens at draw time so day and night each get their own steps. */
+  function viz() {
+    const fb = isDash() ? FALLBACK.night : FALLBACK.day;
+    let cs = null;
+    try {
+      cs = getComputedStyle(document.documentElement);
+    } catch (e) {
+      cs = null;
+    }
+    const v = (name, fallback) => {
+      const got = cs ? cs.getPropertyValue(name).trim() : "";
+      return got || fallback;
+    };
+    return {
+      cat: fb.cat.map((hex, i) => v(`--viz-${i + 1}`, hex)),
+      ord: fb.ord.map((hex, i) => v(`--viz-ord-${i + 1}`, hex)),
+      other: v("--viz-other", fb.other),
+      accent: v("--viz-accent", fb.accent),
+      accentInk: v("--viz-accent-ink", fb.accentInk),
+      track: v("--viz-track", fb.track),
+      grid: v("--viz-grid", fb.grid),
+      axis: v("--viz-axis", fb.axis),
+      ink: v("--viz-ink", fb.ink),
+      ink2: v("--viz-ink-2", fb.ink2),
+      muted: v("--viz-muted", fb.muted),
+      surface: v("--viz-surface", fb.surface),
+      up: v("--viz-up", fb.up),
+      down: v("--viz-down", fb.down),
+    };
+  }
+
   function palette() {
-    return isDash() ? DASH_PALETTE : PAPER_PALETTE;
+    return viz().cat;
+  }
+
+  /**
+   * The colour of one series, by what it is rather than where it lands, so "5 digits" or
+   * "Classic" is the same colour on every chart and a filter never repaints the survivors.
+   * group: "digits" (ordinal emerald), "kind" and "channel" (fixed slots), anything else
+   * (slot by position, never cycled). "other" is always the neutral.
+   */
+  function seriesColor(group, id, index) {
+    const t = viz();
+    const key = String(id == null ? "" : id);
+    if (key === "other" || key === "none") return t.other;
+    if (group === "digits") {
+      const d = parseInt(key, 10);
+      return Number.isFinite(d) ? t.ord[Math.min(Math.max(d, 1), 5) - 1] : t.other;
+    }
+    if (group === "kind") {
+      const i = KIND_ORDER.indexOf(key);
+      return i >= 0 ? t.cat[i] : t.other;
+    }
+    if (group === "channel") {
+      const i = CHANNEL_ORDER.indexOf(key);
+      return i >= 0 ? t.cat[i] : t.other;
+    }
+    const i = Number(index);
+    return Number.isFinite(i) && i >= 0 && i < t.cat.length ? t.cat[i] : t.other;
+  }
+
+  /** Older years step through the emerald ramp; the latest year is the accent. */
+  function yearColors(years) {
+    const t = viz();
+    const n = (years || []).length;
+    return (years || []).map((_, i) => {
+      if (i === n - 1) return t.accent;
+      if (n <= 2) return t.ord[2];
+      // spread the earlier years from the light end (oldest) toward the dark end
+      const steps = [4, 3, 2, 1, 0];
+      const pick = Math.round((i / Math.max(n - 2, 1)) * (steps.length - 2));
+      return t.ord[steps[Math.min(pick, steps.length - 1)]];
+    });
+  }
+
+  /**
+   * Keep at most MAX_SERIES named series; the smallest of the rest join "Other".
+   * Colours then follow the kept series in their original order.
+   */
+  function foldSeries(data, max = MAX_SERIES) {
+    if (!data || !Array.isArray(data.keys)) return data;
+    const named = data.keys.filter((k) => String(k.id) !== "other");
+    if (named.length <= max) return data;
+    const rank = named.slice().sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0));
+    const keep = new Set(rank.slice(0, max).map((k) => String(k.id)));
+    const folded = new Set(named.filter((k) => !keep.has(String(k.id))).map((k) => String(k.id)));
+    const merge = (bag) => {
+      const out = {};
+      Object.entries(bag || {}).forEach(([id, val]) => {
+        const target = folded.has(String(id)) ? "other" : id;
+        out[target] = (Number(out[target]) || 0) + (Number(val) || 0);
+      });
+      return out;
+    };
+    const otherTotal = data.keys
+      .filter((k) => String(k.id) === "other" || folded.has(String(k.id)))
+      .reduce((s, k) => s + (Number(k.total) || 0), 0);
+    const existingOther = data.keys.find((k) => String(k.id) === "other");
+    const keys = data.keys.filter((k) => keep.has(String(k.id)));
+    const otherWord = typeof I18n !== "undefined" ? I18n.t("other") : "Other";
+    keys.push({ ...(existingOther || {}), id: "other", label: existingOther ? existingOther.label : otherWord, total: otherTotal });
+    return {
+      ...data,
+      keys,
+      points: (data.points || []).map((p) => ({ ...p, inc_value: merge(p.inc_value), inc_n: merge(p.inc_n) })),
+    };
   }
 
   function clear(mount) {
@@ -371,9 +470,13 @@ const Charts = (() => {
 
   function stackedCols(mount, data, opts = {}) {
     const hidden = opts.hidden || new Set();
+    const ordinal = opts.group === "digits";
+    // Ordered groups stack in their own order (1 digit at the base); the rest stack largest first.
     const keys = (data.keys || [])
       .filter((k) => !hidden.has(k.id))
-      .sort((a, b) => (b.total || 0) - (a.total || 0));
+      .sort((a, b) =>
+        ordinal ? (Number(a.id) || 99) - (Number(b.id) || 99) : (b.total || 0) - (a.total || 0)
+      );
     const field = opts.metric === "n" ? "inc_n" : "inc_value";
     const nField = "inc_n";
     const fmt = opts.metric === "n" ? count : moneyShort;
@@ -385,13 +488,12 @@ const Charts = (() => {
       return;
     }
     const focus = opts.focus || null;
-    const colorOf = (id) => {
-      const idx = (data.keys || []).findIndex((k) => k.id === id);
-      return palette()[(idx < 0 ? 0 : idx) % palette().length];
-    };
+    const named = (data.keys || []).filter((k) => String(k.id) !== "other");
+    const colorOf = (id) => seriesColor(opts.group, id, named.findIndex((k) => k.id === id));
     const totalOf = (p) => keys.reduce((s, k) => s + Number((p[field] || {})[k.id] || 0), 0);
     const nOf = (p) => keys.reduce((s, k) => s + Number((p[nField] || {})[k.id] || 0), 0);
-    const maxV = Math.max(1, ...pts.map(totalOf));
+    const scale = niceScale(Math.max(1, ...pts.map(totalOf)), 4);
+    const maxV = scale.max;
 
     // All-years still names every month. The year sits under January.
     const namedMonths = data.grain === "month" && pts.length > 14;
@@ -452,6 +554,7 @@ const Charts = (() => {
             head: data.grain === "month" ? `${p.label} ${p.year}` : p.label,
             total: fmt(total),
             sub: opts.metric === "n" ? "" : sales(n),
+            // Listed top to bottom, the way the stack reads.
             rows: keys
               .map((k) => {
                 const v = Number((p[field] || {})[k.id] || 0);
@@ -459,7 +562,8 @@ const Charts = (() => {
                 if (!v && !kn) return null;
                 return { swatch: colorOf(k.id), label: k.label, value: fmt(v) };
               })
-              .filter(Boolean),
+              .filter(Boolean)
+              .reverse(),
             hint: drill
               ? (typeof I18n !== "undefined" ? I18n.t("chart_open_month") : "Click to open this month")
               : (typeof I18n !== "undefined" ? I18n.t("chart_hold_col") : "Click to hold this column"),
@@ -555,7 +659,7 @@ const Charts = (() => {
     const cx = 100;
     const cy = 100;
     const r = 88;
-    const r0 = 54;
+    const r0 = 62; // a thinner ring reads lighter than a thick disc
     const idOf = (row) => row.id || row.label;
     const picked = items.find((row) => opts.active && opts.active !== "all" && idOf(row) === opts.active) || null;
     const wrap = node("div", `pie-wrap${picked ? " has-pick" : ""}`);
@@ -574,7 +678,7 @@ const Charts = (() => {
       angle = a1;
       const on = Boolean(picked && idOf(picked) === idOf(row));
       const off = Boolean(picked && !on);
-      const color = row.color || palette()[i % palette().length];
+      const color = row.color || seriesColor(opts.group || null, idOf(row), i);
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.style.transition = "opacity 180ms ease";
       const outer = on ? r + 4 : r;
@@ -588,8 +692,10 @@ const Charts = (() => {
         path.setAttribute("d", donutPath(cx, cy, outer, r0, a0, a1));
       }
       path.setAttribute("fill", color);
-      path.setAttribute("stroke", on ? (isDash() ? "#93a0b0" : "#12151c") : (isDash() ? "#151b24" : "#ffffff"));
-      path.setAttribute("stroke-width", on ? "2.4" : "1.5");
+      // A 2px gap in the card colour between slices; the pick shows by moving out, not by an outline.
+      path.setAttribute("stroke", viz().surface);
+      path.setAttribute("stroke-width", "2");
+      path.setAttribute("stroke-linejoin", "round");
       path.setAttribute("opacity", off ? "0.18" : "1");
       if (on) {
         const [tx, ty] = polar(0, 0, 5, (a0 + a1) / 2);
@@ -655,7 +761,7 @@ const Charts = (() => {
       const li = node("li", `pie-item${on ? " is-on" : ""}${off ? " is-off" : ""}`);
       li.setAttribute("aria-pressed", on ? "true" : "false");
       const swatch = node("span", "swatch");
-      swatch.style.background = row.color || palette()[i % palette().length];
+      swatch.style.background = row.color || seriesColor(opts.group || null, idOf(row), i);
       li.appendChild(swatch);
       const copy = node("span", "pie-copy");
       copy.appendChild(node("strong", null, row.label));
@@ -758,7 +864,7 @@ const Charts = (() => {
         cell.type = "button";
         const t = Number(c.total) || 0;
         const heat = t ? 0.08 + 0.82 * (t / max) : 0;
-        cell.style.background = t ? `rgba(159, 29, 22, ${heat})` : "rgba(42,33,24,0.06)";
+        cell.style.background = t ? `color-mix(in srgb, var(--viz-1) ${Math.round(heat * 100)}%, var(--viz-track))` : "var(--viz-track)";
         row.appendChild(cell);
         hits.push({ el: cell, c, y, m, t });
       }
@@ -790,7 +896,7 @@ const Charts = (() => {
     items.forEach((row, i) => {
       const n = i === items.length - 1 ? Math.max(0, 100 - used) : Math.max(0, Math.round((row.n / total) * 100));
       used += n;
-      const color = row.color || palette()[i % palette().length];
+      const color = row.color || seriesColor(null, null, i);
       const id = String(row.id || row.label);
       for (let k = 0; k < n; k += 1) cells.push({ color, row, id });
     });
@@ -830,8 +936,8 @@ const Charts = (() => {
       const cell = node("button", "mosaic-cell");
       cell.type = "button";
       cell.style.flexGrow = String(Math.max(Number(row.total) || 1, 1));
-      cell.style.background = palette()[i % palette().length];
-      cell.style.color = "#f6edd8";
+      cell.style.background = seriesColor(null, null, i);
+      cell.style.color = "#ffffff";
       if (Number(row.total) / all > 0.06) cell.appendChild(node("strong", null, row.label));
       wrap.appendChild(cell);
     });
@@ -935,7 +1041,7 @@ const Charts = (() => {
         x2: 92,
         y1,
         y2,
-        stroke: palette()[i % palette().length],
+        stroke: seriesColor(null, null, i),
         "stroke-width": 1.8,
       });
       svg.appendChild(hit);
@@ -1013,13 +1119,13 @@ const Charts = (() => {
       svgEl("polyline", {
         points: xy.map((p) => `${p.x},${p.y}`).join(" "),
         fill: "none",
-        stroke: isDash() ? "#5ee0c4" : "#1f4e46",
+        stroke: viz().cat[0],
         "stroke-width": 2,
       })
     );
     const dots = [];
     xy.forEach((p) => {
-      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: isDash() ? "#5ee0c4" : "#1f4e46", opacity: 0 });
+      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: viz().cat[0], opacity: 0 });
       const hit = svgEl("circle", { cx: p.x, cy: p.y, r: 10, fill: "transparent" });
       hit.style.cursor = "pointer";
       svg.appendChild(vis);
@@ -1071,7 +1177,7 @@ const Charts = (() => {
         y1: y(0),
         x2: x(100),
         y2: y(100),
-        stroke: "#5c4d3a",
+        stroke: viz().muted,
         "stroke-dasharray": "3 4",
         opacity: 0.5,
       })
@@ -1080,13 +1186,13 @@ const Charts = (() => {
       svgEl("polyline", {
         points: pts.map((p) => `${x(p.p)},${y(p.share)}`).join(" "),
         fill: "none",
-        stroke: isDash() ? "#5ee0c4" : "#1f4e46",
+        stroke: viz().cat[0],
         "stroke-width": 2,
       })
     );
     const dots = [];
     pts.forEach((p) => {
-      const vis = svgEl("circle", { cx: x(p.p), cy: y(p.share), r: 3, fill: isDash() ? "#5ee0c4" : "#1f4e46", opacity: 0 });
+      const vis = svgEl("circle", { cx: x(p.p), cy: y(p.share), r: 3, fill: viz().cat[0], opacity: 0 });
       const hit = svgEl("circle", { cx: x(p.p), cy: y(p.share), r: 9, fill: "transparent" });
       hit.style.cursor = "pointer";
       svg.appendChild(vis);
@@ -1169,7 +1275,7 @@ const Charts = (() => {
       keys.forEach((k, i) => {
         const t = node("span", "pair-track");
         const f = node("span", "pair-fill");
-        f.style.background = k.color || palette()[i % palette().length];
+        f.style.background = k.color || seriesColor(null, null, i);
         f.style.width = `${((Number(row[k.id]) || 0) / max) * 100}%`;
         t.appendChild(f);
         tracks.appendChild(t);
@@ -1189,7 +1295,7 @@ const Charts = (() => {
         html: () => ({
           head: row.label,
           rows: keys.map((k, ki) => ({
-            swatch: k.color || palette()[ki % palette().length],
+            swatch: k.color || seriesColor(null, null, ki),
             label: k.label,
             value: fmt(row[k.id]),
           })),
@@ -1249,7 +1355,7 @@ const Charts = (() => {
       const r = 7 + (Math.sqrt(Number(row.size) || 1) / Math.sqrt(maxS)) * 16;
       d.style.width = `${r}px`;
       d.style.height = `${r}px`;
-      d.style.background = palette()[i % palette().length];
+      d.style.background = seriesColor(null, null, i);
       plot.appendChild(d);
     });
     const axis = node("div", "scatter-axis");
@@ -1298,7 +1404,7 @@ const Charts = (() => {
         const y = 10 + ((ranks[i][k.id] || keys.length) - 1) * 22;
         return { x, y, p };
       });
-      const color = palette()[ki % palette().length];
+      const color = seriesColor(null, null, ki);
       const vis = svgEl("polyline", {
         points: line.map((p) => `${p.x},${p.y}`).join(" "),
         fill: "none",
@@ -1332,7 +1438,7 @@ const Charts = (() => {
         x,
         y: h - 2,
         "text-anchor": "middle",
-        fill: "#5c4d3a",
+        fill: viz().muted,
         "font-size": 10,
         "font-family": "IBM Plex Mono, monospace",
       });
@@ -1387,20 +1493,20 @@ const Charts = (() => {
     svg.appendChild(
       svgEl("polygon", {
         points: `${xy[0].x},${h - pad} ${xy.map((p) => `${p.x},${p.y}`).join(" ")} ${xy[xy.length - 1].x},${h - pad}`,
-        fill: "rgba(159,29,22,0.18)",
+        fill: viz().cat[0], "fill-opacity": 0.12,
       })
     );
     svg.appendChild(
       svgEl("polyline", {
         points: xy.map((p) => `${p.x},${p.y}`).join(" "),
         fill: "none",
-        stroke: isDash() ? "#5ee0c4" : "#1f4e46",
+        stroke: viz().cat[0],
         "stroke-width": 2,
       })
     );
     const dots = [];
     xy.forEach((p) => {
-      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: isDash() ? "#5ee0c4" : "#1f4e46", opacity: 0 });
+      const vis = svgEl("circle", { cx: p.x, cy: p.y, r: 3, fill: viz().cat[0], opacity: 0 });
       const hit = svgEl("circle", { cx: p.x, cy: p.y, r: 9, fill: "transparent" });
       hit.style.cursor = "pointer";
       svg.appendChild(vis);
@@ -1529,7 +1635,7 @@ const Charts = (() => {
           cy: 36,
           r: 28,
           fill: "none",
-          stroke: "rgba(42,33,24,0.12)",
+          stroke: viz().track,
           "stroke-width": 6,
         })
       );
@@ -1540,7 +1646,7 @@ const Charts = (() => {
           cy: 36,
           r: 28,
           fill: "none",
-          stroke: palette()[i % palette().length],
+          stroke: seriesColor(null, null, i),
           "stroke-width": 6,
           "stroke-dasharray": `${(pct / 100) * c} ${c}`,
           "stroke-linecap": "round",
@@ -1591,8 +1697,8 @@ const Charts = (() => {
         cell.type = "button";
         const n = Number(hit.n) || 0;
         const heat = n ? 0.08 + 0.82 * (n / max) : 0;
-        cell.style.background = n ? `rgba(159, 29, 22, ${heat})` : "rgba(42,33,24,0.05)";
-        cell.style.color = heat > 0.45 ? "#f6edd8" : "#2a2118";
+        cell.style.background = n ? `color-mix(in srgb, var(--viz-1) ${Math.round(heat * 100)}%, var(--viz-track))` : "var(--viz-track)";
+        cell.style.color = heat > 0.7 && !isDash() ? "#ffffff" : viz().ink;
         cell.textContent = n ? count(n) : "";
         line.appendChild(cell);
         hits.push({ el: cell, r, c, hit, n });
@@ -1631,33 +1737,28 @@ const Charts = (() => {
     const xOf = (i) => padL + (i / span) * (w - padL - padR);
     const yOf = (v) => padT + (1 - (Number(v) || 0) / max) * (h - padT - padB);
     const xy = items.map((p, i) => ({ x: xOf(i), y: yOf(p.n), p }));
-    const stroke = isDash() ? "#5ee0c4" : "#1f4e46";
-    const peak = isDash() ? "#ffb020" : "#e3941a";
-    const grid = isDash() ? "rgba(255,255,255,0.09)" : "rgba(31,78,70,0.1)";
-    const ink = isDash() ? "#9fb0c8" : "#7a8783";
-    const gid = "moveFill" + Math.random().toString(36).slice(2, 8);
+    const t = viz();
+    const stroke = t.cat[0];
+    const peak = t.accent;
+    const grid = t.grid;
+    const ink = t.muted;
     const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, class: "move-line", preserveAspectRatio: "xMidYMid meet" });
-    const defs = svgEl("defs", {});
-    const grad = svgEl("linearGradient", { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 });
-    grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": stroke, "stop-opacity": isDash() ? 0.32 : 0.22 }));
-    grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": stroke, "stop-opacity": 0 }));
-    defs.appendChild(grad);
-    svg.appendChild(defs);
     [0, 1].forEach((step) => {
       const y = yOf(max * step);
-      svg.appendChild(svgEl("line", { x1: padL, x2: w - padR, y1: y, y2: y, stroke: grid, "stroke-width": 1 }));
+      svg.appendChild(svgEl("line", { x1: padL, x2: w - padR, y1: y, y2: y, stroke: step === 0 ? t.axis : grid, "stroke-width": 1 }));
       const lab = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", class: "move-axis" });
       lab.textContent = count(Math.round(max * step));
       svg.appendChild(lab);
     });
+    // A flat wash of the line's colour under it, not a gradient.
     const area = `${xy[0].x},${yOf(0)} ${xy.map((p) => `${p.x},${p.y}`).join(" ")} ${xy[xy.length - 1].x},${yOf(0)}`;
-    svg.appendChild(svgEl("polygon", { points: area, fill: `url(#${gid})` }));
+    svg.appendChild(svgEl("polygon", { points: area, fill: stroke, "fill-opacity": isDash() ? 0.14 : 0.1 }));
     svg.appendChild(
       svgEl("polyline", {
         points: xy.map((p) => `${p.x},${p.y}`).join(" "),
         fill: "none",
         stroke,
-        "stroke-width": 2.25,
+        "stroke-width": 2,
         "stroke-linejoin": "round",
         "stroke-linecap": "round",
       })
@@ -1665,19 +1766,13 @@ const Charts = (() => {
     const hits = [];
     xy.forEach((p) => {
       const hot = Boolean(p.p.peak);
-      if (hot) {
-        const halo = svgEl("circle", { cx: p.x, cy: p.y, r: 7, fill: "none", stroke: peak, "stroke-width": 2, class: "move-pulse" });
-        halo.appendChild(svgEl("animate", { attributeName: "r", values: "7;16;7", dur: "1.3s", repeatCount: "indefinite" }));
-        halo.appendChild(svgEl("animate", { attributeName: "opacity", values: "0.85;0;0.85", dur: "1.3s", repeatCount: "indefinite" }));
-        svg.appendChild(halo);
-      }
       const dot = svgEl("circle", {
         cx: p.x,
         cy: p.y,
-        r: hot ? 5.5 : 3.2,
+        r: hot ? 5.5 : dense ? 3 : 4,
         fill: hot ? peak : stroke,
-        stroke: isDash() ? "#0e1726" : "#fff",
-        "stroke-width": hot ? 2 : 1.4,
+        stroke: t.surface,
+        "stroke-width": 2,
       });
       svg.appendChild(dot);
       if (hot && opts.peakLabel) {
@@ -1707,8 +1802,8 @@ const Charts = (() => {
       hits.push({ hit, row: p.p });
     });
     svg.querySelectorAll(".move-axis").forEach((el) => el.setAttribute("fill", ink));
-    svg.querySelectorAll(".move-value").forEach((el) => el.setAttribute("fill", isDash() ? "#dbe6f5" : "#33413c"));
-    svg.querySelectorAll(".move-peak").forEach((el) => el.setAttribute("fill", isDash() ? "#0e1726" : "#fff"));
+    svg.querySelectorAll(".move-value").forEach((el) => el.setAttribute("fill", t.ink2));
+    svg.querySelectorAll(".move-peak").forEach((el) => el.setAttribute("fill", t.accentInk));
     const wrap = node("div", "move-line-wrap");
     wrap.appendChild(svg);
     clear(mount).appendChild(wrap);
@@ -1765,12 +1860,39 @@ const Charts = (() => {
     });
   }
 
+  let measureCtx = null;
+  /** Width of a label as the chart draws it (Manrope 600), so axis text is fitted, not guessed. */
+  function textWidth(txt, size, weight = 600) {
+    try {
+      if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+      measureCtx.font = `${weight} ${size}px Manrope, "IBM Plex Sans", sans-serif`;
+      return measureCtx.measureText(String(txt || "")).width;
+    } catch (e) {
+      return String(txt || "").length * size * 0.6;
+    }
+  }
+
   function niceMax(n) {
     const v = Math.max(Number(n) || 0, 1);
     const p = Math.pow(10, Math.floor(Math.log10(v)));
     const m = v / p;
     const nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10;
     return nice * p;
+  }
+
+  /** A top for the axis made of `steps` clean steps (0 / 40m / 80m ...), never below the data. */
+  function niceScale(n, steps = 4) {
+    const v = Math.max(Number(n) || 0, 1);
+    const raw = v / steps;
+    const p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const m = raw / p;
+    const nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10;
+    let step = nice * p;
+    if (step * steps < v) step = (nice === 2.5 ? 5 : nice * 2) * p;
+    // whole numbers for small counts (a step of 2.5 sales reads oddly)
+    if (step < 1) step = 1;
+    else if (step % 1 !== 0) step = Math.ceil(step);
+    return { max: step * steps, step };
   }
 
   function shortCount(n) {
@@ -1802,51 +1924,60 @@ const Charts = (() => {
       empty(mount, opts.emptyText);
       return;
     }
+    // One axis only. An optional line rides the bars' own scale; there is never a second y-scale.
     const dual = Boolean(opts.dual) && items.some((row) => row.line != null);
-    const barMax = niceMax(Math.max(1, ...items.map((row) => Number(row.n) || 0)));
-    const lineMax = dual ? niceMax(Math.max(1, ...items.map((row) => Number(row.line) || 0))) : barMax;
+    const peakN = Math.max(1, ...items.map((row) => Number(row.n) || 0), ...(dual ? items.map((row) => Number(row.line) || 0) : []));
+    const scale = niceScale(peakN, 4);
+    const barMax = scale.max;
     const drawn = items.reduce((sum, row) => sum + (Number(row.n) || 0), 0);
     const total = Number(opts.totalN) > 0 ? Number(opts.totalN) : drawn;
-    const night = isDash();
-    const barTop = night ? "#7eecd4" : "#3fbfa6";
-    const barColor = night ? "#1f9d8a" : "#0f5e53";
-    const lineColor = night ? "#f4c26b" : "#c9a45c";
-    const grid = night ? "rgba(255,255,255,0.08)" : "rgba(15, 23, 42, 0.08)";
-    const ink = night ? "#9fb0c8" : "#94a3b8";
+    const t = viz();
+    const barColor = t.cat[0];
+    const lineColor = t.accent;
     const n = items.length;
     const dense = n >= 12;
     const W = Math.max(240, Math.round(mount.getBoundingClientRect().width) || 560);
-    const padL = 48;
-    const padR = dual ? 42 : 16;
+    const padL = 46;
+    const padR = 12;
     const plotW = W - padL - padR;
-    const slotGuess = plotW / Math.max(n, 1);
+    const slot = plotW / Math.max(n, 1);
     const parts = items.map((row) => axisParts(row.label));
     const coded = parts.some((p) => p.code);
-    const longest = Math.max(1, ...parts.map((p) => p.main.length));
-    const xFont = slotGuess < 22 ? 11 : 12;
-    const rotate = !coded && longest >= 5 && longest * xFont * 0.62 > slotGuess;
-    const padT = 16;
-    const padB = rotate ? 52 : coded ? 48 : 32;
-    const H = coded || rotate ? 248 : 232;
+    // Labels stay level: measured, a step smaller when slots are narrow, and clipped (full name in the tip) before any slant.
+    const widest = (size) => Math.max(0, ...parts.map((p) => textWidth(p.main, size)));
+    const xFont = widest(12) <= slot - 4 ? 12 : widest(11) <= slot - 4 ? 11 : 10;
+    const room = slot - 2;
+    // A label a little too wide is drawn whole and gently condensed to its slot; only a much wider one is clipped.
+    const clip = (txt) => {
+      const s = String(txt || "");
+      if (textWidth(s, xFont) <= room || textWidth(s, xFont) * 0.72 <= room) return s;
+      let cut = s;
+      while (cut.length > 1 && textWidth(cut + "…", xFont) > room) cut = cut.slice(0, -1);
+      return cut + "…";
+    };
+    const squeeze = (el, txt) => {
+      const w = textWidth(txt, xFont);
+      if (w > room && w * 0.72 <= room) {
+        el.setAttribute("textLength", String(Math.max(4, room)));
+        el.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      }
+    };
+    const padT = 18;
+    const padB = coded ? 46 : 30;
+    const H = coded ? 246 : 232;
     const plotH = H - padT - padB;
-    const slot = plotW / n;
-    const barW = Math.min(dense ? 26 : n <= 8 ? 52 : 44, Math.max(dense ? 12 : 18, slot * (dense ? 0.6 : 0.56)));
-    const dotR = dense ? 3.6 : 5.5;
-    const glowW = dense ? 5 : 8;
-    const lineW = dense ? 2.2 : 2.8;
-    const glowBlur = dense ? 2.2 : 3.6;
+    const barW = Math.min(dense ? 16 : 24, Math.max(8, slot * 0.56));
     const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const yBar = (v) => padT + (1 - (Number(v) || 0) / barMax) * plotH;
-    const yLine = (v) => padT + (1 - (Number(v) || 0) / lineMax) * plotH;
     const xAt = (i) => padL + (i + 0.5) * slot;
-    const gid = "cg" + Math.random().toString(36).slice(2, 8);
     const wrap = node("div", "combo-cols");
     wrap.style.setProperty("--combo-ar", `${W} / ${H}`);
     if (opts.barName || (dual && opts.lineName)) {
+      // One series: its name as a quiet caption, not a legend box.
       const legend = node("div", "combo-legend");
       if (opts.barName) {
         const bit = node("span", "combo-key");
-        bit.appendChild(node("i", "is-bar"));
+        if (dual) bit.appendChild(node("i", "is-bar"));
         bit.appendChild(document.createTextNode(opts.barName));
         legend.appendChild(bit);
       }
@@ -1863,44 +1994,19 @@ const Charts = (() => {
       viewBox: `0 0 ${W} ${H}`,
       preserveAspectRatio: "xMidYMid meet",
     });
-    const defs = svgEl("defs", {});
-    const filter = svgEl("filter", { id: gid, x: "-30%", y: "-30%", width: "160%", height: "160%" });
-    filter.appendChild(svgEl("feGaussianBlur", { stdDeviation: String(glowBlur), result: "b" }));
-    const merge = svgEl("feMerge", {});
-    merge.appendChild(svgEl("feMergeNode", { in: "b" }));
-    merge.appendChild(svgEl("feMergeNode", { in: "SourceGraphic" }));
-    filter.appendChild(merge);
-    defs.appendChild(filter);
-    const grad = svgEl("linearGradient", { id: `${gid}g`, x1: "0", y1: "0", x2: "0", y2: "1" });
-    grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": barTop }));
-    grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": barColor }));
-    defs.appendChild(grad);
-    svg.appendChild(defs);
     [1, 0.75, 0.5, 0.25].forEach((step) => {
       const y = padT + (1 - step) * plotH;
-      svg.appendChild(svgEl("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: grid, "stroke-width": 1 }));
+      svg.appendChild(svgEl("line", { x1: padL, x2: W - padR, y1: y, y2: y, stroke: t.grid, "stroke-width": 1 }));
       svg.appendChild(
         svgEl("text", {
           x: padL - 8,
           y: y + 4,
           "text-anchor": "end",
           class: "combo-axis",
-          fill: ink,
+          fill: t.muted,
           "font-size": "11",
         }, shortCount(Math.round(barMax * step)))
       );
-      if (dual) {
-        svg.appendChild(
-          svgEl("text", {
-            x: W - padR + 8,
-            y: y + 4,
-            "text-anchor": "start",
-            class: "combo-axis",
-            fill: lineColor,
-            "font-size": "11",
-          }, shortCount(Math.round(lineMax * step)))
-        );
-      }
     });
     const baseY = padT + plotH;
     svg.appendChild(
@@ -1909,25 +2015,25 @@ const Charts = (() => {
         x2: W - padR,
         y1: baseY,
         y2: baseY,
-        stroke: night ? "rgba(255,255,255,0.22)" : "rgba(15, 23, 42, 0.2)",
-        "stroke-width": 1.5,
+        stroke: t.axis,
+        "stroke-width": 1,
         class: "combo-base",
       })
     );
+    const maxI = items.reduce((best, row, i) => ((Number(row.n) || 0) > (Number(items[best].n) || 0) ? i : best), 0);
+    // Every cap gets its value only when the values fit side by side; otherwise just the tallest bar.
+    const valuesFit = !dense && Math.max(0, ...items.map((row) => textWidth(shortCount(row.n), 11, 700))) <= slot - 6;
     items.forEach((row, i) => {
       const h = Math.max(0, baseY - yBar(row.n));
       const x = xAt(i) - barW / 2;
-      const d = roundBar(x, yBar(row.n), barW, h, dense ? 5 : 8);
+      const d = roundBar(x, yBar(row.n), barW, h, Math.min(4, barW / 2));
       if (!d) return;
-      const bar = svgEl("path", { d, fill: `url(#${gid}g)`, class: "combo-bar", "data-i": String(i) });
+      const bar = svgEl("path", { d, fill: barColor, class: "combo-bar", "data-i": String(i) });
       if (!reduce) bar.style.animationDelay = `${Math.min(i * 18, 280)}ms`;
       svg.appendChild(bar);
     });
     if (dual) {
-      const pts = items.map((row, i) => ({
-        x: xAt(i),
-        y: yLine(row.line),
-      }));
+      const pts = items.map((row, i) => ({ x: xAt(i), y: yBar(row.line) }));
       const lineD = curvePath(pts);
       if (lineD) {
         svg.appendChild(
@@ -1935,19 +2041,7 @@ const Charts = (() => {
             d: lineD,
             fill: "none",
             stroke: lineColor,
-            "stroke-width": String(glowW),
-            "stroke-linecap": "round",
-            opacity: dense ? 0.24 : 0.32,
-            filter: `url(#${gid})`,
-            class: "combo-glow",
-          })
-        );
-        svg.appendChild(
-          svgEl("path", {
-            d: lineD,
-            fill: "none",
-            stroke: lineColor,
-            "stroke-width": String(lineW),
+            "stroke-width": "2",
             "stroke-linejoin": "round",
             "stroke-linecap": "round",
             class: "combo-line",
@@ -1958,10 +2052,10 @@ const Charts = (() => {
         const dot = svgEl("circle", {
           cx: p.x,
           cy: p.y,
-          r: String(dotR),
+          r: dense ? "3.5" : "4",
           fill: lineColor,
-          stroke: night ? "#0b1220" : "#fff",
-          "stroke-width": dense ? "1.8" : "2.2",
+          stroke: t.surface,
+          "stroke-width": "2",
           class: "combo-dot",
           "data-i": String(i),
         });
@@ -1972,24 +2066,25 @@ const Charts = (() => {
     items.forEach((row, i) => {
       const x = xAt(i);
       const bit = parts[i];
-      const y = baseY + (rotate ? 10 : coded ? 14 : 18);
+      const y = baseY + (coded ? 15 : 18);
       const lab = svgEl("text", {
         x,
         y,
-        "text-anchor": rotate ? "end" : "middle",
+        "text-anchor": "middle",
         class: "combo-axis combo-x",
-        fill: ink,
+        fill: t.muted,
         "font-size": String(xFont),
+        style: `font-size:${xFont}px`,
         "font-weight": "600",
         "data-i": String(i),
       });
-      if (rotate || !bit.code) {
-        lab.textContent = row.label;
+      if (!bit.code) {
+        lab.textContent = clip(row.label);
+        squeeze(lab, lab.textContent);
       } else {
-        lab.appendChild(svgEl("tspan", { x, dy: "0" }, bit.main));
-        lab.appendChild(svgEl("tspan", { x, dy: "13", class: "combo-x-code", "font-size": "10", "font-weight": "700" }, bit.code));
+        lab.appendChild(svgEl("tspan", { x, dy: "0" }, clip(bit.main)));
+        lab.appendChild(svgEl("tspan", { x, dy: "13", class: "combo-x-code", "font-size": "10", "font-weight": "700" }, clip(bit.code)));
       }
-      if (rotate) lab.setAttribute("transform", `rotate(-34 ${x} ${y})`);
       svg.appendChild(lab);
       svg.appendChild(
         svgEl("line", {
@@ -2001,15 +2096,18 @@ const Charts = (() => {
           "data-i": String(i),
         })
       );
+      // Values ride the caps: all of them when there are few bars, only the tallest when the chart is busy.
+      const shown = valuesFit || i === maxI;
       svg.appendChild(
         svgEl("text", {
           x,
-          y: Math.max(padT + 11, yBar(row.n) - 8),
+          y: Math.max(padT + 9, yBar(row.n) - 7),
           "text-anchor": "middle",
-          class: "combo-val",
+          class: `combo-val${shown ? " is-shown" : ""}`,
           "data-i": String(i),
-          fill: night ? "#bfdbfe" : "#1e3a8a",
+          fill: t.ink2,
           "font-size": dense ? "10" : "11",
+          style: `font-size:${dense ? 10 : 11}px`,
           "font-weight": "700",
         }, shortCount(row.n))
       );
@@ -2029,7 +2127,7 @@ const Charts = (() => {
     wrap.appendChild(svg);
     clear(mount).appendChild(wrap);
     if (!reduce) {
-      svg.querySelectorAll(".combo-glow, .combo-line").forEach((p) => {
+      svg.querySelectorAll(".combo-line").forEach((p) => {
         try {
           const len = p.getTotalLength();
           p.style.strokeDasharray = String(len);
@@ -2037,7 +2135,7 @@ const Charts = (() => {
         } catch (err) {}
       });
       requestAnimationFrame(() => {
-        svg.querySelectorAll(".combo-glow, .combo-line").forEach((p) => {
+        svg.querySelectorAll(".combo-line").forEach((p) => {
           p.style.transition = "stroke-dashoffset 0.65s cubic-bezier(.22,.8,.2,1) 0.18s";
           p.style.strokeDashoffset = "0";
         });
@@ -2105,8 +2203,8 @@ const Charts = (() => {
         html: () => ({
           head: row.head || row.label,
           rows: [
-            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
-            { swatch: "#2563eb", label: opts.bName || "B", value: count(row.b) },
+            { swatch: viz().cat[0], label: opts.aName || "A", value: count(row.a) },
+            { swatch: viz().cat[1], label: opts.bName || "B", value: count(row.b) },
           ],
           hint: opts.hint || "",
         }),
@@ -2120,9 +2218,9 @@ const Charts = (() => {
 
   function slopeMonths(mount, rows, opts) {
     const years = opts.years || [];
-    const colors = ["#b9ddd4", "#5fb3a3", "#0f5e53", "#d9a441", "#6d5bd0"];
+    const colors = yearColors(years);
     const vals = rows.flatMap((row) => years.map((y) => Number((row.years || {})[String(y)] || (row.years || {})[y]) || 0));
-    const max = Math.max(1, ...vals);
+    const max = niceScale(Math.max(1, ...vals), 4).max;
     const h = 220;
     const ticks = [max, Math.round(max * 0.75), Math.round(max * 0.5), Math.round(max * 0.25), 0];
     const legend = years.map((year, i) => `<span class="year-key"><i style="background:${colors[i % colors.length]}"></i>${year}</span>`).join("");
@@ -2207,7 +2305,7 @@ const Charts = (() => {
     const priceMax = Math.max(saleAvg(live), saleAvg(elec), 1);
     const field = (id, row, name) => {
       const width = Math.max(8, Math.round(100 * (saleAvg(row) / priceMax)));
-      return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(saleAvg(row))}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><span class="meter"><i style="width:${width}%"></i></span></button>`;
+      return `<button type="button" class="channel-card${opts.on === id ? " is-on" : ""}" data-field="${id}"><span>${name}</span><strong>${opts.money(saleAvg(row))}</strong><em>${Number(row.n || 0).toLocaleString("en-AE")} ${opts.sales || ""}</em><span class="meter"><i style="width:${width}%;background:${seriesColor("channel", id)}"></i></span></button>`;
     };
     mount.innerHTML = `<div class="channel-pair">${field("live", live, opts.live)}${field("electronic", elec, opts.electronic)}</div>`;
     const pair = mount.querySelector(".channel-pair");
@@ -2288,8 +2386,8 @@ const Charts = (() => {
     if (!mount) return;
     const rows = ((spec && spec.rows) || []).slice().sort((a, b) => (Number(b.n) || 0) - (Number(a.n) || 0));
     const total = Number(spec.total) || rows.reduce((sum, row) => sum + (Number(row.n) || 0), 0);
-    const color = opts.color || "#0d9488";
-    const wrap = node("div", `slicebars${color === "#2563eb" ? " is-grant" : ""}`);
+    const color = opts.color || viz().cat[0];
+    const wrap = node("div", `slicebars${opts.grant || color === "#2563eb" ? " is-grant" : ""}`);
     const banner = node("div", "slice-banner");
     if (spec.kicker) banner.appendChild(node("p", "slice-kicker", spec.kicker));
     if (spec.title) banner.appendChild(node("p", "slice-title", spec.title));
@@ -2337,7 +2435,8 @@ const Charts = (() => {
       return;
     }
     const vals = items.map((row) => Number(row.n) || 0);
-    const max = Math.max(1, ...vals);
+    const peakV = Math.max(1, ...vals);
+    const max = niceScale(peakV, 2).max;
     const w = 720;
     const h = 196;
     const padL = 64;
@@ -2348,20 +2447,14 @@ const Charts = (() => {
     const xOf = (i) => padL + (i / span) * (w - padL - padR);
     const yOf = (v) => padT + (1 - (Number(v) || 0) / max) * (h - padT - padB);
     const pts = items.map((row, i) => ({ x: xOf(i), y: yOf(row.n), row }));
-    const teal = isDash() ? "#5ee0c4" : "#0d9488";
-    const grid = isDash() ? "rgba(255,255,255,0.08)" : "rgba(15, 23, 42, 0.08)";
-    const ink = isDash() ? "#9fb0c8" : "#94a3b8";
-    const gid = "gaf" + Math.random().toString(36).slice(2, 8);
+    const t = viz();
+    const teal = t.cat[0];
+    const grid = t.grid;
+    const ink = t.muted;
     const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, class: "garea-svg", preserveAspectRatio: "xMidYMid meet" });
-    const defs = svgEl("defs", {});
-    const grad = svgEl("linearGradient", { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 });
-    grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": teal, "stop-opacity": isDash() ? 0.38 : 0.28 }));
-    grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": teal, "stop-opacity": 0 }));
-    defs.appendChild(grad);
-    svg.appendChild(defs);
     [1, 0.5, 0].forEach((step) => {
       const y = yOf(max * step);
-      svg.appendChild(svgEl("line", { x1: padL, x2: w - padR, y1: y, y2: y, stroke: grid, "stroke-width": 1 }));
+      svg.appendChild(svgEl("line", { x1: padL, x2: w - padR, y1: y, y2: y, stroke: step === 0 ? t.axis : grid, "stroke-width": 1 }));
       const lab = svgEl("text", { x: padL - 8, y: y + 4, "text-anchor": "end", class: "garea-axis" });
       lab.textContent = count(Math.round(max * step));
       svg.appendChild(lab);
@@ -2370,19 +2463,20 @@ const Charts = (() => {
     const y0 = yOf(0);
     svg.appendChild(svgEl("path", {
       d: `${line} L ${pts[pts.length - 1].x} ${y0} L ${pts[0].x} ${y0} Z`,
-      fill: `url(#${gid})`,
+      fill: teal,
+      "fill-opacity": isDash() ? 0.14 : 0.1,
     }));
     svg.appendChild(svgEl("path", {
       d: line,
       fill: "none",
       stroke: teal,
-      "stroke-width": 2.4,
+      "stroke-width": 2,
       "stroke-linejoin": "round",
       "stroke-linecap": "round",
     }));
     const guide = svgEl("line", {
       x1: pts[0].x, x2: pts[0].x, y1: padT, y2: y0,
-      stroke: teal, "stroke-width": 1, "stroke-dasharray": "3 4", opacity: 0, class: "garea-guide",
+      stroke: t.axis, "stroke-width": 1, opacity: 0, class: "garea-guide",
     });
     svg.appendChild(guide);
     const gap = Math.max(18, (w - padL - padR) / items.length);
@@ -2392,10 +2486,10 @@ const Charts = (() => {
       const dot = svgEl("circle", {
         cx: p.x,
         cy: p.y,
-        r: pin ? 5.5 : 3.4,
-        fill: teal,
-        stroke: isDash() ? "#0e1726" : "#fff",
-        "stroke-width": pin ? 2.4 : 1.5,
+        r: pin ? 5.5 : 4,
+        fill: pin ? t.accent : teal,
+        stroke: t.surface,
+        "stroke-width": 2,
         class: pin ? "garea-dot is-pin" : "garea-dot",
       });
       svg.appendChild(dot);
@@ -2427,15 +2521,16 @@ const Charts = (() => {
       yearRow.appendChild(lab);
     });
     const strip = node("div", "garea-strip");
-    const maxN = max;
+    const maxN = peakV;
     items.forEach((row) => {
       const n = Number(row.n) || 0;
       const heat = n ? 0.14 + 0.86 * (n / maxN) : 0.06;
       const btn = node("button", `garea-cell${opts.hot && opts.hot(row) ? " is-pin" : ""}`);
       btn.type = "button";
       btn.dataset.id = String(row.id || `${row.year}-${row.month}`);
-      btn.style.background = n ? `rgba(13, 148, 136, ${heat})` : "rgba(148, 163, 184, 0.16)";
-      btn.style.color = heat > 0.55 ? "#f0fdfa" : (isDash() ? "#e2e8f0" : "#0f172a");
+      // One emerald, deeper where the month is busier (sequential: one hue, light to dark).
+      btn.style.background = n ? `color-mix(in srgb, var(--viz-1) ${Math.round(heat * 100)}%, var(--viz-track))` : "var(--viz-track)";
+      btn.style.color = !isDash() && heat > 0.7 ? "#ffffff" : t.ink;
       const year = String(row.sub || row.year || "");
       const yy = year.slice(-2);
       const full = row.head || [row.label, year].filter(Boolean).join(" ");
@@ -2547,8 +2642,8 @@ const Charts = (() => {
         html: () => ({
           head: row.head || row.label,
           rows: [
-            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
-            { swatch: "#2563eb", label: opts.bName || "B", value: Number(row.b) ? count(row.b) : opts.none || "—" },
+            { swatch: viz().cat[0], label: opts.aName || "A", value: count(row.a) },
+            { swatch: viz().cat[1], label: opts.bName || "B", value: Number(row.b) ? count(row.b) : opts.none || "—" },
           ],
           hint: opts.hint || "",
         }),
@@ -2590,8 +2685,8 @@ const Charts = (() => {
         html: () => ({
           head: row.head || row.label,
           rows: [
-            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
-            { swatch: "#2563eb", label: opts.bName || "B", value: count(row.b) },
+            { swatch: viz().cat[0], label: opts.aName || "A", value: count(row.a) },
+            { swatch: viz().cat[1], label: opts.bName || "B", value: count(row.b) },
           ],
           hint: opts.hint || "",
         }),
@@ -2618,9 +2713,9 @@ const Charts = (() => {
     const rMax = 112;
     const gap = items.length > 6 ? 2.8 : 4;
     const sweep = 360 / items.length;
-    const teal = isDash() ? "#2dd4bf" : "#0d9488";
-    const blue = isDash() ? "#60a5fa" : "#2563eb";
-    const ink = isDash() ? "#dbe6f5" : "#334155";
+    const teal = viz().cat[0];
+    const blue = viz().cat[1];
+    const ink = viz().ink2;
     const svg = svgEl("svg", { viewBox: `0 0 ${size} ${size}`, class: "cox-svg", preserveAspectRatio: "xMidYMid meet" });
     const wrap = node("div", "cox");
     const hits = [];
@@ -2658,8 +2753,8 @@ const Charts = (() => {
         html: () => ({
           head: row.head || row.label,
           rows: [
-            { swatch: "#0d9488", label: opts.aName || "A", value: count(row.a) },
-            { swatch: "#2563eb", label: opts.bName || "B", value: count(row.b) },
+            { swatch: viz().cat[0], label: opts.aName || "A", value: count(row.a) },
+            { swatch: viz().cat[1], label: opts.bName || "B", value: count(row.b) },
           ],
           hint: opts.hint || "",
         }),
@@ -2695,11 +2790,11 @@ const Charts = (() => {
     const pairW = ra + d + rb;
     const ax = (w - pairW) / 2 + ra;
     const bx = ax + d;
-    const teal = isDash() ? "rgba(45, 212, 191, 0.4)" : "rgba(13, 148, 136, 0.36)";
-    const blue = isDash() ? "rgba(96, 165, 250, 0.46)" : "rgba(37, 99, 235, 0.38)";
+    const teal = `color-mix(in srgb, ${viz().cat[0]} 38%, transparent)`;
+    const blue = `color-mix(in srgb, ${viz().cat[1]} 40%, transparent)`;
     const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, class: "fvenn-svg", preserveAspectRatio: "xMidYMid meet" });
-    svg.appendChild(svgEl("circle", { cx: ax, cy, r: ra, fill: teal, stroke: isDash() ? "#5ee0c4" : "#0d9488", "stroke-width": 1.4 }));
-    svg.appendChild(svgEl("circle", { cx: bx, cy, r: rb, fill: blue, stroke: isDash() ? "#93c5fd" : "#2563eb", "stroke-width": 1.4 }));
+    svg.appendChild(svgEl("circle", { cx: ax, cy, r: ra, fill: teal, stroke: viz().cat[0], "stroke-width": 1.4 }));
+    svg.appendChild(svgEl("circle", { cx: bx, cy, r: rb, fill: blue, stroke: viz().cat[1], "stroke-width": 1.4 }));
     const wrap = node("div", "fvenn");
     const stats = node("div", "fvenn-stats");
     const tiles = [
@@ -2766,6 +2861,10 @@ const Charts = (() => {
     coxcomb,
     dumbbell,
     fileVenn,
+    seriesColor,
+    foldSeries,
+    yearColors,
+    viz,
     get PALETTE() {
       return palette();
     },

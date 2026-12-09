@@ -436,6 +436,9 @@ def _reply_from_tools(lang: str, tool_results: list[dict[str, Any]], intent: str
                 if lang == "ar":
                     return f"{num}: حوالي {mid} اليوم، وحوالي {_money_text('ar', as_of.get('mid'))} بحلول {when}."
                 return f"{num}: about {mid} today, around {_money_text('en', as_of.get('mid'))} by {when}."
+            joined = _your_price_line(lang, num, res.get("your"))
+            if joined:
+                return joined
             return f"{num}: حوالي {mid}." if lang == "ar" else f"{num}: about {mid}."
         if name == "data.market_pulse":
             return _pulse_reply(lang, res)
@@ -2066,6 +2069,37 @@ _SPLIT_Q = re.compile(r"\b(?:which|what) (?:pattern|kind|type|category|digit|pla
 _AMOUNT_TAIL = r"\s*(?:k|m|mn|million|thousand|aed|dhs|dirhams?|درهم|الف|ألف|مليون)\b"
 
 
+def _joined(your: Any) -> dict[str, Any] | None:
+    """Your price when two sources made it (our model and the marketplace), else None."""
+    if not isinstance(your, dict) or int(your.get("used") or 0) < 2:
+        return None
+    if your.get("mid") is None or your.get("low") is None or your.get("high") is None:
+        return None
+    return your
+
+
+def _your_price_line(lang: str, num: Any, your: Any) -> str | None:
+    """"777: your price is about AED 3 million (AED 2.05 million to AED 4.50 million). Our model says AED 3.20
+    million, the marketplace AED 1.25 million; social media is pending." Only when two sources made it."""
+    your = _joined(your)
+    if not your:
+        return None
+    src = {s.get("key"): s for s in your.get("sources") or [] if isinstance(s, dict)}
+    model, market = src.get("model") or {}, src.get("market") or {}
+    if model.get("mid") is None or market.get("mid") is None:
+        return None
+    m = lambda v: _money_text(lang, v)  # noqa: E731
+    if lang == "ar":
+        return (
+            f"{num}: سعرك حوالي {m(your['mid'])} (من {m(your['low'])} إلى {m(your['high'])}). "
+            f"نموذجنا {m(model['mid'])}، والسوق {m(market['mid'])}؛ ووسائل التواصل قيد الانتظار."
+        )
+    return (
+        f"{num}: your price is about {m(your['mid'])} ({m(your['low'])} to {m(your['high'])}). "
+        f"Our model says {m(model['mid'])}, the marketplace {m(market['mid'])}; social media is pending."
+    )
+
+
 def _price_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut | None:
     """A price weighed against an estimate: below, inside, or above its range, drawn on the range.
 
@@ -2094,6 +2128,7 @@ def _price_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut
     refers = tab == "value" or bool(re.search(r"\b(?:it|that|this|the plate|that plate|this plate)\b|هذي|هذا|هذه|اللوحه", fold))
     ar = lang == "ar"
     show: list[dict[str, Any]] = []
+    your: dict[str, Any] | None = None
     if named and named[0] != shown:
         # Another plate: price it here, with the kind and category the question gives (or the ones on Estimate).
         kind = parse_kind(user_text)
@@ -2110,10 +2145,15 @@ def _price_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut
         if not tr.get("ok") or res.get("mid") is None or res.get("low") is None or res.get("high") is None:
             return None
         plate, mid, low, high = named[0], float(res["mid"]), float(res["low"]), float(res["high"])
+        your = _joined(res.get("your"))
+        if your:
+            mid, low, high = float(your["mid"]), float(your["low"]), float(your["high"])
         show = [{"name": "navigate", "tab": "value"}, {"name": "estimate.value", "number": plate, "plate_type": pt, "category_id": cat}]
     elif shown and refers:
+        your = _joined(est.get("your"))
         try:
-            mid, low, high = float(est["mid"]), float(est["low"]), float(est["high"])
+            base = your or est
+            mid, low, high = float(base["mid"]), float(base["low"]), float(base["high"])
         except (KeyError, TypeError, ValueError):
             return None
         plate, pt, cat = shown, str(est.get("plate_type") or "private"), est.get("category_id")
@@ -2136,7 +2176,21 @@ def _price_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut
     m = lambda v: _money_text(lang, v)  # noqa: E731
     span = f"{m(low)} إلى {m(high)}، والوسط {m(mid)}" if ar else f"{m(low)} to {m(high)} (mid {m(mid)})"
     verdict = None
-    if amount:
+    if amount and your:
+        verdict = "below" if amount < low else ("above" if amount > high else "inside")
+        if ar:
+            reply = {
+                "below": f"{m(amount)} للوحة {label} أقل من نطاق سعرك ({span})، الذي يجمع نموذجنا والسوق.",
+                "inside": f"{m(amount)} للوحة {label} داخل نطاق سعرك ({span})، أي متوافق مع نموذجنا والسوق.",
+                "above": f"{m(amount)} للوحة {label} أعلى من نطاق سعرك ({span})، الذي يجمع نموذجنا والسوق.",
+            }[verdict]
+        else:
+            reply = {
+                "below": f"{m(amount)} for {label} is below your price's range of {span}, which joins our model and the marketplace.",
+                "inside": f"{m(amount)} for {label} is inside your price's range of {span}, in line with our model and the marketplace.",
+                "above": f"{m(amount)} for {label} is above your price's range of {span}, which joins our model and the marketplace.",
+            }[verdict]
+    elif amount:
         verdict = "below" if amount < low else ("above" if amount > high else "inside")
         if ar:
             reply = {
@@ -2150,6 +2204,16 @@ def _price_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut
                 "inside": f"{m(amount)} for {label} is inside the estimate's range of {span}, in line with what similar plates sold for.",
                 "above": f"{m(amount)} for {label} is above the estimate's range of {span}. Similar plates sold for less.",
             }[verdict]
+    elif your and ar:
+        reply = (
+            f"سعرك للوحة {label} هو {m(mid)}، بنطاق من {m(low)} إلى {m(high)}، يجمع نموذجنا والسوق. السعر داخل هذا النطاق "
+            "متوافق مع المصدرين، وما فوقه أعلى مما يشيران إليه."
+        )
+    elif your:
+        reply = (
+            f"Your price for {label} is {m(mid)}, with a range of {m(low)} to {m(high)}, joining our model and the "
+            "marketplace. A price inside that range is in line with both; above it is more than either points to."
+        )
     elif ar:
         reply = (
             f"تقدير اللوحة {label} هو {m(mid)}، بنطاق من {m(low)} إلى {m(high)}. السعر داخل هذا النطاق متوافق مع ما بيعت به "
@@ -2161,6 +2225,8 @@ def _price_check(user_text: str, ui_state: dict[str, Any], lang: str) -> PlanOut
             "with what similar plates sold for; above it is more than close plates fetched."
         )
     card = {"type": "estimate", "plate": plate, "plate_type": pt, "category_id": cat, "mid": mid, "low": low, "high": high, "ask": amount, "verdict": verdict}
+    if your:
+        card["your"] = {k: your.get(k) for k in ("used", "total", "sources")}
     plan = PlanOut(lang=lang, reply=reply)  # type: ignore[arg-type]
     plan.cards = [card]
     if show:

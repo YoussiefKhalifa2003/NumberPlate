@@ -320,6 +320,29 @@ def estimate(*, number: str, plate_type: str = "private", category_id: int | Non
         "status": out.get("status"),
         "as_of": {k: as_of.get(k) for k in ("date", "mid", "low", "high", "basis", "thin", "months_ahead")} if as_of else None,
         "signals": out.get("signals"),
+        "your": your_price(out),
+    }
+
+
+def your_price(est: dict[str, Any]) -> dict[str, Any] | None:
+    """Your price for an estimate: our model and the marketplace joined (src/price_sources.py), with each source's
+    figure and share. None when it cannot be made; low / mid / high above stay our model's own figures."""
+    try:
+        from ..price_sources import for_plate
+
+        kind = est["plate_type"]
+        ps = for_plate(est["plate"], kind, est["category_id"] if kind == "private" else None, est=est)
+    except Exception:  # noqa: BLE001 - the model's estimate stands on its own when the marketplace cannot answer
+        return None
+    if not ps.get("price"):
+        return None
+    keys = ("key", "state", "basis", "mid", "low", "high", "weight")
+    return {
+        **ps["price"],
+        "used": ps["used"],
+        "total": ps["total"],
+        "agree": ps["agree"],
+        "sources": [{k: s.get(k) for k in keys if k in s} for s in ps["sources"]],
     }
 
 

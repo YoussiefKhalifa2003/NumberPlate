@@ -400,6 +400,10 @@ const Assistant = (() => {
       if (r.result.as_of_mid != null) {
         return t("ai_estimate_asof", { plate: r.result.plate, mid: money(r.result.mid), when: dateText(r.result.target_date), asof: money(r.result.as_of_mid) });
       }
+      const your = r.result.your;
+      if (your && Number(your.used) >= 2 && your.mid != null) {
+        return t("ai_estimate_your", { plate: r.result.plate, mid: money(your.mid) });
+      }
       return t("ai_estimate_now", { plate: r.result.plate, mid: money(r.result.mid) });
     }
     if (r.name === "strategy.build_list" && r.result.n_rows != null) {
@@ -1199,15 +1203,19 @@ const Assistant = (() => {
     return face;
   }
 
-  function estimateCard(d, show) {
-    const card = cardShell("estimate", t("ai_card_estimate"), "");
+  function estimateCard(raw, show) {
+    // Your price when our model and the marketplace both made it: its figures lead, each source is listed under it.
+    const your = raw.your && Number(raw.your.used) >= 2 && !raw.target_date ? raw.your : null; // a dated answer stays our model's
+    const d = your && your.mid != null ? { ...raw, mid: your.mid, low: your.low, high: your.high } : raw;
+    const card = cardShell("estimate", your ? t("yp_head") : t("ai_card_estimate"), "");
     const top = el("div", "pai-est");
     top.appendChild(plateFace(d.plate, d.plate_type, d.category_id));
     const fig = el("div", "pai-est-fig");
     fig.appendChild(el("p", "pai-figure", moneyShort(d.mid)));
-    fig.appendChild(el("p", "pai-card-sub", t("ai_card_mid")));
+    fig.appendChild(el("p", "pai-card-sub", your ? t("yp_from", { used: your.used, total: your.total }) : t("ai_card_mid")));
     top.appendChild(fig);
     card.appendChild(top);
+    if (your && Array.isArray(your.sources)) card.appendChild(sourceRows(your.sources));
     if (d.low != null && d.high != null && Number(d.high) > Number(d.low)) {
       const range = el("div", "pai-range");
       const track = el("div", "pai-range-track");
@@ -1239,6 +1247,22 @@ const Assistant = (() => {
     if (d.as_of_mid != null && d.target_date) card.appendChild(el("p", "pai-card-note", t("ai_card_asof", { when: dateText(d.target_date), mid: moneyShort(d.as_of_mid) })));
     showButton(card, show);
     return card;
+  }
+
+  /** Our model, the marketplace and social media: each one's figure. */
+  function sourceRows(sources) {
+    const list = el("ul", "pai-src");
+    const label = { model: "tp_model", market: "tp_market", social: "tp_social" };
+    ["model", "market", "social"].forEach((key) => {
+      const s = sources.find((x) => x && x.key === key) || { key, state: key === "social" ? "pending" : "thin" };
+      const on = s.state === "ok" && Number(s.weight) > 0;
+      const row = el("li", `is-${key}${on ? "" : " is-off"}`);
+      row.appendChild(el("i", "", ""));
+      row.appendChild(el("span", "pai-src-k", t(label[key])));
+      row.appendChild(el("span", "pai-src-v", on && s.mid != null ? moneyShort(s.mid) : key === "social" ? t("tp_pending") : t("dash")));
+      list.appendChild(row);
+    });
+    return list;
   }
 
   function guideCard(d) {
@@ -1438,7 +1462,7 @@ const Assistant = (() => {
       else if (tr.name === "data.market_pulse" && r.n_now) out.push({ ...r, type: "pulse" });
       else if (tr.name === "data.books") out.push({ ...r, type: "books" });
       else if (tr.name === "data.estimate" && r.mid != null) {
-        out.push({ type: "estimate", plate: r.number, plate_type: r.plate_type, category_id: r.category_id, low: r.low, mid: r.mid, high: r.high, as_of_mid: r.as_of ? r.as_of.mid : null, target_date: r.as_of ? r.as_of.date : null });
+        out.push({ type: "estimate", plate: r.number, plate_type: r.plate_type, category_id: r.category_id, low: r.low, mid: r.mid, high: r.high, as_of_mid: r.as_of ? r.as_of.mid : null, target_date: r.as_of ? r.as_of.date : null, your: r.your || null });
       } else if ((tr.name === "data.count_unsold" || tr.name === "data.count_sold") && r.total != null) {
         const plateQ = /^\d{1,5}$/.test(String((tr.args || {}).q || "")) ? String(tr.args.q) : "";
         if (plateQ && tr.name === "data.count_sold" && (r.sample || []).length) out.push({ type: "history", plate: plateQ, n: r.total, rows: r.sample });

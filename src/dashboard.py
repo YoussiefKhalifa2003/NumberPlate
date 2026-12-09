@@ -452,6 +452,7 @@ def overview(
         snap = json.loads(path.read_text(encoding="utf-8"))
         holdout = snap.get("holdout", {})
     unsold_n = 0
+    iv = None
     if plate_type in ("private", "classic", "motorcycle"):
         iv = inv[inv["plate_type"] == plate_type]
         if digits:
@@ -466,10 +467,14 @@ def overview(
         if "available_for_sale" in iv.columns:
             iv = iv[iv["available_for_sale"] == 1]
         unsold_n = int(len(iv))
+    unsold_digits = (
+        {int(k): int(v) for k, v in iv["n_digits"].value_counts().sort_index().items()} if iv is not None and len(iv) else {}
+    )
     last = ""
     if not view.empty:
         last = str(view["sale_date"].max().date())
     return {
+        "unsold_by_digits": unsold_digits,
         "plate_type": plate_type,
         "digits": digits,
         "year": year_i,

@@ -1313,3 +1313,560 @@ html.market-night #compare-deltas .kpi.delta.is-down .delta-pct { color: #f08a8a
 #pattern-table td.st-act,
 #pattern-table th.st-act { text-align: end; padding-inline-end: 10px; }
 #pattern-table .strategy-why { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+
+/* ==========================================================================
+   Data visual system: one emerald-and-sand language for every chart and tile.
+   Chart colours are tokens here; charts.js reads them each time it draws, so night
+   mode uses its own steps instead of a flipped copy.
+   Categorical slots keep this order (checked with the dataviz palette validator on the
+   card surface: worst neighbour colour-blind distance 9.4 day / 10.8 night, normal vision
+   17.4 / 16.8, every mark at least 3:1). Slots 1-3 also pass when any two touch.
+   Ordinal emerald (1 digit strongest -> 5 digits weakest) passes the ordinal checks.
+   ========================================================================== */
+:root {
+  --viz-1: #1d8e73;   /* emerald */
+  --viz-2: #bc8930;   /* sand */
+  --viz-3: #91529b;   /* plum */
+  --viz-4: #c65d36;   /* terracotta */
+  --viz-5: #2a93b6;   /* azure */
+  --viz-6: #6d9137;   /* olive */
+  --viz-7: #4370b2;   /* slate */
+  --viz-8: #cd677d;   /* rose */
+  --viz-other: #a9b3b0;
+  --viz-ord-1: #024939;
+  --viz-ord-2: #046450;
+  --viz-ord-3: #168369;
+  --viz-ord-4: #439d84;
+  --viz-ord-5: #6bb8a0;
+  --viz-accent: #bc8930;
+  --viz-accent-ink: #1c1407;
+  --viz-track: #edf2f0;
+  --viz-grid: #e7ecea;
+  --viz-axis: #c5cecb;
+  --viz-ink: var(--ink);
+  --viz-ink-2: #3c4a46;
+  --viz-muted: var(--muted);
+  --viz-surface: var(--paper);
+  --viz-up: #1f8a68;
+  --viz-down: #c43d3d;
+}
+html.market-night {
+  --viz-1: #31aa8c;
+  --viz-2: #ba8a36;
+  --viz-3: #a96bb3;
+  --viz-4: #d26b46;
+  --viz-5: #35a0c4;
+  --viz-6: #779a45;
+  --viz-7: #638dcc;
+  --viz-8: #d26f83;
+  --viz-other: #4f5a69;
+  --viz-ord-1: #8beacd;
+  --viz-ord-2: #59ccac;
+  --viz-ord-3: #33ac8d;
+  --viz-ord-4: #238a71;
+  --viz-ord-5: #136a55;
+  --viz-accent: #d9b45f;
+  --viz-accent-ink: #15110a;
+  --viz-track: #1b2330;
+  --viz-grid: #222b37;
+  --viz-axis: #364250;
+  --viz-ink-2: #c3cdd9;
+  --viz-up: #6fe0b7;
+  --viz-down: #f08a8a;
+}
+
+/* Card titles: a flat emerald diamond, no gradient. */
+.chart-block > h2::before,
+.dash-card > h2::before,
+.dash-card-head h2::before,
+.usage-headings h2::before,
+.books-head h2::before,
+.combos-head h2::before { background: var(--viz-1); }
+.market-head::before,
+.dash-banner::before { background: var(--sand); opacity: 0.85; }
+.dash-updated:not(:empty)::before { background: var(--viz-1); box-shadow: none; animation: none; }
+
+/* ---------- KPI tiles: one design for every strip ----------
+   Icon and label on top, the figure in ink, a quiet footnote under a hairline.
+   Every tone is the same emerald; a tile never gets its own hue. */
+.kpi[data-tone] { --tone: var(--viz-1); }
+.kpi.has-tone,
+#market-kpis .kpi.has-tone,
+#odesk-kpis .kpi.has-tone,
+#books-kpis .kpi.has-tone,
+.mix-kpis .kpi.has-tone {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto 1fr auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+html[dir="rtl"] .kpi.has-tone { background: var(--paper); }
+.kpi.has-tone .kpi-ico,
+#market-kpis .kpi.has-tone .kpi-ico {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  padding: 7px;
+  border-radius: 9px;
+  color: var(--brand-2);
+  background: color-mix(in srgb, var(--viz-1) 11%, var(--paper));
+  box-shadow: none;
+  opacity: 1;
+}
+html.market-night .kpi.has-tone .kpi-ico { color: var(--brand); background: color-mix(in srgb, var(--viz-1) 16%, var(--paper)); }
+.kpi.has-tone .kpi-label,
+#market-kpis .kpi.has-tone .kpi-label,
+#odesk-kpis .kpi.has-tone .kpi-label,
+#books-kpis .kpi.has-tone .kpi-label {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  padding-inline-end: 22px;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--muted);
+  white-space: normal;
+  overflow: hidden;
+}
+.kpi.has-tone .kpi-value,
+#market-kpis .kpi.has-tone .kpi-value,
+#odesk-kpis .kpi.has-tone .kpi-value,
+#books-kpis .kpi.has-tone .kpi-value {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 14px 0 0;
+  padding: 0;
+  color: var(--ink);
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(19px, 1.5vw, 27px);
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  font-variant-numeric: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpi.has-tone.is-click .kpi-value { padding-inline-end: 0; }
+.kpi.has-tone .kpi-sub,
+#market-kpis .kpi.has-tone .kpi-sub {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin: 5px 0 0;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.kpi.has-tone .kpi-foot,
+#market-kpis .kpi.has-tone .kpi-foot,
+#odesk-kpis .kpi.has-tone .kpi-foot,
+#books-kpis .kpi.has-tone .kpi-foot,
+.mix-kpis .kpi.has-tone .kpi-foot,
+html[dir="rtl"] .kpi.has-tone .kpi-foot,
+html.market-night .kpi.has-tone .kpi-foot {
+  grid-column: 1 / -1;
+  grid-row: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--rule);
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.kpi.has-tone .kpi-trend { color: var(--muted); opacity: 0.8; }
+.kpi.has-tone .kpi-more {
+  top: 15px;
+  inset-inline-end: 14px;
+  background: var(--field);
+  color: var(--muted);
+}
+.kpi.is-click:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--viz-1) 38%, var(--rule));
+  box-shadow: var(--shadow-lift);
+}
+.kpi.is-click:hover .kpi-ico { transform: none; }
+.kpi.is-click.is-open {
+  border-color: var(--viz-1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--viz-1) 18%, transparent);
+}
+/* The Counts row under a strip is lighter: no shadow, the count reads in ink. */
+.mix-kpis .kpi.has-tone {
+  padding: 12px 14px 11px;
+  background: var(--paper-2);
+  box-shadow: none;
+}
+.mix-kpis .kpi.has-tone .kpi-ico { width: 26px; height: 26px; padding: 6px; border-radius: 8px; }
+.mix-kpis .kpi.has-tone .kpi-label { font-size: 12px; }
+.mix-kpis .kpi.has-tone .kpi-value {
+  margin-top: 10px;
+  font-size: clamp(15px, 1.12vw, 19px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mix-kpis .kpi.has-tone .kpi-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+/* Plain tiles (Compare) share the same type. */
+.kpi:not(.has-tone) .kpi-value { font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: normal; }
+.kpi:not(.has-tone) .mark { color: var(--brand-2); background: color-mix(in srgb, var(--viz-1) 11%, var(--paper)); }
+html.market-night .kpi:not(.has-tone) .mark { color: var(--brand); }
+
+/* ---------- Sidebar badges: quiet, one style ---------- */
+.tab-new {
+  background: color-mix(in srgb, var(--sand) 20%, transparent);
+  color: #f1deaf;
+  border: 1px solid color-mix(in srgb, var(--sand) 42%, transparent);
+  box-shadow: none;
+  animation: none;
+}
+.tab-new.is-wip {
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(236, 244, 241, 0.72);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- Monthly money chart (stacked columns) ---------- */
+.usage-stats {
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.usage-controls label { font-family: inherit; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; }
+.usage-controls select { font-family: inherit; }
+.col-y { font-family: inherit; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--viz-muted); }
+.col-label,
+.col-month,
+.col-year { font-family: inherit; }
+.col-month { color: var(--viz-muted); }
+.col-grid i { border-top-color: var(--viz-grid); }
+.col-track { border-bottom-color: var(--viz-axis); }
+.col-stack {
+  width: 62%;
+  max-width: 24px;
+  gap: 2px;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+}
+.col-seg + .col-seg { box-shadow: none; }
+.col.is-live:hover .col-stack,
+.col:hover .col-stack,
+.col.is-on .col-stack { box-shadow: none; }
+.col.is-year-start { border-left-color: var(--viz-grid); }
+.legend-item {
+  font-family: inherit;
+  background: var(--paper);
+  color: var(--viz-ink-2);
+  font-weight: 600;
+}
+html.market-night .legend-item { background: var(--field); }
+.legend-item:hover { color: var(--ink); border-color: color-mix(in srgb, var(--viz-1) 40%, var(--rule)); }
+.chart-tip .swatch,
+.usage-legend .swatch { width: 10px; height: 10px; flex-basis: 10px; border-radius: 3px; }
+
+/* Tooltip: the desk's sans, numbers in columns. */
+.chart-tip .tip-head { font-family: inherit; font-size: 10.5px; letter-spacing: 0.07em; }
+.chart-tip .tip-total { font-family: var(--display); font-weight: 800; letter-spacing: -0.02em; }
+.chart-tip div { font-family: inherit; font-variant-numeric: tabular-nums; }
+
+/* ---------- Kind donut, live vs electronic, plates ---------- */
+.pie-svg { filter: none; }
+.pie-center strong { font-family: var(--display); font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+.pie-center span { font-family: inherit; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; }
+.pie-copy strong { font-size: 14.5px; font-weight: 700; }
+.pie-copy em { font-family: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pie-item { border-radius: 10px; }
+.pie-item.is-on { background: color-mix(in srgb, var(--viz-1) 8%, transparent); border-left-color: var(--viz-1); }
+.pie-item.is-on .pie-copy strong,
+.pie-item.is-hot .pie-copy strong,
+.pie-center:hover strong,
+.pie-center.is-on strong { color: var(--ink); }
+.channel-card { border-color: var(--rule); border-radius: 14px; }
+.channel-card strong { font-family: var(--display); font-weight: 800; }
+.channel-card.is-on { border-color: var(--viz-1); box-shadow: 0 0 0 3px color-mix(in srgb, var(--viz-1) 14%, transparent); }
+.channel-card:hover { box-shadow: var(--shadow-lift); transform: translateY(-2px); }
+.meter { height: 6px; background: var(--viz-track); }
+.plate-stat:hover { box-shadow: var(--shadow-lift); transform: translateY(-3px); }
+.plate-stat.is-on { border-color: var(--viz-1); background: color-mix(in srgb, var(--viz-1) 7%, transparent); }
+.top-meter { width: 84px; background: var(--viz-track); }
+.top-meter b { background: var(--viz-1); }
+.combo-meter { background: var(--viz-track); }
+.combo-meter b { background: var(--viz-1); }
+.cell-meter { background: var(--viz-track); }
+.cell-meter b { background: var(--viz-1); }
+.bar-track { height: 10px; background: var(--viz-track); }
+.bar-fill { background: var(--viz-1); }
+.bar-fill.is-neg { background: var(--viz-other); }
+.bar-value { font-family: inherit; font-variant-numeric: tabular-nums; }
+
+/* ---------- Count columns (Ownership and Transfers) ---------- */
+.combo-key i,
+html.market-night .combo-key i,
+html.market-night .combo-key i.is-bar { background: var(--viz-1); border-radius: 3px; }
+.combo-key i.is-line,
+html.market-night .combo-key i.is-line { background: var(--viz-accent); box-shadow: none; }
+.combo-cols.is-hovering .combo-x.is-hot,
+html.market-night .combo-cols.is-hovering .combo-x.is-hot { fill: var(--viz-ink); }
+.combo-val.is-shown { opacity: 1; }
+.combo-guide,
+html.market-night .combo-guide { stroke: var(--viz-axis); stroke-dasharray: none; }
+.dchart-y { color: var(--viz-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+/* Gridlines are solid hairlines, never dashed. */
+.dchart-grid i { border-top: 1px solid var(--viz-grid); }
+.dchart-grid i:last-child { border-top-color: var(--viz-axis); }
+.dcol i,
+.dcol.is-hot i,
+.dcol.is-pin i { max-width: 24px; border-radius: 4px 4px 0 0; background: var(--viz-1); box-shadow: none; }
+.dcol.is-pin i { background: var(--viz-accent); }
+.dcol.is-hot, .dcol.is-pin, .cluster.is-on, .cluster.is-hot, .cluster:hover, .dcol:hover { background: color-mix(in srgb, var(--viz-1) 6%, transparent); }
+.dcol-val, .cluster .bar b { color: var(--viz-ink); }
+.dash-page .pair-stock, .pair-stock { background: var(--viz-1); }
+.dash-page .pair-grants, .pair-grants { background: var(--viz-2); }
+.dash-card.is-mix-on,
+html.market-night .dash-card.is-mix-on { box-shadow: 0 0 0 2px color-mix(in srgb, var(--viz-1) 55%, transparent), var(--shadow-lift); }
+html.market-night .mix-years { background: var(--field); }
+
+/* ---------- Monthly transfers: older years in an emerald ramp, the latest in sand ---------- */
+.month-legend { gap: 16px; color: var(--viz-ink-2); font-weight: 600; }
+.year-key i { width: 10px; height: 10px; border-radius: 3px; }
+.month-bars-plot { gap: 2px; }
+.month-bars-plot i { width: 8px; border-radius: 3px 3px 0 0; }
+#panel-books .month-bars-plot i { border-radius: 3px 3px 0 0; }
+.month-bars.is-pin,
+#panel-books .month-bars.is-pin { background: color-mix(in srgb, var(--viz-accent) 10%, transparent); box-shadow: inset 0 -2px 0 var(--viz-accent); }
+.month-bars.is-hot,
+.month-bars:hover,
+#panel-books .month-bars.is-hot,
+#panel-books .month-bars:hover { background: color-mix(in srgb, var(--viz-1) 7%, transparent); transform: none; }
+/* The bars start where the gridlines start, so a bar reads true against the axis. */
+#panel-books .month-bars { justify-content: flex-start; }
+/* Ownership counts: the pattern chart has the most bars, so it gets the most room; digits (three bars) the least. */
+@media (min-width: 1101px) {
+  #odesk-mix .dash-grid > .dash-card:nth-child(1) { grid-column: span 4; }
+  #odesk-mix .dash-grid > .dash-card:nth-child(2) { grid-column: span 5; }
+  #odesk-mix .dash-grid > .dash-card:nth-child(3) { grid-column: span 3; }
+}
+.hot-flag { background: var(--viz-accent); color: var(--viz-accent-ink); }
+#compare-note { font-family: inherit; }
+
+/* A drilled month's auctions: a full-width card above the lists, rows in the desk's sans. */
+.dash-bottom #auction-nights:not([hidden]) {
+  grid-column: 1 / -1;
+  order: -1;
+  padding: 18px 20px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+#auction-nights .timeline-title { margin: 0; }
+#auction-nights .chart-lead { margin: 4px 0 0; }
+.event-row,
+html.market-night .event-row { border-bottom: 1px solid var(--rule); }
+.event-row:last-child { border-bottom: 0; }
+.event-main {
+  gap: 6px 22px;
+  padding: 12px 8px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--viz-ink-2);
+  transition: background 0.16s ease;
+}
+.event-main span:first-child { font-weight: 800; color: var(--ink); }
+.event-main:hover { background: color-mix(in srgb, var(--viz-1) 6%, transparent); }
+.event-row.is-on .event-main { color: var(--ink); background: color-mix(in srgb, var(--viz-1) 9%, transparent); }
+
+/* ---------- Moves, files, chips ---------- */
+.hbar i,
+.dash-page .hbar i { background: var(--viz-track); }
+.hbar b,
+.dash-page .hbar b { background: var(--viz-1); }
+.hbar.is-on b,
+.dash-page .hbar.is-on b { background: var(--viz-accent); }
+.dash-page .hbar.is-on,
+html.market-night .dash-page .hbar.is-on { background: color-mix(in srgb, var(--viz-accent) 10%, var(--paper)); }
+.dash-page .hbar em { font-variant-numeric: tabular-nums; }
+.book-chip,
+.book-chip.is-stock,
+.book-chip.is-grant,
+.book-chip.is-auction,
+html.market-night .book-chip.is-stock,
+html.market-night .book-chip.is-grant,
+html.market-night .book-chip.is-auction {
+  background: var(--paper-2);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.book-chip.is-none,
+html.market-night .book-chip.is-none { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rule) 70%, transparent); }
+
+/* ---------- Grants by month ---------- */
+.garea-cell.is-pin { box-shadow: inset 0 0 0 2px var(--viz-surface), 0 0 0 2px var(--viz-accent); }
+.garea-cell.is-hot { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--viz-ink) 32%, transparent); }
+.garea-axis { font-family: inherit; font-variant-numeric: tabular-nums; }
+.garea-year,
+html.market-night .garea-year { color: var(--viz-muted); border-bottom-color: var(--viz-grid); }
+.odesk-callout,
+html.market-night .odesk-callout {
+  background: color-mix(in srgb, var(--viz-1) 7%, var(--paper));
+  border-color: color-mix(in srgb, var(--viz-1) 20%, var(--rule));
+}
+.books-line-plot .move-axis,
+.books-line-plot .move-value { font-family: inherit; font-variant-numeric: tabular-nums; }
+.line-chip { font-family: inherit; background: var(--paper-2); }
+.line-chip.is-peak,
+html.market-night .line-chip.is-peak {
+  border-color: color-mix(in srgb, var(--viz-accent) 50%, var(--rule));
+  background: color-mix(in srgb, var(--viz-accent) 12%, var(--paper));
+}
+.line-chip.is-peak b,
+html.market-night .line-chip.is-peak b { color: var(--ink); }
+
+/* ---------- Two-sided pieces (A is emerald, B is sand) ---------- */
+.lenboard-file.is-a .lenboard-track i,
+.fly-a i,
+.dumb-dot.is-a { background: var(--viz-1); }
+.lenboard-file.is-b .lenboard-track i,
+.fly-b i,
+.dumb-dot.is-b { background: var(--viz-2); }
+.dumb-vals .is-a { color: var(--viz-ink); }
+.dumb-vals .is-b { color: var(--viz-ink); }
+.lenboard-track,
+.slice-track,
+.dumb-track { background: var(--viz-track); }
+.slicebars.is-grant .slice-banner,
+html.market-night .slicebars.is-grant .slice-banner,
+html.market-night .slice-banner { background: color-mix(in srgb, var(--viz-1) 7%, var(--paper)); border-color: var(--rule); }
+.slicebars.is-grant .slice-kicker { color: var(--brand-2); }
+.fvenn-tile.is-stock,
+html.market-night .fvenn-tile.is-stock { background: color-mix(in srgb, var(--viz-1) 10%, var(--paper)); border-color: var(--rule); }
+.fvenn-tile.is-both,
+html.market-night .fvenn-tile.is-both { background: var(--paper-2); border-color: var(--rule); }
+.fvenn-tile.is-grant,
+html.market-night .fvenn-tile.is-grant { background: color-mix(in srgb, var(--viz-2) 12%, var(--paper)); border-color: var(--rule); }
+.venn-0 { background: color-mix(in srgb, var(--viz-1) 60%, transparent); }
+.venn-1 { background: color-mix(in srgb, var(--viz-2) 60%, transparent); }
+.venn-2 { background: color-mix(in srgb, var(--viz-3) 60%, transparent); }
+html.market-night .insight-item,
+html.market-night .insight-item:nth-child(2),
+html.market-night .insight-item:nth-child(3),
+html.market-night .side-note { background: color-mix(in srgb, var(--viz-1) 10%, var(--paper)); }
+
+/* ---------- Compare: A is emerald, B is sand, everywhere on the page ---------- */
+.compare-side,
+.compare-side[data-side="b"] { border-inline-start: 1px solid var(--rule); }
+.compare-side::before { height: 3px; background: var(--viz-1); }
+.compare-side[data-side="b"]::before { background: var(--viz-2); }
+.compare-side-tag {
+  background: color-mix(in srgb, var(--viz-1) 12%, var(--paper));
+  color: var(--brand-2);
+}
+.compare-side[data-side="b"] .compare-side-tag {
+  background: color-mix(in srgb, var(--viz-2) 16%, var(--paper));
+  color: color-mix(in srgb, var(--viz-2) 55%, var(--ink));
+}
+html.market-night .compare-side-tag { color: var(--brand); }
+html.market-night .compare-side[data-side="b"] .compare-side-tag { color: var(--sand); }
+#compare-deltas .kpi.delta { padding: 16px 18px 16px; }
+#compare-deltas .kpi.delta.is-up .kpi-value,
+#compare-deltas .kpi.delta.is-up .delta-pct { color: var(--viz-up); }
+#compare-deltas .kpi.delta.is-down .kpi-value,
+#compare-deltas .kpi.delta.is-down .delta-pct { color: var(--viz-down); }
+#compare-deltas .kpi.delta.is-up .delta-pct { background: color-mix(in srgb, var(--viz-up) 12%, var(--paper)); }
+#compare-deltas .kpi.delta.is-down .delta-pct { background: color-mix(in srgb, var(--viz-down) 11%, var(--paper)); }
+.delta-pair { display: grid; gap: 7px; margin: 14px 0 0; }
+.delta-pair span {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--viz-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.delta-pair em { font-style: normal; font-size: 10.5px; font-weight: 800; color: var(--muted); text-align: center; }
+.delta-pair i { display: block; height: 8px; border-radius: 99px; background: var(--viz-track); overflow: hidden; }
+.delta-pair i b { display: block; height: 100%; border-radius: inherit; }
+.delta-pair .is-a i b { background: var(--viz-1); }
+.delta-pair .is-b i b { background: var(--viz-2); }
+
+/* ---------- KPI tiles, Auction Dashboard: month bars, the change against last year, the record plate ---------- */
+.kpi.has-tone .kpi-spark {
+  grid-column: 1 / -1;
+  grid-row: 4;
+  align-self: end;
+  height: 36px;
+  margin: 14px 0 0;
+}
+.kpi-spark svg { display: block; width: 100%; height: 100%; }
+.kpi-spark rect { fill: color-mix(in srgb, var(--viz-1) 38%, transparent); }
+.kpi-spark rect.is-last { fill: var(--viz-1); }
+.kpi.is-click:hover .kpi-spark rect { fill: color-mix(in srgb, var(--viz-1) 55%, transparent); }
+.kpi.is-click:hover .kpi-spark rect.is-last { fill: var(--viz-1); }
+html[dir="rtl"] .kpi-spark svg { transform: scaleX(-1); }
+.kpi-yoy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.kpi-yoy .kpi-trend { width: 15px; height: 11px; opacity: 1; }
+.kpi-yoy.is-up .kpi-trend { color: var(--viz-up); }
+.kpi-yoy.is-down .kpi-trend { color: var(--viz-down); }
+.kpi-yoy-note { color: var(--muted); font-weight: 600; text-align: end; }
+.kpi-rec { display: flex; align-items: center; gap: 12px; margin-top: 6px; min-width: 0; }
+.kpi-rec > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.kpi.has-tone .kpi-spark:has(.kpi-stack) { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; height: auto; }
+.kpi-stack { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; }
+.kpi-stack i { min-width: 3px; }
+.kpi-stack i.d1 { background: var(--viz-ord-1); }
+.kpi-stack i.d2 { background: var(--viz-ord-2); }
+.kpi-stack i.d3 { background: var(--viz-ord-3); }
+.kpi-stack i.d4 { background: var(--viz-ord-4); }
+.kpi-stack i.d5 { background: var(--viz-ord-5); }
+.kpi-stack-note { font-size: 12px; font-weight: 600; color: var(--muted); }
+.kpi-stack-note b { color: var(--ink); font-weight: 800; }
+.kpi-plate { display: inline-flex; flex: none; }
+/* the record plate, drawn at the size of the Highest sales rows below */
+.kpi-plate .plate.nano { width: 108px; height: 50px; margin: 0; box-shadow: none; }
+.kpi-plate .plate.nano .plate-main { grid-template-rows: 12px minmax(0, 1fr) 8px; padding: 2px 6px; }
+.kpi-plate .plate.nano .plate-digits { font-size: 18px; }
+.kpi-plate .plate.nano .plate-cat { font-size: 10px; }
+.kpi-plate .plate.nano .ad-word { height: 8px; max-width: 44px; }
+.kpi-plate .plate.nano .ad-badge { height: 11px; max-width: 9px; }
+.kpi-plate .plate.nano .plate-uae-en { font-size: 5px; }
+.kpi-plate .plate.nano .plate-uae-ar { font-size: 6px; }
+.kpi-plate .plate.nano.skin-motorcycle { width: 62px; }
+.kpi-plate .plate.nano.skin-classic .plate-digits { font-size: 15px; }
+

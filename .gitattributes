@@ -1,0 +1,13 @@
+# Mac/Linux launchers must keep LF line endings on every machine; Windows batch files keep CRLF.
+*.sh        text eol=lf
+*.command   text eol=lf
+*.bat       text eol=crlf
+*.ps1       text eol=crlf
+
+# Data and models are binary: never touch their bytes.
+*.db        binary
+*.joblib    binary
+*.parquet   binary
+*.xlsx      binary
+*.docx      binary
+*.gguf      binary

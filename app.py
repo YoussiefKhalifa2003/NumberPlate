@@ -98,6 +98,7 @@ from src.mulkiya.workflow import (
 )
 
 mimetypes.add_type("font/ttf", ".ttf")
+mimetypes.add_type("font/woff2", ".woff2")
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"

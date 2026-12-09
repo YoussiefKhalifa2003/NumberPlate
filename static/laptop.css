@@ -2,6 +2,11 @@
    (a 1920 x 1080 laptop at 125–150% display scaling, or a 1366 x 768 one). Loaded last, so every rule here
    only adjusts what the other sheets already do for that size. */
 
+/* Any size: a field never pushes out of its column. Safari gives a select a minimum width from its longest
+   option, so on a MacBook the ownership sale form's selects stuck out of their labels. */
+.own-field select,
+.own-field input { min-width: 0; max-width: 100%; box-sizing: border-box; }
+
 /* ---------------------------------------------------------------- sidebar: every page fits without scrolling */
 
 @media (max-height: 820px) {
@@ -51,6 +56,35 @@
   #book-filters.sales-filters select,
   #book-filters.sales-filters input { min-width: 0; width: 100%; }
 }
+
+/* ---------------------------------------------------------------- Marketplace filters: one full row, never seven and one */
+
+@media (max-width: 1600px) {
+  #mk-filters.sales-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 10px;
+    width: 100%;
+  }
+  #mk-filters.sales-filters label,
+  #mk-filters.sales-filters label.mk-price { min-width: 0; width: auto; flex-basis: auto; }
+  #mk-filters.sales-filters label > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mk-filters.sales-filters select,
+  #mk-filters.sales-filters input { min-width: 0; width: 100%; }
+}
+@media (max-width: 1330px) {
+  #mk-filters.sales-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+body.ai-open #mk-filters.sales-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+body.ai-open #mk-filters.sales-filters label,
+body.ai-open #mk-filters.sales-filters label.mk-price { min-width: 0; width: auto; flex-basis: auto; }
+body.ai-open #mk-filters.sales-filters select,
+body.ai-open #mk-filters.sales-filters input { min-width: 0; width: 100%; }
 
 /* ---------------------------------------------------------------- Auction Dashboard: four tiles, never three and one */
 

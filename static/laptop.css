@@ -7,6 +7,10 @@
 .own-field select,
 .own-field input { min-width: 0; max-width: 100%; box-sizing: border-box; }
 
+/* Any size: the "Highest sold" tile draws a plate inside the two-line clamped subtitle. Safari lays a clamped box
+   out as an old-style -webkit-box and squashed the plate to a sliver, so that one subtitle is a plain block. */
+#market-kpis .kpi-sub:has(> .kpi-rec) { display: block; -webkit-line-clamp: none; overflow: visible; }
+
 /* ---------------------------------------------------------------- sidebar: every page fits without scrolling */
 
 @media (max-height: 820px) {
@@ -155,3 +159,12 @@ body.ai-open .top-row > span:nth-child(2) { grid-column: 2; grid-row: 2; font-si
   .sk-fan .plate.nano:nth-child(2) { transform: rotate(2deg) scale(0.52); }
   .sk-fan .plate.nano:nth-child(3) { transform: rotate(9deg) scale(0.52); }
 }
+
+/* ---------------------------------------------------------------- Safari: no permanent arrows in the price fields */
+
+#market-price-min,
+#market-price-max { -moz-appearance: textfield; appearance: textfield; }
+#market-price-min::-webkit-inner-spin-button,
+#market-price-min::-webkit-outer-spin-button,
+#market-price-max::-webkit-inner-spin-button,
+#market-price-max::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

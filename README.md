@@ -55,6 +55,10 @@ built-in mode, and `--check` only sets up and tests. Logs are in `.demo/logs/`.
 If the Mac says the pricing models did not load, run `brew install libomp` once (the launcher tries this itself
 when Homebrew is there).
 
+To update the Mac later: `git pull`, then start again (new packages install by themselves). Running the demo never
+changes a tracked file, but trying the ownership workflow writes to `data/mulkiya/`; if `git pull` complains about
+those files, run `git checkout -- data/mulkiya` first.
+
 ---
 
 ## Open it

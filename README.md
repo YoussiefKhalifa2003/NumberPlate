@@ -25,8 +25,11 @@ cd NumberPlate
 ./start_demo.sh
 ```
 
-After that, double-click **Start Demo.command** in Finder (or run `./start_demo.sh` again). On Windows, double-click
-**Start Demo.bat**.
+Or download the ZIP from GitHub (Code → Download ZIP), unzip it, then in Terminal type `cd ` (with a space), drag
+the unzipped folder onto the Terminal window, press Return, and run `bash start_demo.sh`.
+
+After that, double-click **Start Demo.command** in Finder (or run `bash start_demo.sh` again). On Windows,
+double-click **Start Demo.bat**.
 
 | | |
 | --- | --- |
@@ -57,7 +60,8 @@ when Homebrew is there).
 
 To update the Mac later: `git pull`, then start again (new packages install by themselves). Running the demo never
 changes a tracked file, but trying the ownership workflow writes to `data/mulkiya/`; if `git pull` complains about
-those files, run `git checkout -- data/mulkiya` first.
+those files, run `git checkout -- data/mulkiya` first. With a ZIP, download a new one instead; to keep the listings
+scraped since, copy the old folder's hidden `.demo/` folder into the new one first.
 
 ---
 

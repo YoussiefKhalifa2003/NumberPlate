@@ -3,6 +3,14 @@
 # The first run sets up Python 3.12 and the packages (a few minutes, needs internet). Later runs start in seconds.
 set -e
 cd "$(dirname "$0")"
+
+# Downloaded as a ZIP? The Mac marks every file "from the internet" and unzipping can drop the run
+# permission. Clear the mark and restore the permission, so double-clicking "Start Demo.command" works.
+if [ "$(uname)" = "Darwin" ] && xattr -p com.apple.quarantine "Start Demo.command" >/dev/null 2>&1; then
+  xattr -dr com.apple.quarantine . 2>/dev/null || true
+fi
+chmod +x start_demo.sh "Start Demo.command" run_demo.py 2>/dev/null || true
+
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 if ! command -v uv >/dev/null 2>&1; then

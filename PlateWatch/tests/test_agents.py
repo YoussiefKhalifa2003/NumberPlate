@@ -120,6 +120,20 @@ def test_a_bot_check_in_the_look_stops_the_sweep_too(fresh_db):
     assert agent.last_sweep is None and agent.looking is False
 
 
+def test_a_stopped_agent_says_how_old_its_listings_are(fresh_db):
+    agent = _Agent()
+    agent._run_mode("quick")
+    read = agent.status()["data_at"]
+
+    def blocked(ctx):
+        raise Blocked("xplate.com showed a bot check")
+
+    agent.quick = blocked
+    agent._run_mode("quick")
+    assert agent.blocked_reason and read and agent.status()["data_at"] == read
+    assert agent.status()["next_quick"] is None and agent.status()["next_sweep"] is None
+
+
 # ---------------------------------------------------------------- the network
 
 

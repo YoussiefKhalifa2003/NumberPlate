@@ -76,7 +76,9 @@ For a sheet that updates inside Excel: *Data → From Web →* `http://127.0.0.1
 - Seller names and phone numbers are never saved. (luxuryplates.ae puts the seller's phone number in every
   card; the agent never reads it and never opens a listing's own page, which adds the seller's name.)
 - "1 day ago" on xplate and luxuryplates is kept as an approximate re-post time, never as the listing date.
-- If a site shows a bot check, that agent **stops**. PlateWatch does not work around it.
+- If a site shows a bot check, that agent **stops**. PlateWatch does not work around it. Its card then says
+  **Saved** with the date of the last read. This depends on the computer: xplate.com serves Windows' own curl
+  but can ask for a human check on a Mac.
 - If a page changes shape, the agent shows **Needs a fix** instead of saving half-read rows.
 - xplate's robots.txt asks that its content is not used to train AI; PlateWatch only shows and exports it.
 

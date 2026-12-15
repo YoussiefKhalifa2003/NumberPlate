@@ -1,0 +1,16 @@
+FIRST START ON A MAC  (about 5 minutes, needs internet)
+
+Do not double-click "Start Demo.command" yet. After a ZIP download the Mac
+says it cannot verify it. Click Done (not "Move to Trash"), then:
+
+1.  Open Terminal  (Cmd + Space, type Terminal, press Return)
+2.  Type  bash  and then one space
+3.  Drag the file  start_demo.sh  from this folder into the Terminal window
+4.  Press Return.  If the Mac asks to allow access to the folder, click Allow
+
+Wait for "Ready". Two pages open in the browser.
+Sign in:  demo@plates.local   Plates2026
+
+From then on, double-clicking "Start Demo.command" works.
+
+Keep the Terminal window open during the demo. Closing it stops everything.

@@ -25,11 +25,13 @@ cd NumberPlate
 ./start_demo.sh
 ```
 
-Or download the ZIP from GitHub (Code → Download ZIP), unzip it, then in Terminal type `cd ` (with a space), drag
-the unzipped folder onto the Terminal window, press Return, and run `bash start_demo.sh`.
+Or download the ZIP from GitHub (Code → Download ZIP) and unzip it. **The first start has to go through Terminal:**
+type `bash ` (with a space), drag `start_demo.sh` from the folder into the Terminal window, and press Return.
 
-After that, double-click **Start Demo.command** in Finder (or run `bash start_demo.sh` again). On Windows,
-double-click **Start Demo.bat**.
+Double-clicking **Start Demo.command** straight after a ZIP download does not work: macOS says it "could not verify"
+the file and offers **Move to Trash**, as it does for anything not signed with a paid Apple developer account. Click
+**Done**. The first start through Terminal clears that mark, and double-clicking works from then on. The same steps
+are in `START HERE (Mac).txt`. On Windows, double-click **Start Demo.bat**.
 
 | | |
 | --- | --- |
@@ -48,6 +50,10 @@ built-in mode, and `--check` only sets up and tests. Logs are in `.demo/logs/`.
 The agents look for new listings every 5 minutes from the first second, also while a full sweep runs in the
 background. If the Wi-Fi drops or the Mac sleeps, each agent says "No connection · retrying", keeps its place, and
 goes on by itself.
+
+**xplate.com can stop on a Mac.** It may ask for a human check from a Mac's `curl`, which it does not from Windows. The
+agent respects that and stops; its card says **Saved** with the date of the snapshot, and its listings stay in the
+marketplace. The other four keep running live. The office desk (Windows) reads all five live.
 
 **Showing the ownership workflow:** sign in as the demo administrator, open **Ownership**, and click through
 **View as** from 1 to 5 (evaluator, each committee seat, Director General, company, ITC admin). Nobody is signed out,
@@ -464,6 +470,7 @@ PlateWatch/            The listing agents: scrapers for five sites, SQLite, live
 run_demo.py            One-click demo: PlateWatch + desk (+ plate-ai on Ollama), opened in the browser
 start_demo.sh          Mac / Linux launcher ("Start Demo.command" is the double-click version)
 Start Demo.bat         Windows launcher
+START HERE (Mac).txt   The first start on a Mac, in four steps
 requirements-lock.txt  Exact package versions the demo installs
 demo/seed/             What a new machine starts from: PlateWatch's database, the current models, live data
 demo/sample-papers/    Two made-up PDFs for the company step of the ownership workflow

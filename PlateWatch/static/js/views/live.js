@@ -27,7 +27,8 @@ function agentState(a) {
     case "offline": return { text: "No connection · retrying", dot: "dot dot--warn" };
     case "paused": return { text: "Paused", dot: "dot dot--off" };
     case "off": return { text: "Turned off", dot: "dot dot--off" };
-    case "blocked": return { text: "Stopped · bot check", dot: "dot dot--bad" };
+    // the listings it read before are still there and still shown: say from when they are
+    case "blocked": return { text: a.data_at ? `Saved · ${fmt.datetime(a.data_at)}` : "Not allowed here", dot: "dot dot--warn" };
     case "needs_fix": return { text: "Needs a fix", dot: "dot dot--bad" };
     default: return { text: "Starting", dot: "dot dot--pulse" };
   }
@@ -64,7 +65,7 @@ function agentCard(a, count, onOpen, animate = true) {
     h("div", { class: "agent__spark", "aria-hidden": "true", title: "Listings read every 15 minutes, over the last 6 hours. A tall bar is a full sweep finishing." }, act.map((v, i) => h("i", { style: { height: v ? `${Math.max(10, (Math.log1p(v) / max) * 100)}%` : "0", animationDelay: `${i * 18}ms` } }))),
     // a timeline, not a timestamp: 6 hours ago on the left, now on the right
     h("div", { class: "agent__cap", "aria-hidden": "true" }, h("span", null, "6 h ago"), h("span", null, "Listings read"), h("span", null, "now")),
-    a.blocked || a.needs_fix ? h("div", { class: "agent__note" }, a.blocked ? "This site showed a bot check, so the agent stopped." : "A page changed shape. Nothing wrong was saved.") : null,
+    a.blocked || a.needs_fix ? h("div", { class: "agent__note" }, a.blocked ? "Asks for a human on this computer, so it is not read live." : "A page changed shape. Nothing wrong was saved.") : null,
     bar);
 }
 
@@ -128,14 +129,14 @@ export function agentDrawer(ctx, site) {
   };
   const rows = [
     ["Status", a.state === "idle" ? "Live" : a.state === "sweep" && !a.looking ? "Live · full sweep running" : st.text],
-    ["Last check for new listings", a.looking || a.state === "quick" ? "Running now" : a.last_quick ? fmt.ago(a.last_quick) : "Not yet"],
-    ["Next check", a.looking || a.state === "quick" ? "Running now" : a.enabled ? fmt.until(a.next_quick) : "Off"],
+    ["Last check for new listings", a.looking || a.state === "quick" ? "Running now" : a.last_quick || a.data_at ? fmt.ago(a.last_quick || a.data_at) : "Not yet"],
+    ["Next check", a.looking || a.state === "quick" ? "Running now" : a.blocked ? "Stopped" : a.enabled ? fmt.until(a.next_quick) : "Off"],
     ["Last full sweep", a.mode === "sweep" ? "Running now" : a.last_sweep ? fmt.ago(a.last_sweep) : "Not yet"],
-    ["Next full sweep", a.mode === "sweep" ? "Running now" : a.enabled ? fmt.until(a.next_sweep) : "Off"],
+    ["Next full sweep", a.mode === "sweep" ? "Running now" : a.blocked ? "Stopped" : a.enabled ? fmt.until(a.next_sweep) : "Off"],
     ["Pages read since start", `${fmt.n(a.requests)} · ${a.megabytes} MB`],
   ];
   // the two rhythms in one sentence, so the panel explains itself
-  const how = a.enabled
+  const how = a.blocked ? "Not read live on this computer." : a.enabled
     ? `Checks the newest listings every ${a.quick_minutes} min. Every ${a.sweep_hours} h it also reads every page, to catch price changes and plates taken down.`
     : "Turned off in Settings.";
   const paused = a.state === "paused";
@@ -144,15 +145,15 @@ export function agentDrawer(ctx, site) {
     h("div", { class: "row gap-12" }, h("span", { class: "agent__mono" }, a.monogram),
       h("div", { class: "stack" }, h("b", null, a.label), home ? h("a", { class: "muted", href: home, target: "_blank", rel: "noopener noreferrer" }, "Open the site") : null)),
     h("p", { class: "hint", style: { margin: 0, fontSize: "13px" } }, how),
-    a.blocked ? h("div", { class: "note note--bad" }, a.blocked) : null,
+    a.blocked ? h("div", { class: "note note--warn" }, `This site asked for a human check on this computer, so the agent stopped. It does not get around such checks.${a.data_at ? ` The listings shown are from ${fmt.datetime(a.data_at)}.` : ""}`) : null,
     a.needs_fix ? h("div", { class: "note note--warn" }, `Needs a fix: ${a.needs_fix}`) : null,
     a.last_error && !a.blocked && !a.needs_fix ? h("div", { class: "note" }, `Last hiccup: ${a.last_error}`) : null,
     h("div", { class: "group" }, rows.map(([k, v]) => h("div", { class: "row gap-12", style: { justifyContent: "space-between" } }, h("span", { class: "muted" }, k), h("b", null, v)))),
-    h("div", { class: "row gap-8 wrap" },
+    a.blocked ? h("div", { class: "row gap-8 wrap" }, h("button", { class: "btn", type: "button", onclick: () => act("retry") }, "Try again")) : h("div", { class: "row gap-8 wrap" },
       h("button", { class: "btn btn--primary", type: "button", onclick: () => act("quick") }, icon("refresh", 16), "Check now"),
       h("button", { class: "btn", type: "button", onclick: () => act("sweep") }, icon("sweep", 16), "Full sweep"),
       h("button", { class: "btn", type: "button", onclick: () => act(paused ? "resume" : "pause") }, icon(paused ? "play" : "pause", 16), paused ? "Resume" : "Pause"),
-      a.blocked || a.needs_fix ? h("button", { class: "btn", type: "button", onclick: () => act("retry") }, "Try again") : null));
+      a.needs_fix ? h("button", { class: "btn", type: "button", onclick: () => act("retry") }, "Try again") : null));
   openDrawer(a.label, body);
 }
 

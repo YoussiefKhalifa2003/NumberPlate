@@ -81,6 +81,7 @@ class Agent(threading.Thread):
         self.pending: str | None = None
         self.last_quick = None
         self.last_sweep = None
+        self.data_at = None  # when this site's listings were last read, also before this start
         self.started_at = now_utc()
         self.current_mode: str | None = None
 
@@ -105,6 +106,7 @@ class Agent(threading.Thread):
 
     def status(self) -> dict:
         cfg = self.cfg()
+        goes_on = cfg["enabled"] and not self.blocked_reason  # a stopped agent has no next check
         return {
             "site": self.site,
             "label": self.label,
@@ -119,8 +121,9 @@ class Agent(threading.Thread):
             "retry_at": iso(datetime.fromtimestamp(self.busy_until, timezone.utc)) if self.busy_until > time.time() else None,
             "last_quick": iso(self.last_quick),
             "last_sweep": iso(self.last_sweep),
-            "next_quick": iso(self._next_quick()) if cfg["enabled"] else None,
-            "next_sweep": iso(self._next_sweep()) if cfg["enabled"] else None,
+            "data_at": iso(self.data_at),
+            "next_quick": iso(self._next_quick()) if goes_on else None,
+            "next_sweep": iso(self._next_sweep()) if goes_on else None,
             "baseline": db.baseline_done(self.site),
             "blocked": self.blocked_reason,
             "needs_fix": self.needs_fix,
@@ -202,6 +205,7 @@ class Agent(threading.Thread):
         s = db.last_good_run(self.site, "sweep")
         self.last_quick = parse_iso(q["finished"]) if q else None
         self.last_sweep = parse_iso(s["finished"]) if s else None
+        self.data_at = max((t for t in (self.last_quick, self.last_sweep) if t), default=None)
         if self.last_quick:
             # always take a fresh look right after the app starts
             self.last_quick = None
@@ -259,14 +263,14 @@ class Agent(threading.Thread):
                 self.looking = True
                 self._set("quick", "Looking at the newest listings", None)
                 self.quick(ctx)
-                self.last_quick = now_utc()
+                self.last_quick = self.data_at = now_utc()
             else:
                 self._sweep_ctx = ctx
                 prev = db.last_good_run(self.site, "sweep")
                 self.expected_pages = int(prev["pages"]) if prev and prev["pages"] else None
                 self._set("sweep", "Starting a full sweep", {"done": 0, "total": None})
                 self.sweep(ctx)
-                self.last_sweep = now_utc()
+                self.last_sweep = self.data_at = now_utc()
                 if ctx.complete:
                     gone = db.mark_unseen(self.site, ctx.seen_ids, plate_types=self.sweep_types())
                     for g in gone:
@@ -355,7 +359,7 @@ class Agent(threading.Thread):
         self._set(action="Looking at the newest listings", progress=progress)
         try:
             self.quick(look)
-            self.last_quick = now_utc()
+            self.last_quick = self.data_at = now_utc()
             # a listing that was re-posted while the sweep was on its way to it has now been seen too
             self._sweep_ctx.seen_ids |= look.seen_ids
             status = "ok"

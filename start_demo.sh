@@ -4,10 +4,17 @@
 set -e
 cd "$(dirname "$0")"
 
-# Downloaded as a ZIP? The Mac marks every file "from the internet" and unzipping can drop the run
-# permission. Clear the mark and restore the permission, so double-clicking "Start Demo.command" works.
-if [ "$(uname)" = "Darwin" ] && xattr -p com.apple.quarantine "Start Demo.command" >/dev/null 2>&1; then
-  xattr -dr com.apple.quarantine . 2>/dev/null || true
+# Downloaded as a ZIP? The Mac marks every file "from the internet", refuses to open "Start Demo.command"
+# ("Apple could not verify…  Move to Trash") and unzipping can drop the run permission. The first start goes
+# through Terminal (bash start_demo.sh), which clears the mark here; after that, double-clicking works.
+if [ "$(uname)" = "Darwin" ]; then
+  for f in start_demo.sh "Start Demo.command" run_demo.py; do
+    if xattr -p com.apple.quarantine "$f" >/dev/null 2>&1; then
+      xattr -dr com.apple.quarantine . 2>/dev/null || true
+      echo "› Cleared the Mac's download mark: from now on you can double-click Start Demo.command"
+      break
+    fi
+  done
 fi
 chmod +x start_demo.sh "Start Demo.command" run_demo.py 2>/dev/null || true
 

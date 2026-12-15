@@ -239,9 +239,11 @@ button.stat:hover { border-color: var(--brand-line); transform: translateY(-1px)
 .agent__bar i { display: block; height: 100%; width: 0; background: var(--brand); transition: width 0.8s var(--ease); }
 .agent__bar.indeterminate i { width: 30%; animation: slide 1.6s var(--ease) infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-.agent[data-state="blocked"] .agent__mono, .agent[data-state="needs_fix"] .agent__mono { background: var(--critical-soft); color: var(--critical); }
+.agent[data-state="needs_fix"] .agent__mono { background: var(--critical-soft); color: var(--critical); }
+.agent[data-state="blocked"] .agent__mono { background: var(--warning-soft); color: var(--warning); }
 .agent[data-state="paused"] .agent__mono, .agent[data-state="off"] .agent__mono { background: var(--paper-3); color: var(--muted); }
 .agent__note { font-size: 12px; font-weight: 600; color: var(--critical); line-height: 1.4; }
+.agent[data-state="blocked"] .agent__note { color: var(--muted); font-weight: 500; }
 
 /* ---------- just in ---------- */
 

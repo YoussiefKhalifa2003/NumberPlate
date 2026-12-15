@@ -3,16 +3,28 @@
 import { clear, countTo, fmt, h, icon, openDrawer, plate, priceEl, ratioChip, safeUrl, siteLabel, SITES, viewsWhere } from "../ui.js";
 
 const LIVE_STATES = new Set(["quick", "sweep", "idle", "starting", "waiting"]);
-const JUST_IN = 9; // three rows of three: the rest is one click away in the Sheet
+const JUST_IN = 6; // two rows of three, level with Most watched: the rest is one click away in the Sheet
+const TICKER_SPEED = 35; // pixels per second: a slow drift that is easy to read
+
+// How far a sweep has got: from the site's own page count, else against the last full sweep (capped below 100).
+function sweepShare(p) {
+  if (!p) return null;
+  if (p.total) return Math.min(1, p.done / p.total);
+  if (p.expected) return Math.min(0.99, p.done / p.expected);
+  return null;
+}
 
 function agentState(a) {
-  const p = a.progress;
-  const pct = p && p.total ? Math.round((p.done / p.total) * 100) : null;
+  if ((a.looking && a.state === "sweep") || a.state === "quick") return { text: "Checking new listings", dot: "dot dot--pulse" };
   switch (a.state) {
-    case "quick": return { text: "Checking new listings", dot: "dot dot--pulse" };
-    case "sweep": return { text: pct != null ? `Full sweep · ${pct}%` : "Full sweep", dot: "dot dot--pulse" };
-    case "idle": return { text: `Live · next ${fmt.until(a.next_quick)}`, dot: "dot" };
-    case "waiting": return { text: "Site busy · waiting", dot: "dot dot--warn" };
+    // the checks for new listings keep their rhythm while a full sweep runs, so a sweeping agent is as live as an idle one
+    case "sweep":
+    case "idle": {
+      const next = fmt.until(a.next_quick);
+      return { text: next === "now" ? "Checking in a moment" : `Next check ${next}`, dot: a.state === "sweep" ? "dot dot--pulse" : "dot" };
+    }
+    case "waiting": return { text: a.retry_at && fmt.until(a.retry_at) !== "now" ? `Site busy · again ${fmt.until(a.retry_at)}` : "Site busy · trying again", dot: "dot dot--warn" };
+    case "offline": return { text: "No connection · retrying", dot: "dot dot--warn" };
     case "paused": return { text: "Paused", dot: "dot dot--off" };
     case "off": return { text: "Turned off", dot: "dot dot--off" };
     case "blocked": return { text: "Stopped · bot check", dot: "dot dot--bad" };
@@ -21,14 +33,24 @@ function agentState(a) {
   }
 }
 
+// "Full sweep 35%" beside the count while every page is being read
+function sweepTag(a) {
+  if (!a.progress || a.mode !== "sweep") return null;
+  const share = sweepShare(a.progress);
+  return h("em", { class: "agent__sweep", title: "Reading every page of the site. New listings are still checked on time." },
+    share != null ? `Sweep ${Math.round(share * 100)}%` : "Full sweep");
+}
+
 function agentCard(a, count, onOpen, animate = true) {
   const st = agentState(a);
   const act = a.activity || [];
-  const max = Math.max(1, ...act);
+  // a full sweep reads ~200 times more pages than a quick look: on a log scale both stay readable
+  const max = Math.log1p(Math.max(1, ...act));
   const p = a.progress;
-  const bar = h("div", { class: `agent__bar${p && !p.total ? " indeterminate" : ""}`, "aria-hidden": "true" }, h("i"));
-  if (p && p.total) {
-    const width = `${Math.min(100, (p.done / p.total) * 100)}%`;
+  const share = sweepShare(p);
+  const bar = h("div", { class: `agent__bar${p && share == null ? " indeterminate" : ""}`, "aria-hidden": "true" }, h("i"));
+  if (share != null) {
+    const width = `${share * 100}%`;
     if (animate) requestAnimationFrame(() => { bar.firstChild.style.width = width; });
     else bar.firstChild.style.width = width;
   }
@@ -38,8 +60,10 @@ function agentCard(a, count, onOpen, animate = true) {
       h("div", { class: "stack grow gap-6" },
         h("span", { class: "agent__name" }, a.label),
         h("span", { class: "agent__state" }, h("span", { class: st.dot }), st.text)),
-      h("div", { class: "agent__count" }, h("b", null, fmt.n(count)), h("span", null, "for sale"))),
-    h("div", { class: "agent__spark", "aria-hidden": "true", title: "Listings read, last 6 hours" }, act.map((v, i) => h("i", { style: { height: v ? `${Math.max(8, (v / max) * 100)}%` : "0", animationDelay: `${i * 18}ms` } }))),
+      h("div", { class: "agent__count" }, h("b", null, fmt.n(count)), h("span", null, count === 1 ? "listing" : "listings"), sweepTag(a))),
+    h("div", { class: "agent__spark", "aria-hidden": "true", title: "Listings read every 15 minutes, over the last 6 hours. A tall bar is a full sweep finishing." }, act.map((v, i) => h("i", { style: { height: v ? `${Math.max(10, (Math.log1p(v) / max) * 100)}%` : "0", animationDelay: `${i * 18}ms` } }))),
+    // a timeline, not a timestamp: 6 hours ago on the left, now on the right
+    h("div", { class: "agent__cap", "aria-hidden": "true" }, h("span", null, "6 h ago"), h("span", null, "Listings read"), h("span", null, "now")),
     a.blocked || a.needs_fix ? h("div", { class: "agent__note" }, a.blocked ? "This site showed a bot check, so the agent stopped." : "A page changed shape. Nothing wrong was saved.") : null,
     bar);
 }
@@ -67,24 +91,30 @@ function tickerItem(x) {
   let value;
   if (x.kind === "new") {
     chip = h("span", { class: "chip chip--new" }, "New");
-    value = x.new_value ? fmt.aed(x.new_value) : "On request";
+    value = x.new_value ? fmt.aed(x.new_value) : "Price on request";
+  } else if (x.kind === "price" && x.new_value == null) {
+    chip = h("span", { class: "chip" }, "Price removed");
+    value = x.old_value ? `was ${fmt.aed(x.old_value)}` : "";
+  } else if (x.kind === "price" && x.old_value == null) {
+    chip = h("span", { class: "chip chip--new" }, "Price added");
+    value = fmt.aed(x.new_value);
   } else if (x.kind === "price") {
     const down = x.new_value != null && x.old_value != null && x.new_value < x.old_value;
     chip = h("span", { class: down ? "chip chip--brand" : "chip" }, icon(down ? "trendDown" : "trendUp", 13), down ? "Price cut" : "Price up");
     value = fmt.aed(x.new_value);
   } else if (x.kind === "gone") {
     chip = h("span", { class: "chip chip--bad" }, "Gone");
-    value = x.old_value ? `was ${fmt.short(x.old_value)}` : "";
+    value = x.old_value ? `was ${fmt.aed(x.old_value)}` : "";
   } else if (x.kind === "back") {
     chip = h("span", { class: "chip chip--brand" }, "Back");
     value = x.new_value ? fmt.aed(x.new_value) : "";
   } else {
-    value = x.price ? fmt.aed(x.price) : "On request";
+    value = x.price ? fmt.aed(x.price) : "Price on request";
   }
   return h("a", { class: "ticker__item", href: `#/plate/${encodeURIComponent(x.plate_key)}` },
     plate(x, "xs", { link: false }), chip,
     h("span", { class: "ticker__price" }, value),
-    h("span", { class: "ticker__site" }, (SITES[x.site] || {}).short || x.site));
+    h("span", { class: "ticker__site" }, siteLabel(x.site)));
 }
 
 export function agentDrawer(ctx, site) {
@@ -97,18 +127,23 @@ export function agentDrawer(ctx, site) {
     agentDrawer(ctx, site);
   };
   const rows = [
-    ["Status", st.text],
-    ["Last quick look", a.state === "quick" ? "Running now" : a.last_quick ? fmt.ago(a.last_quick) : "Not yet"],
-    ["Last full sweep", a.last_sweep ? fmt.ago(a.last_sweep) : "Not yet"],
-    ["Next quick look", a.state === "quick" ? "Running now" : a.enabled ? fmt.until(a.next_quick) : "Off"],
-    ["Next full sweep", a.state === "sweep" ? "Running now" : a.enabled ? fmt.until(a.next_sweep) : "Off"],
-    ["Requests since start", `${fmt.n(a.requests)} · ${a.megabytes} MB`],
+    ["Status", a.state === "idle" ? "Live" : a.state === "sweep" && !a.looking ? "Live · full sweep running" : st.text],
+    ["Last check for new listings", a.looking || a.state === "quick" ? "Running now" : a.last_quick ? fmt.ago(a.last_quick) : "Not yet"],
+    ["Next check", a.looking || a.state === "quick" ? "Running now" : a.enabled ? fmt.until(a.next_quick) : "Off"],
+    ["Last full sweep", a.mode === "sweep" ? "Running now" : a.last_sweep ? fmt.ago(a.last_sweep) : "Not yet"],
+    ["Next full sweep", a.mode === "sweep" ? "Running now" : a.enabled ? fmt.until(a.next_sweep) : "Off"],
+    ["Pages read since start", `${fmt.n(a.requests)} · ${a.megabytes} MB`],
   ];
+  // the two rhythms in one sentence, so the panel explains itself
+  const how = a.enabled
+    ? `Checks the newest listings every ${a.quick_minutes} min. Every ${a.sweep_hours} h it also reads every page, to catch price changes and plates taken down.`
+    : "Turned off in Settings.";
   const paused = a.state === "paused";
   const home = safeUrl(a.home);
   const body = h("div", { class: "stack gap-16" },
     h("div", { class: "row gap-12" }, h("span", { class: "agent__mono" }, a.monogram),
       h("div", { class: "stack" }, h("b", null, a.label), home ? h("a", { class: "muted", href: home, target: "_blank", rel: "noopener noreferrer" }, "Open the site") : null)),
+    h("p", { class: "hint", style: { margin: 0, fontSize: "13px" } }, how),
     a.blocked ? h("div", { class: "note note--bad" }, a.blocked) : null,
     a.needs_fix ? h("div", { class: "note note--warn" }, `Needs a fix: ${a.needs_fix}`) : null,
     a.last_error && !a.blocked && !a.needs_fix ? h("div", { class: "note" }, `Last hiccup: ${a.last_error}`) : null,
@@ -128,20 +163,21 @@ export async function render(root, route, ctx) {
   const badgeText = h("span", null, "Starting agents");
   const badge = h("span", { class: "live-badge" }, h("span", { class: "dot dot--pulse" }), badgeText);
   const updated = h("span", null, "");
-  const tile = (label, href, hero = false) => {
+  const tile = (label, href, tip, hero = false) => {
     const value = h("span", { class: "stat__value" }, "0");
-    const el = h("a", { class: `stat${hero ? " stat--hero" : ""}`, href }, value, h("span", { class: "stat__label" }, label, icon("arrowRight", 14)));
+    const el = h("a", { class: `stat${hero ? " stat--hero" : ""}`, href, title: tip }, value, h("span", { class: "stat__label" }, label, icon("arrowRight", 14)));
     return { el, value };
   };
-  const tFor = tile("plates for sale", "#/sheet", true);
-  const tNew = tile("new today", "#/sheet?new=1");
-  // each tile opens the Sheet view that lists exactly the plates it counts
-  const tGone = tile("gone today", "#/sheet?status=gone&sort=gone&days=1");
-  const tMoves = tile("price changes today", "#/sheet?moved=1&status=all&sort=changed&days=1");
+  // each tile opens the Sheet view that lists exactly the plates it counts; "today" is the last 24 hours
+  const tFor = tile("plates for sale", "#/sheet", "Different plates for sale right now. A plate listed on two websites counts once.", true);
+  const tNew = tile("new today", "#/sheet?new=1", "Plates listed for the first time in the last 24 hours");
+  const tGone = tile("gone today", "#/sheet?status=gone&sort=gone&days=1", "Plates taken off every website in the last 24 hours");
+  const tMoves = tile("price changes today", "#/sheet?moved=1&status=all&sort=changed&days=1", "Plates whose asking price changed in the last 24 hours");
+  const listingsText = h("span", null, "Five websites");
   const hero = h("section", { class: "hero" },
     h("div", { class: "stack gap-16" }, badge,
       h("h1", { class: "hero__title" }, "Abu Dhabi plates,", h("br"), "live."),
-      h("div", { class: "hero__sub" }, icon("shield", 16), h("span", null, "Five websites, Abu Dhabi only"), h("span", { "aria-hidden": "true" }, "·"), updated)),
+      h("div", { class: "hero__sub" }, icon("shield", 16), listingsText, h("span", { "aria-hidden": "true" }, "·"), updated)),
     h("div", { class: "stats" }, tFor.el, tNew.el, tGone.el, tMoves.el));
 
   const tickerTrack = h("div", { class: "ticker__track" });
@@ -176,6 +212,8 @@ export async function render(root, route, ctx) {
     countTo(tNew.value, s.new_today);
     countTo(tGone.value, s.gone_today);
     countTo(tMoves.value, s.price_changes_today);
+    // why the site cards add up to more than "plates for sale": many plates are on two websites
+    listingsText.textContent = s.listings ? `${fmt.n(s.listings)} listings on five websites` : "Five websites";
     updated.textContent = `updated ${fmt.ago(s.at)}`;
   }
 
@@ -211,6 +249,9 @@ export async function render(root, route, ctx) {
     const [moves, fresh] = await Promise.all([api.feed(30).catch(() => []), api.justIn(24).catch(() => [])]);
     const seen = new Set(moves.map((m) => m.plate_key));
     const items = [...moves, ...fresh.filter((f) => !seen.has(f.plate_key))].slice(0, 28);
+    // where the strip has scrolled to, so a refresh carries on from there instead of jumping back
+    let offset = 0;
+    try { offset = -new DOMMatrixReadOnly(getComputedStyle(tickerTrack).transform).m41 || 0; } catch { /* "none" */ }
     clear(tickerTrack);
     if (items.length < 6) { ticker.hidden = true; return; }
     ticker.hidden = false;
@@ -218,6 +259,13 @@ export async function render(root, route, ctx) {
     const dup = items.map(tickerItem);
     dup.forEach((n) => { n.setAttribute("aria-hidden", "true"); n.setAttribute("tabindex", "-1"); });
     tickerTrack.append(...dup);
+    // one loop is half the track (the second copy makes it seamless): time it for a steady, slow speed
+    requestAnimationFrame(() => {
+      const loop = tickerTrack.scrollWidth / 2;
+      if (loop <= 0) return;
+      tickerTrack.style.setProperty("--ticker-dur", `${(loop / TICKER_SPEED).toFixed(1)}s`);
+      tickerTrack.style.animationDelay = `${-((offset % loop) / TICKER_SPEED).toFixed(2)}s`;
+    });
   }
 
   async function loadLists(animate = false) {
@@ -238,7 +286,7 @@ export async function render(root, route, ctx) {
       h("span", { class: "lrow__end" },
         h("b", null, fmt.views(t.views)),
         h("span", { class: "meter", "aria-hidden": "true" }, h("i", { style: { width: `${(t.views / maxV) * 100}%` } })),
-        t.gained_today ? h("span", { class: "gain" }, icon("trendUp", 12), `+${fmt.views(t.gained_today)} today`) : h("span", null, t.price ? fmt.aed(t.price) : "On request")))));
+        t.gained_today ? h("span", { class: "gain" }, icon("trendUp", 12), `+${fmt.views(t.gained_today)} today`) : h("span", null, t.price ? fmt.aed(t.price) : "Price on request")))));
   }
 
   paintSummary();

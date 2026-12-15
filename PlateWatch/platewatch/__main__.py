@@ -27,9 +27,12 @@ def _port_free(port: int) -> bool:
             return False
 
 
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a proxy set on the machine
+
+
 def _platewatch_running(port: int) -> bool:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=2) as resp:
+        with _LOCAL.open(f"http://127.0.0.1:{port}/api/health", timeout=2) as resp:
             return json.loads(resp.read().decode("utf-8")).get("app") == "PlateWatch"
     except Exception:
         return False

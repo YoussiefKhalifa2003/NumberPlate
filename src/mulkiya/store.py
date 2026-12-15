@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from contextvars import ContextVar
 from pathlib import Path
 
 from src.clean import DATA_DIR
@@ -74,3 +75,19 @@ def write_json(name: str, payload) -> None:
 
 def locked():
     return _lock
+
+
+_acting: ContextVar[str | None] = ContextVar("mulkiya_acting", default=None)
+
+
+def set_acting(admin_id: str | None) -> None:
+    """The administrator who is viewing the desk as another role in this request, if any."""
+    _acting.set(admin_id)
+
+
+def stamp(event: dict) -> dict:
+    """History says so when a step was taken by an administrator viewing as that role."""
+    admin = _acting.get()
+    if admin:
+        event["acting_admin"] = admin
+    return event

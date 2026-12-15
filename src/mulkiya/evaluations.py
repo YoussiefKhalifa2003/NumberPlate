@@ -11,7 +11,7 @@ from .model import priced_quote
 from .patterns import PATTERNS
 from .pricing import QuoteError
 from .settings import allowed_categories, load_settings, reviewer_ids, reviewer_label
-from .store import ADTR_NAME, EVALUATIONS_NAME, SMS_NAME, locked, read_json, write_json
+from .store import ADTR_NAME, EVALUATIONS_NAME, SMS_NAME, locked, read_json, stamp, write_json
 
 
 class EvaluationError(ValueError):
@@ -47,7 +47,7 @@ def _find(rows: list[dict], evaluation_id: str) -> dict:
 
 def _event(row: dict, kind: str, role: str, detail: dict | None = None) -> None:
     row.setdefault("events", []).append(
-        {"at": _now(), "kind": kind, "role": role, "detail": detail or {}}
+        stamp({"at": _now(), "kind": kind, "role": role, "detail": detail or {}})
     )
 
 

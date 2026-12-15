@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at REAL NOT NULL,
     last_seen  REAL NOT NULL,
     idle_s     INTEGER NOT NULL,
-    expires_at REAL NOT NULL
+    expires_at REAL NOT NULL,
+    act_role   TEXT
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS resets (
@@ -113,6 +114,8 @@ def db():
         try:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.executescript(_SCHEMA)
+            if "act_role" not in {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}:
+                conn.execute("ALTER TABLE sessions ADD COLUMN act_role TEXT")  # desks from before "view as"
             yield conn
             conn.commit()
         except Exception:

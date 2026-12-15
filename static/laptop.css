@@ -168,3 +168,17 @@ body.ai-open .top-row > span:nth-child(2) { grid-column: 2; grid-row: 2; font-si
 #market-price-min::-webkit-outer-spin-button,
 #market-price-max::-webkit-inner-spin-button,
 #market-price-max::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* The finished auction list on a 13-inch screen: every column gets the width its words need, so a price in the
+   millions stays out of Trend and "Category" is not cut. */
+@media (min-width: 901px) and (max-width: 1380px) {
+  #pattern-table col.st-c-kind { width: 76px; }
+  #pattern-table col.st-c-cat { width: 80px; }
+  #pattern-table col.st-c-plate { width: 84px; }
+  #pattern-table col.st-c-mid { width: 140px; }
+  #pattern-table col.st-c-trend { width: 124px; }
+  #pattern-table th,
+  #pattern-table td { padding-inline: 10px; }
+  #pattern-table td { font-size: 15.5px; }
+  #pattern-table .trend-pill { font-size: 13px; }
+}

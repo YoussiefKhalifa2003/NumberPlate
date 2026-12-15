@@ -295,7 +295,7 @@ const Account = (() => {
             <span><strong>${esc(u.name)}${u.id === self ? ` <em class="acct-you">${esc(t("acct_you"))}</em>` : ""}</strong>
             <small dir="ltr">${esc(u.email)}</small>${u.org ? `<small>${esc(u.org)}</small>` : ""}</span>
           </div></td>
-          <td>${roleSelect(u)}</td>
+          <td>${u.id === self ? `<span class="acct-role-own">${esc(roleName(u.role))}</span>` : roleSelect(u)}</td>
           <td><span class="acct-state ${u.active ? "is-on" : "is-off"}">${esc(t(u.active ? "acct_active" : "acct_disabled"))}</span></td>
           <td class="acct-when">${esc(when(u.last_login))}</td>
           <td class="acct-act">${

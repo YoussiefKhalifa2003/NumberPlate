@@ -89,7 +89,93 @@
       const d = data.detail;
       throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg || x).join("; ") : t("own_err"));
     }
+    if (init.method !== "GET") loadStages(); // work moved: the counts on the role strip move with it
     return data;
+  }
+
+  // ------------------------------------------------------------------ view as (an admin walking the workflow)
+
+  let stages = null;
+  let switching = false;
+  let stagesSeq = 0;
+
+  async function loadStages() {
+    if (typeof Session === "undefined" || !Session.isRealAdmin || !Session.isRealAdmin()) {
+      stages = null;
+      return paintStages();
+    }
+    try {
+      const seq = ++stagesSeq;
+      const res = await fetch("/api/mulkiya/stages", { credentials: "same-origin" });
+      const next = res.ok ? await res.json() : null;
+      if (seq !== stagesSeq) return; // a newer answer is on its way
+      stages = next;
+    } catch (e) {
+      /* keep the last counts */
+    }
+    paintStages();
+  }
+
+  function paintStages() {
+    const box = document.getElementById("own-stages");
+    if (!box) return;
+    box.hidden = !stages;
+    if (!stages) {
+      box.innerHTML = "";
+      return;
+    }
+    const work = stages.work || {};
+    const seats = stages.seats || [];
+    const badge = (n) => (n ? `<em class="own-stage-n" title="${esc(t("act_waiting", { n }))}">${n}</em>` : "");
+    const card = (i, id, name, n) => {
+      const on = role === id;
+      return `<li class="own-stage${on ? " is-on" : ""}">
+        <button type="button" class="own-stage-btn" data-view-as="${esc(id)}" aria-pressed="${on}"${switching ? " disabled" : ""}>
+          <i>${i}</i>
+          <span><strong>${esc(name)}</strong><small>${esc(t("act_do_" + id))}</small></span>
+          ${badge(n)}
+        </button>
+      </li>`;
+    };
+    // The committee is several people: the card opens the next seat that still has to vote, the numbers open any seat.
+    const next = seats.find((s) => work[s.id]) || seats[0];
+    const inSeat = seats.some((s) => s.id === role);
+    const committee = next
+      ? `<li class="own-stage has-seats${inSeat ? " is-on" : ""}">
+        <button type="button" class="own-stage-btn" data-view-as="${esc(next.id)}" aria-pressed="${inSeat}"${switching ? " disabled" : ""}>
+          <i>2</i>
+          <span><strong>${esc(t("own_committee"))}</strong><small>${esc(t("act_do_committee"))}</small></span>
+        </button>
+        <span class="own-seats">${seats
+          .map(
+            (s) =>
+              `<button type="button" class="own-seat${role === s.id ? " is-on" : ""}${work[s.id] ? " has-work" : ""}" data-view-as="${esc(s.id)}" aria-pressed="${role === s.id}" aria-label="${esc(t("act_seat", { n: s.seat }))}" title="${esc(t("act_seat", { n: s.seat }))}"${switching ? " disabled" : ""}>${esc(s.seat)}</button>`
+          )
+          .join("")}</span>
+      </li>`
+      : "";
+    box.innerHTML = `<p class="own-stages-lab">${esc(t("act_stages"))}</p><ol>
+      ${card(1, "evaluator", t("own_role_evaluator"), work.evaluator)}
+      ${committee}
+      ${card(3, "dg", t("own_role_dg"), work.dg)}
+      ${card(4, "company", t("own_role_company"), work.company)}
+      ${card(5, "admin", t("own_role_admin"), work.admin)}
+    </ol>`;
+  }
+
+  async function switchRole(next) {
+    if (switching || next === role) return;
+    switching = true;
+    paintStages();
+    try {
+      await Session.viewAs(next); // fires plate-session-change, which reloads this page as that role
+      err = "";
+    } catch (e) {
+      err = e.message;
+      paint();
+    }
+    switching = false;
+    paintStages();
   }
 
   function savedRole() {
@@ -1086,6 +1172,7 @@
 
   async function reloadDesk() {
     err = "";
+    loadStages();
     try {
       await loadMeta();
       if (role === "company") {
@@ -1423,9 +1510,16 @@
       currentId = null;
       caseRow = null;
       remark = "";
+      draft = blankDraft();
+      paintStages();
       await reloadDesk();
     });
     document.addEventListener("click", async (e) => {
+      const as = e.target.closest("[data-view-as]");
+      if (as) {
+        await switchRole(as.getAttribute("data-view-as"));
+        return;
+      }
       const neu = e.target.closest("[data-own-new-eval]");
       if (neu) {
         view = "form";
@@ -1691,6 +1785,7 @@
   function refresh() {
     // A language switch before Ownership was ever opened: nothing loaded yet, nothing to repaint.
     if (!meta) return;
+    paintStages();
     paint();
   }
 

@@ -1307,8 +1307,8 @@ html.market-night #compare-deltas .kpi.delta.is-down .delta-pct { color: #f08a8a
 #pattern-table col.st-c-kind { width: 11%; }
 #pattern-table col.st-c-cat { width: 9%; }
 #pattern-table col.st-c-plate { width: 120px; }
-#pattern-table col.st-c-mid { width: 15%; }
-#pattern-table col.st-c-trend { width: 20%; }
+#pattern-table col.st-c-mid { width: 150px; }
+#pattern-table col.st-c-trend { width: 160px; }
 #pattern-table col.st-c-act { width: 96px; }
 #pattern-table td.st-act,
 #pattern-table th.st-act { text-align: end; padding-inline-end: 10px; }

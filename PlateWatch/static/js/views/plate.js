@@ -91,12 +91,13 @@ export async function render(root, route, ctx) {
   const gone = active.length === 0;
   const url = safeUrl(best?.url);
 
+  // facts in plain words: no "Other" chip, and the pattern says what it is
   const chips = [
     data.plate_type === "private" ? `Category ${data.category}` : TYPE[data.plate_type],
     `${data.digits} ${data.digits === 1 ? "digit" : "digits"}`,
-    FAMILIES[data.family] || "Other",
-    data.pattern,
-  ];
+    FAMILIES[data.family] && data.family !== "other" ? FAMILIES[data.family] : null,
+    data.pattern ? `Pattern ${data.pattern}` : null,
+  ].filter(Boolean);
 
   const hero = h("section", { class: "card phero" },
     h("div", { class: "phero__stage" }, plate(data, data.plate_type === "motorcycle" ? "lg" : "xl", { link: false })),
@@ -105,7 +106,7 @@ export async function render(root, route, ctx) {
         gone ? h("span", { class: "chip chip--bad" }, "Gone") : h("span", { class: "chip chip--new" }, "For sale")),
       h("div", { class: "stack gap-6" },
         h("span", { class: "eyebrow" }, gone ? "Last asking" : active.length > 1 ? "Lowest asking" : "Asking"),
-        h("span", { class: "phero__price" }, ask ? fmt.aed(ask) : gone && data.listings[0].price ? fmt.aed(data.listings[0].price) : "On request"),
+        h("span", { class: "phero__price" }, ask ? fmt.aed(ask) : gone && data.listings[0].price ? fmt.aed(data.listings[0].price) : "Price on request"),
         h("span", { class: "muted", style: { fontWeight: 650 } }, gone ? "No longer listed" : `on ${activeSites.map(siteLabel).join(", ")}`)),
       url ? h("a", { class: "btn btn--primary", style: { alignSelf: "flex-start" }, href: url, target: "_blank", rel: "noopener noreferrer" }, "Open listing", icon("external", 15)) : null));
 
@@ -140,7 +141,7 @@ export async function render(root, route, ctx) {
 
   const listingRow = (l) => h("tr", { class: l.status === "active" ? null : "is-earlier" },
     h("td", null, h("b", null, l.site_label)),
-    h("td", { class: "r money" }, l.price ? fmt.n(l.price) : h("span", { class: "soft" }, "On request")),
+    h("td", { class: "r money" }, l.price ? fmt.n(l.price) : h("span", { class: "soft" }, "Price on request")),
     h("td", { class: "soft" }, l.listed_at ? fmt.date(l.listed_at) : fmt.date(l.first_seen)),
     h("td", { class: "soft" }, fmt.ago(l.last_seen)),
     h("td", null, l.status === "active" ? h("span", { class: "chip chip--new" }, "For sale") : h("span", { class: "chip" }, "Removed")),

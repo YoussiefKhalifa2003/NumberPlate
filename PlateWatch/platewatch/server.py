@@ -88,6 +88,15 @@ def create_app(manager: Manager | None = None, *, port: int = 8790) -> FastAPI:
                 return PlainTextResponse("Missing PlateWatch header.", status_code=403)
         return await call_next(request)
 
+    @app.middleware("http")
+    async def fresh_static(request: Request, call_next):
+        """The page's own files: the browser may keep them, but asks first (an ETag check), so a change shows
+        on the next plain reload."""
+        response = await call_next(request)
+        if request.url.path.startswith("/static/") and "cache-control" not in response.headers:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     static = paths.static_dir()
     app.mount("/static", StaticFiles(directory=str(static)), name="static")
 

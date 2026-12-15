@@ -868,84 +868,6 @@ function createPlanner(cfg) {
     return money(v);
   }
 
-  /** Oldest to newest, the nights where this kind sold at least one plate. */
-  function recentNights(c) {
-    return ((c && c.auctions) || []).filter((r) => Number(r.n) > 0).slice().reverse();
-  }
-
-  function barTip(r) {
-    return t("strategy_bar_tip", { n: r.auction_number || "-", date: dayText(r.date), lots: num(r.n), total: money(r.total) });
-  }
-
-  function keyLine(text) {
-    return `<i class="sk-key-line" aria-hidden="true"></i>${esc(text)}`;
-  }
-
-  /** Recent auctions as bars, oldest to newest, with the user's own number as a dashed line on the same scale.
-      A two-row grid: the plot row stretches with the panel, the labels sit under it, and the line spans the plot row. */
-  function auctionBars(plot, nights, valueOf, labelOf, mine) {
-    const vals = nights.map((r) => Number(valueOf(r)) || 0);
-    const top = Math.max(1, ...vals, mine || 0) * 1.12;
-    const cells = nights
-      .map((r, i) => {
-        const tip = esc(barTip(r));
-        const col = `grid-column:${i + 1}`;
-        return `<div class="sk-ncol-plot" style="${col}" title="${tip}"><span class="sk-ncol-bar" style="height:${Math.max(1, (vals[i] / top) * 100).toFixed(1)}%"><b>${esc(labelOf(r))}</b></span></div>
-          <div class="sk-ncol-lab" style="${col}" title="${tip}"><span class="sk-ncol-x">${esc(t("strategy_nchart_no", { n: r.auction_number || "-" }))}</span><span class="sk-ncol-n">${esc(dayText(r.date))}</span></div>`;
-      })
-      .join("");
-    const line = mine
-      ? `<div class="sk-nline-wrap" style="grid-column:1 / span ${nights.length}" aria-hidden="true"><div class="sk-nline-box"><div class="sk-nline" style="bottom:${((mine / top) * 100).toFixed(1)}%"></div></div></div>`
-      : "";
-    plot.innerHTML = `<div class="sk-nplot-area" style="--n:${nights.length}">${line}${cells}</div>`;
-    plot.setAttribute("role", "img");
-    plot.setAttribute("aria-label", nights.map(barTip).join("; "));
-  }
-
-  function paintLotsChart(c) {
-    const box = el("lotsChart");
-    const plot = el("lotsPlot");
-    if (!box || !plot) return;
-    const nights = recentNights(c);
-    box.hidden = !nights.length;
-    if (!nights.length) return;
-    const lots = Number(el("lots") && el("lots").value) || 0;
-    const title = el("lotsChartTitle");
-    if (title) {
-      title.textContent = c.plate_type === "all" ? t("strategy_lots_chart_all") : t("strategy_lots_chart", { kind: I18n.kind(c.plate_type) });
-    }
-    const key = el("lotsChartKey");
-    if (key) key.innerHTML = lots ? keyLine(t("strategy_key_list", { n: num(lots) })) : "";
-    auctionBars(plot, nights, (r) => r.n, (r) => num(r.n), lots || null);
-  }
-
-  function paintMoneyChart(c) {
-    const box = el("nchart");
-    const plot = el("nplot");
-    if (!box || !plot) return;
-    const nights = recentNights(c);
-    box.hidden = !nights.length;
-    if (!nights.length) return;
-    const target = parseTarget(el("target").value);
-    const has = Number.isInteger(target) && target > 0;
-    const title = el("nchartTitle");
-    if (title) {
-      title.textContent = c.plate_type === "all" ? t("strategy_money_chart_all") : t("strategy_money_chart", { kind: I18n.kind(c.plate_type) });
-    }
-    const key = el("nchartSrc");
-    if (key) key.innerHTML = has ? keyLine(t("strategy_key_target", { target: shortMoney(target) })) : "";
-    auctionBars(plot, nights, (r) => r.total, (r) => shortMoney(r.total), has ? target : null);
-    const say = el("nchartSay");
-    if (!say) return;
-    if (!has) {
-      say.textContent = t("strategy_money_need");
-      return;
-    }
-    const n = nights.length;
-    const k = nights.filter((r) => Number(r.total) >= target).length;
-    say.textContent = k === 0 ? t("strategy_money_none", { n }) : k === n ? t("strategy_money_all", { n }) : t("strategy_money_some", { k, n });
-  }
-
   /** Step 2: do the picked patterns cover the list? One number and one line. */
   function paintCover(c) {
     const box = el("ctxCover");
@@ -1002,9 +924,7 @@ function createPlanner(cfg) {
     const c = ctxFor();
     paintKindStats(ctxData);
     paintPatternStats(c);
-    paintLotsChart(c);
     paintCover(c);
-    paintMoneyChart(c);
   }
 
   function catalogOrder(rows) {
@@ -2414,17 +2334,8 @@ const PatternPlan = createPlanner({
   sumPats: "pattern-sum-pats",
   sumTarget: "pattern-sum-target",
   sumDate: "pattern-sum-date",
-  lotsChart: "pattern-lots-chart",
-  lotsChartTitle: "pattern-lots-chart-title",
-  lotsChartKey: "pattern-lots-chart-key",
-  lotsPlot: "pattern-lots-plot",
   ctxCover: "pattern-ctx-cover",
   ctxCoverFig: "pattern-ctx-cover-fig",
   ctxCoverLabel: "pattern-ctx-cover-label",
   ctxCoverSay: "pattern-ctx-cover-say",
-  nchart: "pattern-nchart",
-  nchartTitle: "pattern-nchart-title",
-  nchartSrc: "pattern-nchart-src",
-  nchartSay: "pattern-nchart-say",
-  nplot: "pattern-nplot",
 });

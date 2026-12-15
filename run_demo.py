@@ -28,6 +28,7 @@ import platform
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -167,8 +168,26 @@ def model_env(env: dict) -> dict:
 # --------------------------------------------------------------------------- data and accounts
 
 
-def seed_files(fresh: bool) -> None:
+def last_heard(db: Path) -> str:
+    """When this PlateWatch database last heard from a website ('' when it never did, or cannot be read)."""
+    if not db.exists():
+        return ""
+    try:
+        con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
+            return con.execute("SELECT MAX(finished) FROM runs WHERE status = 'ok'").fetchone()[0] or ""
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return ""
+
+
+def seed_files(fresh: bool, running: bool = False) -> None:
+    """First start: begin from the snapshot in demo/seed. After an update that brings a newer snapshot than what
+    this machine last scraped: move to the newer one (the old database is kept beside it)."""
     step("Preparing data")
+    db = PW_DATA / "platewatch.db"
+    newer = db.exists() and not fresh and not running and last_heard(SEED / "platewatch.db") > last_heard(db)
     copies = [
         (SEED / "market_model.joblib", ROOT / "models" / "market_model.joblib"),
         (SEED / "plate_model_live.joblib", ROOT / "models" / "plate_model_live.joblib"),
@@ -176,17 +195,22 @@ def seed_files(fresh: bool) -> None:
         (SEED / "live" / "plates_live_model.csv", ROOT / "data" / "live" / "plates_live_model.csv"),
     ]
     for src, dst in copies:
-        if not dst.exists() and src.exists():
+        if src.exists() and (newer or not dst.exists()):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
     PW_DATA.mkdir(parents=True, exist_ok=True)
-    db = PW_DATA / "platewatch.db"
+    if newer:
+        kept = PW_DATA / "before-update"
+        shutil.rmtree(kept, ignore_errors=True)
+        kept.mkdir()
+        for old in PW_DATA.glob("platewatch.db*"):
+            shutil.move(str(old), str(kept / old.name))
     if fresh:
         for leftover in PW_DATA.glob("platewatch.db*"):
             leftover.unlink()
     if not db.exists():
         shutil.copy2(SEED / "platewatch.db", db)
-        ok("PlateWatch starts from the snapshot of every listing it has tracked so far")
+        ok("PlateWatch starts from the newest snapshot of every listing it has tracked")
     else:
         ok("PlateWatch continues from its own database")
     ok("models and live data in place")
@@ -228,11 +252,15 @@ def ensure_account(env: dict) -> str:
 # --------------------------------------------------------------------------- Plate AI model (optional)
 
 
+# these calls stay on this machine: never through a proxy (a Mac's system proxy also catches 127.0.0.1)
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def http_json(url: str, payload: dict | None = None, timeout: float = 3) -> dict | None:
     try:
         data = json.dumps(payload).encode() if payload is not None else None
         req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"} if data else {})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _LOCAL.open(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8") or "{}")
     except Exception:
         return None
@@ -305,6 +333,15 @@ def port_free(port: int, host: str = "127.0.0.1") -> bool:
 
 def is_platewatch(port: int) -> bool:
     return (http_json(f"http://127.0.0.1:{port}/api/health") or {}).get("app") == "PlateWatch"
+
+
+def outdated_platewatch(port: int) -> bool:
+    """An older version still answers there, e.g. the demo window from before an update was never closed."""
+    health = http_json(f"http://127.0.0.1:{port}/api/health") or {}
+    if health.get("app") != "PlateWatch":
+        return False
+    source = (PW_DIR / "platewatch" / "__init__.py").read_text(encoding="utf-8")
+    return f'__version__ = "{health.get("version")}"' not in source
 
 
 def is_desk(port: int) -> bool:
@@ -397,9 +434,14 @@ def main() -> int:
         fail(f"missing packages: {', '.join(missing)}. Start through 'Start Demo' so they get installed.")
         return 1
 
+    if not args.check and outdated_platewatch(args.platewatch_port):
+        fail("an older version is still running on this computer.")
+        say("  Close its window (or press Ctrl+C in it), then start this one again.")
+        return 1
+
     LOGS.mkdir(parents=True, exist_ok=True)
     env = base_env()
-    seed_files(args.fresh_data)
+    seed_files(args.fresh_data, running=is_platewatch(args.platewatch_port))
     env = model_env(env)
     account = ensure_account(env)
     if args.check:

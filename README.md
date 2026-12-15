@@ -45,6 +45,14 @@ marketplace model retrains from it as new listings arrive. Options: `--lan` lets
 same Wi-Fi open the desk, `--fresh-data` restarts PlateWatch from the snapshot, `--rules` keeps Plate AI in its
 built-in mode, and `--check` only sets up and tests. Logs are in `.demo/logs/`.
 
+The agents look for new listings every 5 minutes from the first second, also while a full sweep runs in the
+background. If the Wi-Fi drops or the Mac sleeps, each agent says "No connection · retrying", keeps its place, and
+goes on by itself.
+
+**Showing the ownership workflow:** sign in as the demo administrator, open **Ownership**, and click through
+**View as** from 1 to 5 (evaluator, each committee seat, Director General, company, ITC admin). Nobody is signed out,
+and **Back to admin** is always at the top. The company step asks for two PDFs: use the two in `demo/sample-papers/`.
+
 **Not in git, on purpose:**
 
 | What | Why | On the Mac |
@@ -58,10 +66,12 @@ built-in mode, and `--check` only sets up and tests. Logs are in `.demo/logs/`.
 If the Mac says the pricing models did not load, run `brew install libomp` once (the launcher tries this itself
 when Homebrew is there).
 
-To update the Mac later: `git pull`, then start again (new packages install by themselves). Running the demo never
+To update the Mac later: close the old demo window, `git pull`, then start again (new packages install by
+themselves). Running the demo never
 changes a tracked file, but trying the ownership workflow writes to `data/mulkiya/`; if `git pull` complains about
-those files, run `git checkout -- data/mulkiya` first. With a ZIP, download a new one instead; to keep the listings
-scraped since, copy the old folder's hidden `.demo/` folder into the new one first.
+those files, run `git checkout -- data/mulkiya` first. With a ZIP, download a new one instead. If the update brings
+newer listings than the Mac has, PlateWatch moves to them by itself (the old database is kept in
+`.demo/platewatch/before-update/`).
 
 ---
 
@@ -91,7 +101,8 @@ Static files are read from disk. HTML is sent with `Cache-Control: no-store`. Af
 Everything except the landing page, the sign-in page, and `/api/meta` needs a signed-in account. `/app` sends a visitor without a session to `/signin`; an API call without one gets `401`.
 
 - **Create account.** Name, optional organisation, email, and a password of 8 or more characters with a letter and a number. The **first account on a fresh desk becomes the administrator.** Every later sign-up is a Company account.
-- **Roles.** The administrator opens the account menu (bottom of the sidebar) → **Manage users** and sets each person's role: Company, Evaluator, Committee seat 1…N (one seat per member, so one person cannot cast every vote), Director General, or ITC admin. An account can be turned off, which signs it out at once. The desk always keeps one active administrator.
+- **Roles.** The administrator opens the account menu (bottom of the sidebar) → **Manage users** and sets each person's role: Company, Evaluator, Committee seat 1…N (one seat per member, so one person cannot cast every vote), Director General, or ITC admin. An account can be turned off, which signs it out at once. The desk always keeps one active administrator, and administrators cannot change their own role (they could not undo it).
+- **View as.** An administrator can use the desk as any other role: **Ownership** → **View as**, or account menu → **View as another role**. It applies to that sign-in only, gives exactly that role's permissions, and ends with **Back to admin** or by signing out. The account itself stays an administrator. Ownership steps taken this way are marked in the history with the administrator's account id (`acting_admin`), since one administrator can cast every committee vote like this.
 - **Forgot password.** The person enters their email and gets a 6-digit code that works once and expires in 15 minutes. Five wrong codes kill it. The form answers the same way whether or not the email has an account.
 - **Email.** The administrator connects a mailbox under account menu → **Email settings**, then uses **Send test** to check a Gmail and an Outlook inbox. Codes reach any inbox; the setting only decides which mailbox sends them.
   - **Gmail / Google Workspace:** the Gmail address and a 16-character App Password (turn on 2-Step Verification, then myaccount.google.com/apppasswords). The normal password is refused.
@@ -455,6 +466,7 @@ start_demo.sh          Mac / Linux launcher ("Start Demo.command" is the double-
 Start Demo.bat         Windows launcher
 requirements-lock.txt  Exact package versions the demo installs
 demo/seed/             What a new machine starts from: PlateWatch's database, the current models, live data
+demo/sample-papers/    Two made-up PDFs for the company step of the ownership workflow
 plate_ai/              Modelfile for the plate-ai model (the 8.7 GB model file itself is not in git)
 windows_server/        The office PC's keep-alive task, deploy script and Excel workbook builder
 excel/                 The live Excel workbook (Power Query over data/live)

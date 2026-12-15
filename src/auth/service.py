@@ -85,13 +85,15 @@ def _clean_name(raw, *, field: str, lo: int, hi: int) -> str:
     return text
 
 
-def public_user(row) -> dict:
+def public_user(row, act_role: str | None = None) -> dict:
+    """``role`` is the one the desk obeys. It differs from ``account_role`` only while an admin views as another role."""
     return {
         "id": row["id"],
         "email": row["email"],
         "name": row["name"],
         "org": row["org"] or "",
-        "role": row["role"],
+        "role": act_role or row["role"],
+        "account_role": row["role"],
         "active": bool(row["active"]),
         "created_at": _iso(row["created_at"]),
         "last_login": _iso(row["last_login"]),
@@ -211,7 +213,34 @@ def session_user(token: str | None) -> dict | None:
             return None
         if now - sess["last_seen"] > TOUCH_EVERY_S:
             conn.execute("UPDATE sessions SET last_seen = ? WHERE token_hash = ?", (now, key))
-    return public_user(row)
+    return public_user(row, _acting_role(row, sess["act_role"]))
+
+
+def _acting_role(row, act_role: str | None) -> str | None:
+    """Only an administrator's session can act as another role, and only as one that still exists."""
+    if not act_role or row["role"] != "admin" or act_role == "admin":
+        return None
+    return act_role if act_role in _valid_roles() else None
+
+
+def view_as(token: str | None, role: str) -> dict:
+    """An administrator sees and uses the desk as another role, in this session only.
+
+    The account stays an administrator, so going back (role "admin") always works.
+    """
+    if role not in _valid_roles():
+        raise AuthError("bad_role")
+    user = session_user(token)
+    if user is None:
+        raise AuthError("auth_required", 401)
+    if user["account_role"] != "admin":
+        raise AuthError("admin_only", 403)
+    with db() as conn:
+        conn.execute(
+            "UPDATE sessions SET act_role = ? WHERE token_hash = ?",
+            (None if role == "admin" else role, _sha(token)),
+        )
+    return session_user(token)
 
 
 def logout(token: str | None) -> None:
@@ -335,6 +364,8 @@ def update_user(user_id: str, *, role: str | None = None, active: bool | None = 
                 raise AuthError("last_admin", 409)
         if actor_id and user_id == actor_id and not new_active:
             raise AuthError("self_disable", 409)
+        if actor_id and user_id == actor_id and new_role != row["role"]:
+            raise AuthError("self_role", 409)  # they could not undo it; "view as" is the way to try a role
         conn.execute("UPDATE users SET role = ?, active = ? WHERE id = ?", (new_role, int(new_active), user_id))
         if not new_active:
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))

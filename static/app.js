@@ -527,45 +527,6 @@ function renderAsOf(el, asOf, plateType, nDigits) {
     <p class="asof-note asof-season">${seasonLine}</p>`;
 }
 
-function renderSignals(data) {
-  const el = $("signals-strip");
-  if (!el) return;
-  const s = data && data.signals;
-  if (!s) {
-    el.hidden = true;
-    el.innerHTML = "";
-    return;
-  }
-  const sold = s.sold || {};
-  const stock = s.stock || {};
-  const cal = s.calendar;
-  const trendWord = sold.trend_direction ? t("forecast_" + sold.trend_direction) : t("dash");
-  const soldMain = sold.n_comps
-    ? t("sig_sold_main", { n: String(sold.n_comps), med: sold.mean != null ? aed(sold.mean) : sold.median != null ? aed(sold.median) : t("dash") })
-    : t("sig_sold_none");
-  const soldSub = sold.own_sales
-    ? t("sig_sold_own", { n: String(sold.own_sales), trend: trendWord })
-    : t("sig_sold_trend", { trend: trendWord });
-  const stockMain = stock.in_inventory
-    ? stock.transferable
-      ? t("sig_stock_listed")
-      : t("sig_stock_locked")
-    : t("sig_stock_not_listed");
-  const stockSub = t("sig_stock_similar", { n: Number(stock.similar_unsold || 0).toLocaleString() });
-  const calMain = cal ? t("sig_cal_main", { when: monthYearLabel(cal.date), mid: aed(cal.mid) }) : t("sig_cal_none");
-  const calSub = cal
-    ? cal.season_mean != null && cal.season_n >= 20
-      ? t("sig_cal_season", { med: aed(cal.season_mean), n: String(cal.season_n) })
-      : cal.season_median != null && cal.season_n >= 20
-        ? t("sig_cal_season", { med: aed(cal.season_median), n: String(cal.season_n) })
-      : t("sig_cal_basis_" + (cal.basis || "flat"))
-    : t("sig_cal_hint");
-  const card = (key, main, sub) =>
-    `<div class="signal ${key}"><p class="signal-label">${t("sig_" + key)}</p><p class="signal-main">${main}</p><p class="signal-sub">${sub}</p></div>`;
-  el.hidden = false;
-  el.innerHTML = card("sold", soldMain, soldSub) + card("stock", stockMain, stockSub) + card("calendar", calMain, calSub);
-}
-
 function renderBasedOn(meta) {
   const el = $("based-on");
   if (!el || !meta) return;
@@ -778,7 +739,6 @@ function renderResult(data) {
   $("slip-range").textContent = t("range_to", { low: aed(data.low), high: aed(data.high) });
   renderAsOf($("slip-asof"), data.as_of, data.plate_type, data.n_digits);
   renderForecast($("slip-forecast"), data.trend, data.plate_type, data.n_digits);
-  renderSignals(data);
   const conf = ["high", "medium", "low"].includes(data.confidence) ? data.confidence : "low";
   const confEl = $("slip-conf");
   confEl.textContent = t(`conf_chip_${conf}`);

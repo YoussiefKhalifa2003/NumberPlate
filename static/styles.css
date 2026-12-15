@@ -8096,7 +8096,9 @@ html.market-night .sk-pick.is-on .sk-kind-stats b { color: var(--ink); }
   display: flex;
   flex-direction: column;
 }
-.sk-pager .sk-card[data-step="1"] > .sk-go-row { flex: 1 1 auto; }
+/* Steps 1 and 3 have no chart any more: the card ends after its content instead of stretching empty. */
+.sk-pager .sk-setup > .sk-card[data-step="1"]:not([hidden]),
+.sk-pager .sk-setup > .sk-card[data-step="3"]:not([hidden]) { flex: 0 0 auto; }
 /* One face height for every kind card, so the four titles and stock lines sit on the same lines. */
 .sk-pager .sk-card[data-step="1"] .sk-kind-face { min-height: 0; height: 84px; }
 .sk-pager .sk-card[data-step="1"] > .sk-split-row { margin-top: 12px; }

@@ -3,10 +3,10 @@
 import { api } from "./api.js";
 import { closeLayer, copyText, fmt, h, icon, openPopover, plate, plateText, siteLabel, toast } from "./ui.js";
 import * as keptOut from "./views/keptout.js";
-import * as live from "./views/live.js";
-import * as platePage from "./views/plate.js";
+import * as live from "./views/live.js?v=6";
+import * as platePage from "./views/plate.js?v=4";
 import * as settingsView from "./views/settings.js";
-import * as sheet from "./views/sheet.js";
+import * as sheet from "./views/sheet.js?v=4";
 
 // ---------- store ----------
 

@@ -18,6 +18,7 @@ from .service import (
     signup,
     status,
     update_user,
+    view_as,
 )
 from .store import use_dir
 
@@ -42,4 +43,5 @@ __all__ = [
     "status",
     "update_user",
     "use_dir",
+    "view_as",
 ]

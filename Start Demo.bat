@@ -33,7 +33,9 @@ copy /y requirements-lock.txt .venv\.lock-stamp >nul
 
 :run
 ".venv\Scripts\python.exe" run_demo.py %*
-exit /b %errorlevel%
+set CODE=%errorlevel%
+if not "%CODE%"=="0" pause
+exit /b %CODE%
 
 :nopython
 echo.

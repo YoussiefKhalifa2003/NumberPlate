@@ -230,17 +230,19 @@ export async function render(root, route, ctx) {
   function row(p, desk) {
     const href = `#/plate/${encodeURIComponent(p.plate_key)}`;
     const delta = p.price && p.first_price && p.price !== p.first_price ? (p.price - p.first_price) / p.first_price : null;
+    // a jump past 3× is usually a seller's typo (35,750 → 32,990,000): "923×" reads better than "92180%"
+    const deltaText = delta == null ? "" : delta >= 2 ? fmt.ratio(p.price / p.first_price) : `${Math.abs(Math.round(delta * 100))}%`;
     const deltaEl = delta == null ? null : h("span", { class: `delta ${delta < 0 ? "delta--down" : "delta--up"}`, title: `First seen at ${fmt.aed(p.first_price)}` },
-      icon(delta < 0 ? "trendDown" : "trendUp", 13), `${Math.abs(Math.round(delta * 100))}%`);
+      icon(delta < 0 ? "trendDown" : "trendUp", 13), deltaText);
     const spread = p.price_max && p.price_max !== p.price ? `${fmt.aed(p.price)} – ${fmt.aed(p.price_max)} across websites` : null;
     return h("tr", { dataset: { key: p.plate_key }, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = href; } },
       h("td", null, plate(p, "sm")),
-      h("td", { class: "r money", title: spread }, deltaEl, p.price ? fmt.n(p.price) : h("span", { class: "soft" }, "On request")),
+      h("td", { class: "r money", title: spread }, deltaEl, p.price ? fmt.n(p.price) : h("span", { class: "soft" }, "Price on request")),
       desk ? h("td", { class: "r soft num col-desk" }, p.desk_mid ? fmt.n(p.desk_mid) : "…") : null,
       desk ? h("td", { class: "r" }, ratioChip(p.price, p.desk_mid) || h("span", { class: "soft" }, "—")) : null,
       h("td", { class: "col-sites" },
         h("span", { class: "sites" },
-          p.sites.map((s) => h("span", { class: "site-tag", title: (SITES[s] || {}).label }, (SITES[s] || {}).short || s)),
+          p.sites.map((s) => h("span", { class: "site-tag" }, (SITES[s] || {}).label || s)),
           p.views ? h("span", { class: "views", title: `${fmt.n(p.views)} views on ${viewsWhere(p.sites)}` }, icon("eye", 14), fmt.views(p.views)) : null)),
       h("td", { class: "r col-when" }, whenCell(p)));
   }

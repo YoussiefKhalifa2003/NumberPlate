@@ -120,13 +120,19 @@ def _clean(row: dict[str, Any], admin: bool) -> dict[str, Any]:
 # ------------------------------------------------------------------------------------------------ reading
 
 
+def _reading_new(agent: dict[str, Any]) -> bool:
+    """Looking at the newest listings right now. A full sweep in the background (up to an hour or more) is not
+    "fetching now": the checks for new listings go on during it, and the page keeps saying when it last updated."""
+    return bool(agent.get("looking", agent.get("state") == "quick"))
+
+
 def status(admin: bool) -> dict[str, Any]:
     """Is the marketplace feed running, and is it fetching right now."""
     try:
         agents = _get("/api/agents") or []
     except MarketDown:
         return {"up": False}
-    busy = [a for a in agents if a.get("state") in ("quick", "sweep")]
+    busy = [a for a in agents if _reading_new(a)]
     stopped = [a for a in agents if a.get("blocked") or a.get("needs_fix")]
     out: dict[str, Any] = {
         "up": True,
@@ -338,7 +344,7 @@ def relay_event(kind: str, raw: str, admin: bool) -> str | None:
         item["kind"] = kind
         return _sse(kind, item)
     if kind == "agent" and isinstance(data, dict):
-        out: dict[str, Any] = {"busy": data.get("state") in ("quick", "sweep"), "state": data.get("state")}
+        out: dict[str, Any] = {"busy": _reading_new(data), "state": data.get("state")}
         if admin:
             out["source"] = {"site": data.get("site"), "label": SITE_LABELS.get(data.get("site") or "", data.get("site"))}
             out["action"] = data.get("action")

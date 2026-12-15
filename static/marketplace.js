@@ -620,5 +620,10 @@
     }, 30000);
   }
 
+  // An admin who starts or stops viewing as another role sees the page that role gets, live stream included.
+  window.addEventListener("plate-session-change", () => {
+    if (document.querySelector("#panel-marketplace.is-on")) load();
+  });
+
   window.Marketplace = { load, stop };
 })();

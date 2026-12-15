@@ -205,8 +205,9 @@ button.stat:hover { border-color: var(--brand-line); transform: translateY(-1px)
 /* ---------- ticker ---------- */
 
 .ticker { position: relative; overflow: hidden; border-block: 1px solid var(--rule); margin: 28px calc(clamp(16px, 3vw, 36px) * -1) 0; padding: 14px 0; mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
-.ticker__track { display: flex; gap: 28px; width: max-content; animation: ticker 70s linear infinite; }
-.ticker:hover .ticker__track { animation-play-state: paused; }
+/* --ticker-dur is set from the track's width, so the speed is the same slow drift however many items it holds */
+.ticker__track { display: flex; gap: 28px; width: max-content; animation: ticker var(--ticker-dur, 240s) linear infinite; }
+.ticker:hover .ticker__track, .ticker:focus-within .ticker__track { animation-play-state: paused; }
 .ticker__item { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; padding-right: 28px; border-right: 1px solid var(--rule); }
 .ticker__price { font-weight: 800; font-size: 15px; white-space: nowrap; }
 .ticker__site { font-size: 12px; font-weight: 650; color: var(--muted); white-space: nowrap; }
@@ -214,20 +215,24 @@ button.stat:hover { border-color: var(--brand-line); transform: translateY(-1px)
 
 /* ---------- agents ---------- */
 
-.agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+.agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; }
+@media (min-width: 1100px) { .agents { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .agent { position: relative; overflow: hidden; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; text-align: left; transition: border-color 0.2s var(--ease), transform 0.2s var(--ease), box-shadow 0.2s var(--ease); }
 .agent:hover { border-color: var(--brand-line); box-shadow: var(--shadow); transform: translateY(-1px); }
-.agent__top { display: flex; align-items: center; gap: 12px; }
-.agent__mono { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 13px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
+.agent__top { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 10px 12px; }
+.agent__mono { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
 .agent__name { font-weight: 750; font-size: 15px; }
 .agent__state { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 650; color: var(--muted); }
-.agent__count { margin-left: auto; text-align: right; }
-.agent__count b { display: block; font-weight: 800; font-size: 24px; line-height: 1; letter-spacing: -0.02em; }
+.agent__count { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 7px; }
+.agent__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent__count b { font-weight: 800; font-size: 26px; line-height: 1; letter-spacing: -0.02em; }
 .agent__state { white-space: nowrap; }
-.agent__count span { font-size: 11px; font-weight: 650; color: var(--muted); }
+.agent__count .agent__sweep { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 700; color: var(--brand); white-space: nowrap; }
+.agent__count span { font-size: 12px; font-weight: 650; color: var(--muted); }
 .agent__spark { display: flex; align-items: flex-end; gap: 2px; height: 28px; border-bottom: 1px solid var(--rule); }
 .agent__spark i { flex: 1 1 0; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--series-1) 45%, transparent); transform-origin: bottom; animation: grow 0.6s var(--ease) both; }
 .agent__spark i:last-child { background: var(--series-1); }
+.agent__cap { display: flex; justify-content: space-between; margin-top: -8px; font-size: 11px; font-weight: 650; color: var(--muted); }
 @keyframes grow { from { transform: scaleY(0); } }
 .agents.settled .agent__spark i { animation: none; }
 .agent__bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: transparent; }
@@ -240,7 +245,8 @@ button.stat:hover { border-color: var(--brand-line); transform: translateY(-1px)
 
 /* ---------- just in ---------- */
 
-.layout-2 { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.layout-2 { display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch; }
+.layout-2 > .side-col > .list { flex: 1 1 auto; }
 .layout-2 > .main-col { flex: 999 1 640px; min-width: 0; }
 .layout-2 > .side-col { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 14px; }
@@ -331,7 +337,7 @@ table.sheet { width: 100%; border-collapse: separate; border-spacing: 0; }
 .sheet .money { font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
 .sheet .soft { color: var(--muted); font-weight: 650; }
 .sites { display: inline-flex; align-items: center; gap: 4px; }
-.site-tag { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 6px; border-radius: 7px; font-size: 11px; font-weight: 800; letter-spacing: 0.03em; background: var(--paper-2); color: var(--ink-2); border: 1px solid var(--rule); }
+.site-tag { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 8px; border-radius: 7px; font-size: 11px; font-weight: 800; letter-spacing: 0.03em; background: var(--paper-2); color: var(--ink-2); border: 1px solid var(--rule); }
 .views { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .fresh { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--sand-ink); font-weight: 750; }
 .chip--xs { padding: 2px 8px; font-size: 11px; margin-right: 8px; }
@@ -567,7 +573,11 @@ a.ko-row:hover .ko-row__go { color: var(--brand); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
-  .ticker__track { animation: none; flex-wrap: wrap; width: auto; }
+  /* The page's big movements stop, but the live signals keep going: many office PCs have Windows
+     animations turned off, and a still ticker reads as broken. It drifts slowly and pauses under the mouse. */
+  .ticker__track { animation-duration: var(--ticker-dur, 240s) !important; animation-iteration-count: infinite !important; }
+  .dot--pulse::after { animation-duration: 1.8s !important; animation-iteration-count: infinite !important; }
+  .agent__bar.indeterminate i { animation-duration: 1.6s !important; animation-iteration-count: infinite !important; }
 }
 
 @media (forced-colors: active) {

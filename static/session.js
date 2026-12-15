@@ -26,6 +26,8 @@ const Session = (() => {
       id: String(obj.id || ""),
       name,
       role,
+      // The account's own role. It differs from `role` only while an admin views the desk as someone else.
+      accountRole: String(obj.account_role || obj.accountRole || role),
       email: String(obj.email || ""),
       org: String(obj.org || ""),
       method: "account",
@@ -112,6 +114,30 @@ const Session = (() => {
         /* offline: keep the cached copy */
       });
     return cached;
+  }
+
+  function isRealAdmin() {
+    const s = get();
+    return Boolean(s && s.accountRole === "admin");
+  }
+
+  function isActing() {
+    const s = get();
+    return Boolean(s && s.accountRole === "admin" && s.role !== "admin");
+  }
+
+  // An admin sees the desk as another role, in this sign-in only. The account stays admin, so going back always works.
+  async function viewAs(role) {
+    const res = await fetch("/api/auth/view-as", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role }),
+    });
+    if (res.status === 401) return toSignin(true);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(authError(data.detail));
+    return set(data.user);
   }
 
   async function signOut() {
@@ -209,6 +235,17 @@ const Session = (() => {
     put("user-method", roleLabel(s.role));
     const org = document.getElementById("user-org");
     if (org) org.hidden = !s.org;
+    const acting = isActing();
+    const back = document.getElementById("acting-pill");
+    if (back) {
+      back.hidden = !acting;
+      put("acting-role", t("act_viewing", { role: roleLabel(s.role) }));
+    }
+    const as = document.getElementById("user-viewas");
+    if (as) {
+      as.hidden = !isRealAdmin();
+      as.textContent = t(acting ? "act_back" : "act_menu");
+    }
     const manage = document.getElementById("user-manage");
     if (manage) manage.hidden = s.role !== "admin";
     const mailItem = document.getElementById("user-mail");
@@ -247,7 +284,20 @@ const Session = (() => {
         if (typeof Account !== "undefined") Account.open(acct.getAttribute("data-account"));
         return;
       }
+      if (e.target.closest("#user-viewas")) {
+        closePop();
+        if (isActing()) return viewAs("admin").catch(() => {});
+        const tab = document.querySelector('[data-tab="own"]');
+        if (tab) tab.click();
+        return;
+      }
       if (e.target.closest("[data-signout]")) signOut();
+    });
+    const pill = document.getElementById("acting-pill");
+    if (pill) pill.addEventListener("click", () => viewAs("admin").catch(() => {}));
+    // Another tab of this browser shares the sign-in: follow its role.
+    window.addEventListener("storage", (e) => {
+      if (e.key === KEY && e.newValue) window.dispatchEvent(new CustomEvent(EVENT, { detail: get() }));
     });
     window.addEventListener(EVENT, paintChrome);
     if (typeof I18n !== "undefined" && I18n.onChange) I18n.onChange(paintChrome);
@@ -262,6 +312,9 @@ const Session = (() => {
     clear,
     require,
     signOut,
+    viewAs,
+    isActing,
+    isRealAdmin,
     pwCheck,
     pwMeterHtml,
     paintMeter,

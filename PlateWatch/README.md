@@ -63,7 +63,9 @@ For a sheet that updates inside Excel: *Data → From Web →* `http://127.0.0.1
 
 - **Quick look** every 5 minutes: the newest page(s), to catch new listings and price changes.
 - **Full sweep** every 1–6 hours: every page, slowly, to spot listings that disappeared
-  (missing from two sweeps in a row = gone).
+  (missing from two sweeps in a row = gone). A sweep can take over an hour; the quick looks go on during it.
+- **Trouble on a page** (it broke off, the site is overloaded, the Wi-Fi dropped): the agent waits, asks for that
+  same page again and carries on from there. It never starts a sweep over for one bad answer.
 - **Re-posts**: sellers often re-post the same plate under a new listing (xplate, about hourly). That is
   not a new plate, and the old listing going away is not the plate going away. A plate is **new** the first
   time PlateWatch sees it, **gone** when no website lists it any more, and **back** if it returns after that.
@@ -96,7 +98,7 @@ writes `dist\PlateWatch.exe` (one file). Running it opens the browser; closing i
 ```
 platewatch/
   agents/        one file per website + base.py (the loop: quick looks, sweeps, back-off, stop on bot checks)
-  fetch.py       every request: Windows curl, robots.txt, polite pacing, bot-check detection
+  fetch.py       every request: the computer's curl, robots.txt, polite pacing, waiting out trouble, bot-check detection
   models.py      what a listing is + the Abu Dhabi checks
   db.py          SQLite: listings, events (new/price/gone/back, plus listed/delisted for re-posts), views,
                  kept out, runs, desk estimates

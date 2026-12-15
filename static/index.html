@@ -7,13 +7,13 @@
   <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml" />
   <link rel="stylesheet" href="/static/fonts/web/fonts.css?v=f2" />
   <link rel="preload" href="/static/fonts/FE-Schrift.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/static/styles.css?v=s1111" />
-  <link rel="stylesheet" href="/static/theme.css?v=viz5k23" />
+  <link rel="stylesheet" href="/static/styles.css?v=s1214c" />
+  <link rel="stylesheet" href="/static/theme.css?v=s1215a" />
   <link rel="stylesheet" href="/static/assistant.css?v=s1115yp" />
-  <link rel="stylesheet" href="/static/account.css?v=fx1" />
+  <link rel="stylesheet" href="/static/account.css?v=va1" />
   <link rel="stylesheet" href="/static/marketplace.css?v=mk12" />
   <link rel="stylesheet" href="/static/estimate.css?v=e3xp" />
-  <link rel="stylesheet" href="/static/laptop.css?v=l4" />
+  <link rel="stylesheet" href="/static/laptop.css?v=l5" />
   <script>
     try {
       if (localStorage.getItem("plate-market-theme") === "night") {
@@ -115,6 +115,7 @@
             </div>
             <p class="user-method" id="user-method"></p>
             <div class="user-roles">
+              <button type="button" class="user-role-btn" id="user-viewas" role="menuitem" hidden></button>
               <button type="button" class="user-role-btn" data-account="password" role="menuitem" data-i18n="acct_change_pw">Change password</button>
               <button type="button" class="user-role-btn" data-account="users" id="user-manage" role="menuitem" hidden data-i18n="acct_manage_users">Manage users</button>
               <button type="button" class="user-role-btn" data-account="mail" id="user-mail" role="menuitem" hidden data-i18n="mail_menu">Email settings</button>
@@ -135,6 +136,11 @@
           <h1 class="app-title" id="app-title" data-i18n="tab_market">Auction Dashboard</h1>
         </div>
         <div class="chrome-end">
+        <button type="button" class="acting-pill" id="acting-pill" hidden>
+          <span class="acting-dot" aria-hidden="true"></span>
+          <span id="acting-role">—</span>
+          <b data-i18n="act_back">Back to admin</b>
+        </button>
         <div class="prefs-wrap">
           <button type="button" class="prefs-btn" id="prefs-btn" aria-haspopup="dialog" aria-expanded="false" data-i18n="prefs_btn">My preferences</button>
           <div id="prefs-panel" class="prefs-panel" role="dialog" aria-labelledby="prefs-title" hidden>
@@ -795,13 +801,6 @@
                   </div>
                 </div>
                 <button class="stamp sk-build" id="pattern-go" type="submit" hidden data-i18n="strategy_go">Build list</button>
-                <div class="sk-chart" id="pattern-lots-chart" hidden>
-                  <div class="sk-chart-head">
-                    <p class="sk-chart-title" id="pattern-lots-chart-title"></p>
-                    <p class="sk-chart-key" id="pattern-lots-chart-key"></p>
-                  </div>
-                  <div class="sk-nplot" id="pattern-lots-plot"></div>
-                </div>
               </div>
             </section>
 
@@ -924,14 +923,6 @@
                   </label>
                   <p class="file-cite" id="pattern-hint"></p>
                 </div>
-              </div>
-              <div class="sk-chart" id="pattern-nchart" hidden>
-                <div class="sk-chart-head">
-                  <p class="sk-chart-title" id="pattern-nchart-title"></p>
-                  <p class="sk-chart-key" id="pattern-nchart-src"></p>
-                </div>
-                <div class="sk-nplot" id="pattern-nplot"></div>
-                <p class="sk-chart-say" id="pattern-nchart-say"></p>
               </div>
               <p class="table-hint" id="pattern-err"></p>
               <div class="sk-build-desk" id="pattern-build" hidden>
@@ -1131,7 +1122,6 @@
         <div id="value-recent-cards" class="recent-cards"></div>
       </section>
 
-      <div id="signals-strip" class="signals" hidden></div>
 
       <div class="why-col why-band" id="why-band" hidden>
         <h2 data-i18n="why">Why</h2>
@@ -1525,6 +1515,7 @@
         </div>
       </div>
       <p class="own-banner" data-i18n="own_banner">With Across categories off, a plate is priced only from previous sales in that category. If there are none, there is no price. Turn Across categories on to fill from other categories or the auction model. Ownership price is that times the multiplier. Committee votes always go to the chairman. Payment is out of this POC.</p>
+      <nav id="own-stages" class="own-stages" data-i18n-aria="act_stages" aria-label="Roles" hidden></nav>
       <div id="own-desk" class="own-desk"></div>
     </section>
 
@@ -1584,18 +1575,18 @@
   </div>
   <script>document.addEventListener("submit", function (e) { e.preventDefault(); }, true);</script>
   <!--plate-user-->
-  <script src="/static/session.js?v=fx1"></script>
+  <script src="/static/session.js?v=va1"></script>
   <script>Session.require();</script>
-  <script src="/static/i18n.js?v=s1117e2m2wpa"></script>
+  <script src="/static/i18n.js?v=s1215a"></script>
   <script src="/static/marks.js?v=app15"></script>
   <script src="/static/charts.js?v=viz4"></script>
   <script src="/static/prefs.js?v=ai68"></script>
-  <script src="/static/app.js?v=s1116v2e1y2k23xp"></script>
-  <script src="/static/strategy.js?v=s1111"></script>
-  <script src="/static/mulkiya.js?v=s1111"></script>
-  <script src="/static/marketplace.js?v=mk8"></script>
+  <script src="/static/app.js?v=s1214d"></script>
+  <script src="/static/strategy.js?v=s1214c"></script>
+  <script src="/static/mulkiya.js?v=va1"></script>
+  <script src="/static/marketplace.js?v=mk9"></script>
   <script src="/static/assistant.js?v=s1116ypa"></script>
-  <script src="/static/account.js?v=fx1"></script>
+  <script src="/static/account.js?v=va1"></script>
   <script src="/static/ui.js?v=ui1"></script>
 </body>
 </html>

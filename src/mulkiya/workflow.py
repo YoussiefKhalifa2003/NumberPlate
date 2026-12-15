@@ -28,6 +28,7 @@ from .store import (
     letters_dir,
     locked,
     read_json,
+    stamp,
     write_json,
 )
 
@@ -224,7 +225,7 @@ def _find(rows: list[dict], request_id: str) -> dict:
 
 def _event(row: dict, kind: str, role: str, detail: dict | None = None) -> None:
     row.setdefault("events", []).append(
-        {"at": _now(), "kind": kind, "role": role, "detail": detail or {}}
+        stamp({"at": _now(), "kind": kind, "role": role, "detail": detail or {}})
     )
 
 
@@ -959,6 +960,24 @@ def ownership_counts() -> dict:
         "awaiting_dg": n(packs, "awaiting_dg"),
         "draft_packs": n(packs, "draft"),
     }
+
+
+def role_work(owner: str | None = None) -> dict[str, int]:
+    """How many items wait for each role. The company count is the caller's own drafts."""
+    with locked():
+        rows = _live_rows()
+        packs = read_json(EVALUATIONS_NAME, [])
+    packs = packs if isinstance(packs, list) else []
+    with_committee = [p for p in packs if p.get("status") == "in_review"]
+    out = {
+        "evaluator": sum(1 for p in packs if p.get("status") == "draft"),
+        "dg": sum(1 for p in packs if p.get("status") == "awaiting_dg"),
+        "company": sum(1 for r in rows if r.get("status") == "draft" and r.get("owner_id") == owner),
+        "admin": sum(1 for r in rows if r.get("status") == "submitted" and r.get("applicant") != "individual"),
+    }
+    for rid in reviewer_ids(load_settings()):
+        out[rid] = sum(1 for p in with_committee if rid not in (p.get("votes") or {}))
+    return out
 
 
 def list_feed() -> dict:

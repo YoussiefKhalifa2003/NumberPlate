@@ -99,7 +99,10 @@ def test_the_live_relay_strips_sources_for_non_admins():
     plain = mk.relay_event("new", raw, admin=False)
     assert plain.startswith("event: new") and _no_sources(plain) and '"category_id": 5' in plain
     assert "xplate.com" in mk.relay_event("new", raw, admin=True)
-    busy = mk.relay_event("agent", json.dumps({"site": "xplate", "state": "sweep", "action": "Full sweep"}), admin=False)
+    # a full sweep in the background is not "fetching now"; looking at the newest listings is, also in the middle of one
+    sweep = {"site": "xplate", "state": "sweep", "action": "Full sweep", "looking": False}
+    assert '"busy": false' in mk.relay_event("agent", json.dumps(sweep), admin=False)
+    busy = mk.relay_event("agent", json.dumps({**sweep, "looking": True}), admin=False)
     assert busy.startswith("event: activity") and '"busy": true' in busy and _no_sources(busy)
     assert mk.relay_event("kept_out", "{}", admin=True) is None  # rejects stay inside PlateWatch
 

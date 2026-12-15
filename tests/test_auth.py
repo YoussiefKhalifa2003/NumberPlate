@@ -366,3 +366,137 @@ def test_microsoft_permission_error_is_explained(client, monkeypatch):
 def test_reset_email_escapes_the_name():
     _, _, html = mailer.reset_email("<b>Evil</b>", "123456", 15, "en")
     assert "<b>Evil</b>" not in html and "&lt;b&gt;Evil" in html
+
+
+# ---------------------------------------------------------------- an administrator viewing the desk as another role
+
+
+def _pack(client):
+    made = client.post(
+        "/api/mulkiya/evaluations",
+        json={"patterns": ["palindrome"], "categories": [5], "years": 5, "multiplier_pct": 25, "across_categories": True},
+    )
+    assert made.status_code == 200, made.text
+    return made.json()
+
+
+def test_admin_walks_the_whole_ownership_flow_and_comes_back(client):
+    admin = _signup(client, "admin@example.com", name="Admin").json()["user"]
+    assert admin["role"] == admin["account_role"] == "admin"
+
+    def go(role):
+        res = client.post("/api/auth/view-as", json={"role": role})
+        assert res.status_code == 200, res.text
+        user = res.json()["user"]
+        assert user["role"] == role and user["account_role"] == "admin"
+        assert client.get("/api/mulkiya/meta").json()["role"] == role
+
+    # As an admin the evaluator's work is refused; as the evaluator it goes through.
+    body = {"patterns": ["palindrome"], "categories": [5], "years": 5, "multiplier_pct": 25}
+    assert client.post("/api/mulkiya/evaluations", json=body).status_code == 400
+    go("evaluator")
+    assert client.get("/api/auth/users").status_code == 403  # really the evaluator's permissions
+    pack = _pack(client)
+    assert client.get("/api/mulkiya/stages").json()["work"]["evaluator"] == 1
+    assert client.post(f"/api/mulkiya/evaluations/{pack['id']}/submit").status_code == 200
+
+    for seat in ("reviewer-1", "reviewer-2", "reviewer-3"):
+        go(seat)
+        assert client.get("/api/mulkiya/stages").json()["work"][seat] == 1
+        voted = client.post(f"/api/mulkiya/evaluations/{pack['id']}/vote", json={"decision": "accept", "remark": "ok"})
+        assert voted.status_code == 200, voted.text
+        again = client.post(f"/api/mulkiya/evaluations/{pack['id']}/vote", json={"decision": "accept", "remark": "ok"})
+        assert again.status_code == 400  # one vote for each seat, switching does not change that
+    assert set(voted.json()["votes"]) == {"reviewer-1", "reviewer-2", "reviewer-3"}
+
+    go("dg")
+    done = client.post(f"/api/mulkiya/evaluations/{pack['id']}/decide", json={"decision": "accept", "remark": "ok"}).json()
+    assert done["status"] == "approved"
+
+    go("company")
+    line = client.get("/api/mulkiya/catalog").json()["rows"][0]
+    req = client.post(
+        "/api/mulkiya/requests",
+        json={"evaluation_id": pack["id"], "plate": line["plate"], "category_id": line["category_id"], "entity_name": "Demo Co"},
+    ).json()
+    for kind in ("letter", "licence"):
+        up = client.post(
+            f"/api/mulkiya/requests/{req['id']}/letter?kind={kind}",
+            files={"file": ("a.pdf", b"%PDF-1.4\n%%EOF\n", "application/pdf")},
+        )
+        assert up.status_code == 200, up.text
+    assert client.post(f"/api/mulkiya/requests/{req['id']}/submit").json()["status"] == "submitted"
+
+    go("admin")  # back, with everything an administrator had
+    assert client.get("/api/auth/users").status_code == 200
+    assert client.get("/api/mulkiya/stages").json()["work"]["admin"] == 1
+    final = client.post(f"/api/mulkiya/requests/{req['id']}/review", json={"decision": "accept", "remark": "ok"}).json()
+    assert final["status"] == "approved"
+
+    # History tells a step taken while viewing as a role from one taken by that role.
+    by_kind = {e["kind"]: e for e in done["events"]}
+    assert by_kind["voted"]["acting_admin"] == admin["id"]
+    assert "acting_admin" not in final["events"][-1]
+
+
+def test_only_an_administrator_can_view_as_and_sign_in_starts_as_admin(client):
+    _signup(client, "admin@example.com", name="Admin")
+    assert client.post("/api/auth/view-as", json={"role": "boss"}).json()["detail"] == "bad_role"
+    client.post("/api/auth/view-as", json={"role": "company"})
+    assert client.get("/api/auth/me").json()["user"]["role"] == "company"  # kept across reloads
+    assert "account_role" in client.get("/app").text
+    client.post("/api/auth/logout")
+    back = client.post("/api/auth/login", json={"email": "admin@example.com", "password": PW}).json()["user"]
+    assert back["role"] == "admin"
+
+    client.cookies.clear()
+    assert client.post("/api/auth/view-as", json={"role": "admin"}).status_code == 401
+    _signup(client, "co@example.com")
+    refused = client.post("/api/auth/view-as", json={"role": "admin"})
+    assert refused.status_code == 403 and refused.json()["detail"] == "admin_only"
+    assert client.get("/api/mulkiya/stages").status_code == 403
+
+
+def test_an_admin_cannot_take_away_their_own_role(client):
+    me = _signup(client, "admin@example.com", name="Admin").json()["user"]
+    admin_cookie = client.cookies.get("plate_sid")
+    client.cookies.clear()
+    other = _signup(client, "two@example.com", name="Second").json()["user"]
+    client.cookies.clear()
+    client.cookies.set("plate_sid", admin_cookie)
+    assert client.patch(f"/api/auth/users/{other['id']}", json={"role": "admin"}).status_code == 200
+    mine = client.patch(f"/api/auth/users/{me['id']}", json={"role": "company"})
+    assert mine.status_code == 409 and mine.json()["detail"] == "self_role"
+    assert client.get("/api/auth/me").json()["user"]["role"] == "admin"
+
+
+def test_losing_admin_ends_the_view_and_a_removed_seat_falls_back(client):
+    from src.mulkiya.settings import load_settings, save_settings
+
+    me = _signup(client, "admin@example.com", name="Admin").json()["user"]
+    client.post("/api/auth/view-as", json={"role": "reviewer-3"})
+    save_settings({**load_settings(), "reviewer_count": 2})
+    assert client.get("/api/auth/me").json()["user"]["role"] == "admin"  # the seat is gone: admin again, not an error
+    client.post("/api/auth/view-as", json={"role": "dg"})
+    with store.db() as conn:
+        conn.execute("UPDATE users SET role = 'company' WHERE id = ?", (me["id"],))
+    assert client.get("/api/auth/me").json()["user"]["role"] == "company"
+
+
+def test_a_desk_from_before_view_as_gets_the_new_column(tmp_path):
+    import sqlite3
+
+    old = tmp_path / "auth"
+    old.mkdir()
+    conn = sqlite3.connect(old / store.DB_NAME)
+    conn.executescript(store._SCHEMA.replace(",\n    act_role   TEXT", ""))
+    assert "act_role" not in {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
+    conn.close()
+    store.use_dir(old)
+    try:
+        service.signup(name="Old Admin", email="old@example.com", password=PW)
+        token, _, _ = service.login(email="old@example.com", password=PW)
+        assert service.view_as(token, "dg")["role"] == "dg"
+        assert service.view_as(token, "admin")["role"] == "admin"
+    finally:
+        store.use_dir(None)

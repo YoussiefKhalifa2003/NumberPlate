@@ -3,6 +3,9 @@
   quick look  every few minutes: the newest page(s) only. Catches new listings and price changes fast.
   full sweep  every few hours: every page, slowly. Catches listings that disappeared (two misses = gone).
 
+A sweep can take more than an hour. The quick looks do not wait for it: when one is due it happens between
+two of the sweep's pages, at the same one-request-at-a-time pace.
+
 An agent pauses itself when a site is busy, stops for good when a site shows a bot check, and
 flags "needs a fix" when a page stops looking the way it should, instead of saving bad data.
 """
@@ -15,14 +18,18 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from .. import db, settings
-from ..fetch import Blocked, Busy, Disallowed, FetchError, Fetcher
+from ..fetch import Blocked, Busy, Disallowed, FetchError, Fetcher, Offline
 from ..models import REASONS, SITE_LABELS, RawListing, validate
 from ..plates import iso, now_utc, parse_iso
 
 log = logging.getLogger("platewatch.agents")
+
+
+BUSY = ("waiting", "The site is busy, waiting a bit")
+OFFLINE = ("offline", "No connection, trying again")
 
 
 class NeedsFix(Exception):
@@ -55,15 +62,22 @@ class Agent(threading.Thread):
         self.wake = threading.Event()
         cfg = self.cfg()
         self.fetcher = Fetcher(self.site, cfg["delay_seconds"], self.stop_event)
+        self.fetcher.on_wait = self._held_up
         self.state = "starting"
         self.action = "Getting ready"
         self.progress: dict | None = None
+        # pages the last complete sweep read: sites that don't say how many pages they have still get a percentage
+        self.expected_pages: int | None = None
         self.paused = False
         self.blocked_reason: str | None = None
         self.needs_fix: str | None = None
         self.last_error: str | None = None
         self.errors_in_row = 0
         self.busy_until = 0.0
+        self.busy_why = BUSY
+        self.looking = False  # reading the newest listings right now, on its own or in the middle of a sweep
+        self._sweep_ctx: RunContext | None = None
+        self._before_wait: tuple[str, str] | None = None
         self.pending: str | None = None
         self.last_quick = None
         self.last_sweep = None
@@ -99,8 +113,10 @@ class Agent(threading.Thread):
             "enabled": cfg["enabled"],
             "state": self.state,
             "action": self.action,
-            "progress": self.progress,
+            "progress": self._progress_out(),
             "mode": self.current_mode,
+            "looking": self.looking,
+            "retry_at": iso(datetime.fromtimestamp(self.busy_until, timezone.utc)) if self.busy_until > time.time() else None,
             "last_quick": iso(self.last_quick),
             "last_sweep": iso(self.last_sweep),
             "next_quick": iso(self._next_quick()) if cfg["enabled"] else None,
@@ -116,6 +132,13 @@ class Agent(threading.Thread):
             "sweep_hours": cfg["sweep_hours"],
         }
 
+    def _progress_out(self) -> dict | None:
+        """Progress as shown: a sweep whose site gives no page count is measured against the last full sweep."""
+        p = self.progress
+        if p and p.get("total") is None and self.current_mode == "sweep" and self.expected_pages:
+            return {**p, "expected": self.expected_pages}
+        return p
+
     def _set(self, state: str | None = None, action: str | None = None, progress: dict | None | bool = False) -> None:
         changed = False
         if state is not None and state != self.state:
@@ -130,6 +153,19 @@ class Agent(threading.Thread):
         if changed:
             self.manager.bus.publish("agent", self.status())
 
+    def _held_up(self, why: str | None, seconds: float) -> None:
+        """The fetcher has to wait before it asks for the same page again, or can go on. The job keeps its place."""
+        if why:
+            if self._before_wait is None:
+                self._before_wait = (self.state, self.action)
+            self._wait(seconds, *(OFFLINE if why == "offline" else BUSY))
+            self._set(*self.busy_why)
+            self.manager.bus.publish("agent", self.status())  # the same state with a new time to wait
+        elif self._before_wait:
+            (state, action), self._before_wait = self._before_wait, None
+            self.busy_until = 0
+            self._set(state, action)
+
     # ----- controls (called from the web server) -----
 
     def pause(self) -> None:
@@ -143,6 +179,8 @@ class Agent(threading.Thread):
     def run_now(self, mode: str = "quick") -> None:
         self.pending = "sweep" if mode == "sweep" else "quick"
         self.paused = False
+        if self.busy_why == OFFLINE:
+            self.busy_until = 0  # nobody asked us to wait: try the connection again right away
         self.wake.set()
 
     def retry(self) -> None:
@@ -183,7 +221,7 @@ class Agent(threading.Thread):
                 self._sleep(30)
                 continue
             if time.time() < self.busy_until:
-                self._set("waiting", "The site is busy, waiting a bit", None)
+                self._set(*self.busy_why, None)
                 self._sleep(min(30, self.busy_until - time.time()))
                 continue
             mode = self._due()
@@ -218,10 +256,14 @@ class Agent(threading.Thread):
         status = "ok"
         try:
             if mode == "quick":
+                self.looking = True
                 self._set("quick", "Looking at the newest listings", None)
                 self.quick(ctx)
                 self.last_quick = now_utc()
             else:
+                self._sweep_ctx = ctx
+                prev = db.last_good_run(self.site, "sweep")
+                self.expected_pages = int(prev["pages"]) if prev and prev["pages"] else None
                 self._set("sweep", "Starting a full sweep", {"done": 0, "total": None})
                 self.sweep(ctx)
                 self.last_sweep = now_utc()
@@ -245,7 +287,7 @@ class Agent(threading.Thread):
             self.needs_fix = str(exc)
         except Busy as exc:
             status = "busy"
-            self.busy_until = time.time() + exc.retry_after
+            self._wait(exc.retry_after, *BUSY)
             self.last_error = str(exc)
         except NeedsFix as exc:
             status = "needs_fix"
@@ -263,16 +305,21 @@ class Agent(threading.Thread):
                 status = "error"
                 self.errors_in_row += 1
                 self.last_error = str(exc)
-                backoff = min(1800, 60 * (2 ** min(self.errors_in_row, 5)))
-                self.busy_until = time.time() + backoff
+                if isinstance(exc, Offline):
+                    self._wait(30, *OFFLINE)
+                else:
+                    self._wait(min(900, 60 * 2 ** min(self.errors_in_row - 1, 4)), "waiting", "The site did not answer, trying again soon")
         except Exception as exc:  # never let one bad page kill the agent
             status = "error"
             self.errors_in_row += 1
             self.last_error = f"{type(exc).__name__}: {exc}"
             log.error("%s crashed in %s\n%s", self.site, mode, traceback.format_exc())
-            self.busy_until = time.time() + min(1800, 60 * (2 ** min(self.errors_in_row, 5)))
+            self._wait(min(1800, 60 * (2 ** min(self.errors_in_row, 5))), "waiting", "Something went wrong, trying again soon")
         finally:
             self.current_mode = None
+            self.looking = False
+            self._sweep_ctx = None
+            self._before_wait = None
             db.run_finish(
                 run_id,
                 status=status,
@@ -286,6 +333,40 @@ class Agent(threading.Thread):
             )
             self.manager.bus.publish("run", {"site": self.site, "mode": mode, "status": status, "seen": ctx.seen, "new": ctx.new})
             self._set(progress=None)
+
+    def _wait(self, seconds: float, state: str, action: str) -> None:
+        self.busy_until = time.time() + seconds
+        self.busy_why = (state, action)
+
+    def _look_during_sweep(self) -> None:
+        """The quick look that falls due in the middle of a sweep: new listings are caught on time, every time."""
+        if self._sweep_ctx is None or self.looking:
+            return
+        asked = self.pending == "quick"  # "Check now" does not wait for the sweep either
+        if not asked and self.last_quick is not None and now_utc() < self._next_quick():
+            return
+        if asked:
+            self.pending = None
+        look = RunContext(mode="quick")
+        run_id = db.run_start(self.site, "quick")
+        action, progress = self.action, self.progress
+        status = "error"
+        self.looking = True
+        self._set(action="Looking at the newest listings", progress=progress)
+        try:
+            self.quick(look)
+            self.last_quick = now_utc()
+            # a listing that was re-posted while the sweep was on its way to it has now been seen too
+            self._sweep_ctx.seen_ids |= look.seen_ids
+            status = "ok"
+        finally:
+            self.looking = False
+            db.run_finish(
+                run_id, status=status, pages=look.pages, seen=look.seen, new=look.new,
+                changed=look.changed, rejected=look.rejected, errors=look.errors, note=look.note,
+            )
+            self.manager.bus.publish("run", {"site": self.site, "mode": "quick", "status": status, "seen": look.seen, "new": look.new})
+            self._set(action=action, progress=progress)
 
     # ----- what subclasses use -----
 
@@ -324,6 +405,7 @@ class Agent(threading.Thread):
             self.manager.bus.publish("back", item)
 
     def check_stop(self) -> None:
+        """Called before every page: stop or pause when asked to, and keep the quick looks on time."""
         if self.stop_event.is_set():
             raise FetchError("stopping")
         while self.paused and not self.stop_event.is_set():
@@ -331,6 +413,9 @@ class Agent(threading.Thread):
             self._sleep(2)
         if self.stop_event.is_set():
             raise FetchError("stopping")
+        if self.state == "paused":
+            self._set("sweep" if self._sweep_ctx is not None else "quick")
+        self._look_during_sweep()
 
     def quick(self, ctx: RunContext) -> None:  # pragma: no cover - implemented by each site
         raise NotImplementedError

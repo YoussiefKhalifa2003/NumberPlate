@@ -1,11 +1,13 @@
 """The one way PlateWatch talks to websites.
 
 Rules it always follows:
-  * fetches through Windows' own curl, identifying itself as PlateWatch
+  * fetches through the computer's own curl, identifying itself as PlateWatch
   * asks robots.txt first and never opens a path a site disallows
   * one request at a time per site, with a polite pause (plus a little random jitter)
   * stops at the first sign of a bot check (Cloudflare, Imperva, captcha): no workarounds
   * backs off when a site is busy (429 / 5xx)
+  * rides out trouble on the page it is on: a page that broke off, a site that is overloaded for a minute, or a
+    laptop that lost its Wi-Fi. It waits and asks for that page again, instead of starting the whole job over
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import time
 import urllib.robotparser
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urlsplit
 
 from . import __version__, paths
@@ -43,8 +46,19 @@ CHALLENGE_MARKERS = (
 )
 
 
+NO_CONNECTION = (5, 6, 7)  # curl: the name could not be looked up, or no connection could be opened
+OFFLINE_WAITS = (5, 10, 15, 30)  # seconds between tries while there is no connection (then every 30)
+OFFLINE_GIVE_UP_S = 30 * 60
+HICCUP_WAITS = (5, 20)  # a page that timed out or broke off gets two more tries
+SITE_ERROR_WAITS = (60, 180, 300)  # the site answered 5xx: leave it alone for longer each time, then ask again
+
+
 class FetchError(Exception):
     """Network trouble or an unexpected answer. Worth retrying later."""
+
+
+class Offline(FetchError):
+    """No connection could be opened: the Wi-Fi is off, the computer just woke up, or the site is unreachable."""
 
 
 class Blocked(FetchError):
@@ -98,11 +112,13 @@ class Fetcher:
         self._stop = stop_event or threading.Event()
         self._last = 0.0
         self._lock = threading.Lock()
-        self._robots: dict[str, tuple[float, urllib.robotparser.RobotFileParser | None]] = {}
+        self._robots: dict[str, tuple[float, urllib.robotparser.RobotFileParser]] = {}
         self.jar = paths.data_dir() / "cookies" / f"{site}.txt"
         self.jar.parent.mkdir(parents=True, exist_ok=True)
         self.requests = 0
         self.bytes = 0
+        # told when it has to wait ("offline" or "busy", and for how many seconds) and when it can go on (None, 0)
+        self.on_wait: Callable[[str | None, float], None] | None = None
 
     # ----- politeness -----
 
@@ -116,30 +132,66 @@ class Fetcher:
                 wait = self._last + gap - time.monotonic()
             self._last = time.monotonic()
 
-    def _robots_for(self, url: str) -> urllib.robotparser.RobotFileParser | None:
+    def _pause(self, seconds: float) -> None:
+        if self._stop.wait(seconds):
+            raise FetchError("stopping")
+        self._last = time.monotonic()
+
+    def _wait_out(self, why: str, seconds: float) -> None:
+        if self.on_wait:
+            self.on_wait(why, seconds)
+        self._pause(seconds)
+
+    def _patiently(self, args: list[str], *, count: bool = True) -> Response:
+        """One page, through the ordinary troubles of a network. Raises only when waiting did not help."""
+        lost_at = None
+        waits = hiccups = site_errors = 0
+        while True:
+            try:
+                resp = self._run(args, count=count)
+            except Offline:
+                lost_at = lost_at or time.time()
+                if time.time() - lost_at > OFFLINE_GIVE_UP_S:
+                    raise
+                self._wait_out("offline", OFFLINE_WAITS[min(waits, len(OFFLINE_WAITS) - 1)])
+                waits += 1
+                continue
+            except FetchError:
+                if hiccups >= len(HICCUP_WAITS):
+                    raise
+                self._pause(HICCUP_WAITS[hiccups])
+                hiccups += 1
+                continue
+            if resp.status >= 500 and site_errors < len(SITE_ERROR_WAITS) and not looks_challenged(resp.status, resp.text):
+                self._wait_out("busy", SITE_ERROR_WAITS[site_errors])
+                site_errors += 1
+                continue
+            if self.on_wait:
+                self.on_wait(None, 0)
+            return resp
+
+    def _robots_for(self, url: str) -> urllib.robotparser.RobotFileParser:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
         cached = self._robots.get(origin)
         if cached and time.monotonic() - cached[0] < 6 * 3600:
             return cached[1]
         parser = urllib.robotparser.RobotFileParser()
-        try:
-            resp = self._run(["-L", f"{origin}/robots.txt"], count=False)
-            if resp.status == 200:
-                parser.parse(resp.text.splitlines())
-            elif resp.status in (401, 403):
-                parser.parse(["User-agent: *", "Disallow: /"])
-            else:
-                parser.parse([])
-        except FetchError:
-            parser = None
+        # rules that could not be read are not permission: the error goes up and the agent asks again later
+        resp = self._patiently(["-L", f"{origin}/robots.txt"], count=False)
+        if resp.status >= 500:
+            raise Busy(f"robots.txt answered {resp.status}", retry_after=180)
+        if resp.status == 200:
+            parser.parse(resp.text.splitlines())
+        elif resp.status in (401, 403):
+            parser.parse(["User-agent: *", "Disallow: /"])
+        else:
+            parser.parse([])
         self._robots[origin] = (time.monotonic(), parser)
         return parser
 
     def allowed(self, url: str) -> bool:
         parser = self._robots_for(url)
-        if parser is None:
-            return True
         return parser.can_fetch(USER_AGENT, url) and parser.can_fetch("PlateWatch", url)
 
     # ----- requests -----
@@ -165,7 +217,7 @@ class Fetcher:
             args += ["-X", "POST", "--data-binary", f"@{body_file}"]
         args.append(url)
         try:
-            resp = self._run(args)
+            resp = self._patiently(args)
         finally:
             if body_file:
                 try:
@@ -187,15 +239,16 @@ class Fetcher:
             curl_path(), "-sS", "--compressed", "--max-time", "45", "--connect-timeout", "15",
             "-A", USER_AGENT, "-H", "Accept-Language: en-US,en;q=0.8",
             "-b", str(self.jar), "-c", str(self.jar),
-            "-o", out_file, "-w", "%{http_code} %{url_effective}",
+            "-o", out_file, "-w", "%{http_code} %{time_connect} %{url_effective}",
         ] + args
         started = time.monotonic()
         try:
             flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
             proc = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=flags)
-            trailer = proc.stdout.decode("utf-8", "replace").strip().split(" ", 1)
+            trailer = proc.stdout.decode("utf-8", "replace").strip().split(" ", 2)
             status = int(trailer[0]) if trailer and trailer[0].isdigit() else 0
-            final_url = trailer[1] if len(trailer) > 1 else args[-1]
+            connected = len(trailer) > 1 and trailer[1].strip("0.,") != ""
+            final_url = trailer[2] if len(trailer) > 2 else args[-1]
             raw = Path(out_file).read_bytes() if os.path.exists(out_file) else b""
         except subprocess.TimeoutExpired as exc:
             raise FetchError("the site took too long to answer") from exc
@@ -204,9 +257,11 @@ class Fetcher:
                 os.unlink(out_file)
             except OSError:
                 pass
-        if proc.returncode != 0 and status == 0:
+        if proc.returncode != 0:
+            # also when a status came first: a page that broke off half way must not pass for a whole one
             err = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["network error"]
-            raise FetchError(err[0][:200])
+            no_link = proc.returncode in NO_CONNECTION or (proc.returncode == 28 and not connected)
+            raise (Offline if no_link else FetchError)(err[0][:200])
         if count:
             self.requests += 1
             self.bytes += len(raw)

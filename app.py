@@ -53,7 +53,7 @@ from src.mulkiya.settings import (
     reviewer_ids,
     save_settings as mulkiya_save_settings,
 )
-from src.mulkiya.store import letters_dir
+from src.mulkiya.store import letters_dir, set_acting as mulkiya_set_acting
 from src.mulkiya.books import activity as mulkiya_activity
 from src.mulkiya.books import combination_sales
 from src.mulkiya.books import lookup as mulkiya_lookup
@@ -83,6 +83,7 @@ from src.mulkiya.workflow import (
     mark_itc as mulkiya_mark_itc,
     tamm_step as mulkiya_tamm,
     ownership_counts as mulkiya_ownership_counts,
+    role_work as mulkiya_role_work,
     get_request as mulkiya_get,
     letter_path as mulkiya_letter_path,
     list_feed as mulkiya_feed,
@@ -305,6 +306,20 @@ def auth_me_route(request: Request):
     if not auth.auth_enabled() and _user(request) is None:
         return {"user": None, "auth": "off"}
     return {"user": _need_user(request)}
+
+
+class ViewAsIn(BaseModel):
+    role: str = Field(max_length=40)
+
+
+@app.post("/api/auth/view-as")
+def auth_view_as_route(body: ViewAsIn, request: Request):
+    # Checked against the account's own role, so an admin who is viewing as a company can always come back.
+    _need_user(request)
+    try:
+        return {"user": auth.view_as(request.cookies.get(auth.COOKIE), body.role)}
+    except auth.AuthError as exc:
+        raise _auth_http(exc) from exc
 
 
 @app.post("/api/auth/forgot")
@@ -1021,6 +1036,8 @@ def _mulkiya_http(exc: Exception) -> HTTPException:
 def _mulkiya_role(request: Request) -> str:
     """The signed-in account decides the role. The header only counts when accounts are off (tests)."""
     user = _user(request)
+    viewing_as = user is not None and user["role"] != user["account_role"]
+    mulkiya_set_acting(user["id"] if viewing_as else None)
     if user is not None:
         role = str(user.get("role") or "")
     elif auth.auth_enabled():
@@ -1580,6 +1597,16 @@ def admin_add_sale(body: ManualSaleIn, request: Request):
 @app.get("/api/mulkiya/counts")
 def mulkiya_counts():
     return mulkiya_ownership_counts()
+
+
+@app.get("/api/mulkiya/stages")
+def mulkiya_stages(request: Request):
+    """The role switcher on the Ownership page: which roles exist and where work is waiting. Administrators only."""
+    user = _need_user(request)
+    if user["account_role"] != "admin":
+        raise HTTPException(403, "admin_only")
+    seats = [r for r in auth.role_options() if r["seat"]]
+    return {"role": user["role"], "seats": seats, "work": mulkiya_role_work(user["id"])}
 
 
 @app.post("/api/mulkiya/requests/{request_id}/submit")

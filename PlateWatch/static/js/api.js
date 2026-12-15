@@ -21,6 +21,7 @@ export const api = {
   summary: () => req("GET", "/api/summary"),
   agents: () => req("GET", "/api/agents"),
   agentAction: (site, action) => req("POST", `/api/agents/${site}/${action}`),
+  relayKey: (key) => req("POST", "/api/relay/key", { key }),
   plates: (params) => req("GET", `/api/plates?${new URLSearchParams(params)}`),
   plate: (key) => req("GET", `/api/plates/${encodeURIComponent(key).replace(/%3A/gi, ":")}`),
   justIn: (limit = 9) => req("GET", `/api/just-in?limit=${limit}`),

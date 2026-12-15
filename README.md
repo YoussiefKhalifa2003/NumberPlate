@@ -51,9 +51,12 @@ The agents look for new listings every 5 minutes from the first second, also whi
 background. If the Wi-Fi drops or the Mac sleeps, each agent says "No connection · retrying", keeps its place, and
 goes on by itself.
 
-**xplate.com can stop on a Mac.** It may ask for a human check from a Mac's `curl`, which it does not from Windows. The
-agent respects that and stops; its card says **Saved** with the date of the snapshot, and its listings stay in the
-marketplace. The other four keep running live. The office desk (Windows) reads all five live.
+**All five agents are live on the Mac, one of them through the office PC.** xplate.com asks a Mac for a human check, and
+the agents do not get around such checks. The office PC reads xplate live instead and passes every check on through the
+branch `live-xplate` of this repository; the Mac shows it within seconds (its card says **via office**). This needs the
+office PC on and online. If it is not, the card says **Saved** with the date, and the other four keep running.
+**When this repository is private**, the Mac needs a key once: open PlateWatch, click the xplate card, press **Get a key**,
+choose *Only select repositories → NumberPlate*, generate it, paste it and press **Connect**.
 
 **Showing the ownership workflow:** sign in as the demo administrator, open **Ownership**, and click through
 **View as** from 1 to 5 (evaluator, each committee seat, Director General, company, ITC admin). Nobody is signed out,

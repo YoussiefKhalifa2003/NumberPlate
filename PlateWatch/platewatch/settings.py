@@ -24,6 +24,8 @@ DEFAULTS: dict = {
     },
     "excel": {"autosave": True, "every_minutes": 15, "path": ""},
     "desk": {"show": False, "url": "http://127.0.0.1:8766", "email": ""},
+    # the office PC passes its live look at xplate on to a Mac (relay.py). Off everywhere else.
+    "share": {"send": False},
     "theme": "night",
 }
 
@@ -76,6 +78,9 @@ def _clean(raw: dict) -> dict:
             out["desk"]["url"] = url
     if isinstance(desk.get("email"), str):
         out["desk"]["email"] = desk["email"].strip()[:320]
+    share = raw.get("share") if isinstance(raw.get("share"), dict) else {}
+    if "send" in share:
+        out["share"]["send"] = share["send"] is True
     if raw.get("theme") in ("night", "day"):
         out["theme"] = raw["theme"]
     return out

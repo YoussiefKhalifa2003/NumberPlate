@@ -77,8 +77,14 @@ For a sheet that updates inside Excel: *Data → From Web →* `http://127.0.0.1
   card; the agent never reads it and never opens a listing's own page, which adds the seller's name.)
 - "1 day ago" on xplate and luxuryplates is kept as an approximate re-post time, never as the listing date.
 - If a site shows a bot check, that agent **stops**. PlateWatch does not work around it. Its card then says
-  **Saved** with the date of the last read. This depends on the computer: xplate.com serves Windows' own curl
-  but can ask for a human check on a Mac.
+  **Saved** with the date of the last read.
+- **xplate on a Mac goes through the office PC** (`platewatch/relay.py`). xplate.com serves Windows' own curl but asks a
+  Mac for a human check. So the office PC, which reads it live, puts every check in one small file on the branch
+  `live-xplate` of the project's GitHub repository (always one commit, replaced each time), and the Mac picks it up
+  within seconds. The Mac never contacts xplate. The card says **via office**; if the office PC is off for 16 minutes
+  it says **Saved** instead. Sending is on only where `settings.json` has `"share": {"send": true}` (the office PC).
+  While the repository is public no key is needed. Once it is private, click the xplate card on the Mac and paste a
+  read-only GitHub key (fine-grained, only this repository, Contents: read); it is kept in the data folder, never in git.
 - If a page changes shape, the agent shows **Needs a fix** instead of saving half-read rows.
 - xplate's robots.txt asks that its content is not used to train AI; PlateWatch only shows and exports it.
 
@@ -102,6 +108,7 @@ platewatch/
   agents/        one file per website + base.py (the loop: quick looks, sweeps, back-off, stop on bot checks)
   fetch.py       every request: the computer's curl, robots.txt, polite pacing, waiting out trouble, bot-check detection
   models.py      what a listing is + the Abu Dhabi checks
+  relay.py       xplate from the office PC to a Mac, through GitHub
   db.py          SQLite: listings, events (new/price/gone/back, plus listed/delisted for re-posts), views,
                  kept out, runs, desk estimates
   excel.py       the workbook, the live CSV, the auto-saver

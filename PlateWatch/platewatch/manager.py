@@ -9,6 +9,7 @@ from .agents import AGENTS
 from .desk import DeskBridge
 from .events import EventBus
 from .excel import ExcelSaver
+from .relay import Sender
 
 log = logging.getLogger("platewatch")
 
@@ -20,6 +21,7 @@ class Manager:
         self.agents = {}
         self.desk = None
         self.excel = None
+        self.sender = None
         self.started = False
 
     def start(self) -> None:
@@ -30,10 +32,12 @@ class Manager:
         self.agents = {site: cls(self) for site, cls in AGENTS.items()}
         self.desk = DeskBridge(self)
         self.excel = ExcelSaver(self)
+        self.sender = Sender(self)
         if self.start_agents:
             for agent in self.agents.values():
                 agent.start()
             self.excel.start()
+            self.sender.start()
         self.desk.start()
         self.started = True
         log.info("PlateWatch started with %d agents", len(self.agents))
@@ -45,6 +49,8 @@ class Manager:
             self.desk.stop()
         if self.excel:
             self.excel.stop()
+        if self.sender:
+            self.sender.stop()
         for agent in self.agents.values():
             if agent.is_alive():
                 agent.join(timeout=5)

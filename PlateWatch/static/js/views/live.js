@@ -28,6 +28,7 @@ function agentState(a) {
     case "paused": return { text: "Paused", dot: "dot dot--off" };
     case "off": return { text: "Turned off", dot: "dot dot--off" };
     // the listings it read before are still there and still shown: say from when they are
+    case "away":
     case "blocked": return { text: a.data_at ? `Saved · ${fmt.datetime(a.data_at)}` : "Not allowed here", dot: "dot dot--warn" };
     case "needs_fix": return { text: "Needs a fix", dot: "dot dot--bad" };
     default: return { text: "Starting", dot: "dot dot--pulse" };
@@ -36,6 +37,7 @@ function agentState(a) {
 
 // "Full sweep 35%" beside the count while every page is being read
 function sweepTag(a) {
+  if (a.office && a.state === "idle") return h("em", { class: "agent__via", title: "The office PC reads this site live and passes every check on to this computer." }, "via office");
   if (!a.progress || a.mode !== "sweep") return null;
   const share = sweepShare(a.progress);
   return h("em", { class: "agent__sweep", title: "Reading every page of the site. New listings are still checked on time." },
@@ -65,6 +67,7 @@ function agentCard(a, count, onOpen, animate = true) {
     h("div", { class: "agent__spark", "aria-hidden": "true", title: "Listings read every 15 minutes, over the last 6 hours. A tall bar is a full sweep finishing." }, act.map((v, i) => h("i", { style: { height: v ? `${Math.max(10, (Math.log1p(v) / max) * 100)}%` : "0", animationDelay: `${i * 18}ms` } }))),
     // a timeline, not a timestamp: 6 hours ago on the left, now on the right
     h("div", { class: "agent__cap", "aria-hidden": "true" }, h("span", null, "6 h ago"), h("span", null, "Listings read"), h("span", null, "now")),
+    a.state === "away" && a.office?.why === "key" ? h("div", { class: "agent__note" }, "Click to add your GitHub key.") : null,
     a.blocked || a.needs_fix ? h("div", { class: "agent__note" }, a.blocked ? "Asks for a human on this computer, so it is not read live." : "A page changed shape. Nothing wrong was saved.") : null,
     bar);
 }
@@ -118,6 +121,29 @@ function tickerItem(x) {
     h("span", { class: "ticker__site" }, siteLabel(x.site)));
 }
 
+// The office PC's checks are not coming through: say why, and what to do about it
+function officeNote(a, ctx, site) {
+  const from = a.data_at ? ` The listings shown are from ${fmt.datetime(a.data_at)}.` : "";
+  if (a.office.why !== "key") return h("div", { class: "note note--warn" }, `The office PC has not sent anything for a while. Is it on and online?${from}`);
+  const says = h("small", null, "On GitHub pick: Only select repositories → NumberPlate, then Generate token. Read-only; it stays on this computer.");
+  const input = h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "github_pat_…", "aria-label": "GitHub key" });
+  const save = async (e) => {
+    e.preventDefault();
+    if (!input.value.trim()) return;
+    says.textContent = "Checking…";
+    const r = await ctx.api.relayKey(input.value.trim()).catch(() => null);
+    if (r?.ok) {
+      says.textContent = "Connected.";
+      setTimeout(async () => { await ctx.refreshSummary(); agentDrawer(ctx, site); }, 2500);
+    } else says.textContent = r?.why === "offline" ? "No connection to GitHub. Try again." : r?.why === "nothing" ? "The key works, but the office PC has not sent anything yet." : "GitHub does not accept this key for the project.";
+  };
+  return h("form", { class: "field", onsubmit: save },
+    h("div", { class: "note note--warn" }, `The project on GitHub is private, so this computer needs a key to it.${from}`),
+    h("span", { class: "label" }, "GitHub key"), input, says,
+    h("div", { class: "row gap-8" }, h("button", { class: "btn btn--primary", type: "submit" }, "Connect"),
+      h("a", { class: "btn", target: "_blank", rel: "noopener noreferrer", href: "https://github.com/settings/personal-access-tokens/new?name=PlateWatch+Mac&description=Read+the+live+xplate+file&expires_in=30&contents=read" }, "Get a key")));
+}
+
 export function agentDrawer(ctx, site) {
   const a = ctx.store.agents.find((x) => x.site === site);
   if (!a) return;
@@ -130,13 +156,16 @@ export function agentDrawer(ctx, site) {
   const rows = [
     ["Status", a.state === "idle" ? "Live" : a.state === "sweep" && !a.looking ? "Live · full sweep running" : st.text],
     ["Last check for new listings", a.looking || a.state === "quick" ? "Running now" : a.last_quick || a.data_at ? fmt.ago(a.last_quick || a.data_at) : "Not yet"],
-    ["Next check", a.looking || a.state === "quick" ? "Running now" : a.blocked ? "Stopped" : a.enabled ? fmt.until(a.next_quick) : "Off"],
+    ["Next check", a.looking || a.state === "quick" ? "Running now" : a.blocked || a.state === "away" ? "—" : a.enabled ? fmt.until(a.next_quick) : "Off"],
     ["Last full sweep", a.mode === "sweep" ? "Running now" : a.last_sweep ? fmt.ago(a.last_sweep) : "Not yet"],
-    ["Next full sweep", a.mode === "sweep" ? "Running now" : a.blocked ? "Stopped" : a.enabled ? fmt.until(a.next_sweep) : "Off"],
-    ["Pages read since start", `${fmt.n(a.requests)} · ${a.megabytes} MB`],
+    ["Next full sweep", a.mode === "sweep" ? "Running now" : a.blocked || a.state === "away" ? "—" : a.enabled ? fmt.until(a.next_sweep) : "Off"],
+    ...(a.office ? [] : [["Pages read since start", `${fmt.n(a.requests)} · ${a.megabytes} MB`]]),
   ];
   // the two rhythms in one sentence, so the panel explains itself
-  const how = a.blocked ? "Not read live on this computer." : a.enabled
+  const via = Boolean(a.office);
+  const how = via
+    ? `This site asks a Mac for a human check, so the office PC reads it instead: every ${a.quick_minutes} min, passed on to this computer within seconds.`
+    : a.blocked ? "Not read live on this computer." : a.enabled
     ? `Checks the newest listings every ${a.quick_minutes} min. Every ${a.sweep_hours} h it also reads every page, to catch price changes and plates taken down.`
     : "Turned off in Settings.";
   const paused = a.state === "paused";
@@ -145,11 +174,13 @@ export function agentDrawer(ctx, site) {
     h("div", { class: "row gap-12" }, h("span", { class: "agent__mono" }, a.monogram),
       h("div", { class: "stack" }, h("b", null, a.label), home ? h("a", { class: "muted", href: home, target: "_blank", rel: "noopener noreferrer" }, "Open the site") : null)),
     h("p", { class: "hint", style: { margin: 0, fontSize: "13px" } }, how),
+    via && a.state === "away" ? officeNote(a, ctx, site) : null,
     a.blocked ? h("div", { class: "note note--warn" }, `This site asked for a human check on this computer, so the agent stopped. It does not get around such checks.${a.data_at ? ` The listings shown are from ${fmt.datetime(a.data_at)}.` : ""}`) : null,
     a.needs_fix ? h("div", { class: "note note--warn" }, `Needs a fix: ${a.needs_fix}`) : null,
-    a.last_error && !a.blocked && !a.needs_fix ? h("div", { class: "note" }, `Last hiccup: ${a.last_error}`) : null,
+    a.last_error && !a.blocked && !a.needs_fix && !via ? h("div", { class: "note" }, `Last hiccup: ${a.last_error}`) : null,
     h("div", { class: "group" }, rows.map(([k, v]) => h("div", { class: "row gap-12", style: { justifyContent: "space-between" } }, h("span", { class: "muted" }, k), h("b", null, v)))),
-    a.blocked ? h("div", { class: "row gap-8 wrap" }, h("button", { class: "btn", type: "button", onclick: () => act("retry") }, "Try again")) : h("div", { class: "row gap-8 wrap" },
+    via ? h("div", { class: "row gap-8 wrap" }, h("button", { class: "btn btn--primary", type: "button", onclick: () => act("quick") }, icon("refresh", 16), "Check now"))
+      : a.blocked ? h("div", { class: "row gap-8 wrap" }, h("button", { class: "btn", type: "button", onclick: () => act("retry") }, "Try again")) : h("div", { class: "row gap-8 wrap" },
       h("button", { class: "btn btn--primary", type: "button", onclick: () => act("quick") }, icon("refresh", 16), "Check now"),
       h("button", { class: "btn", type: "button", onclick: () => act("sweep") }, icon("sweep", 16), "Full sweep"),
       h("button", { class: "btn", type: "button", onclick: () => act(paused ? "resume" : "pause") }, icon(paused ? "play" : "pause", 16), paused ? "Resume" : "Pause"),

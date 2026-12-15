@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, db, paths, settings
+from . import __version__, db, paths, relay, settings
 from .desk import DeskError
 from .excel import plates_csv, view_workbook_bytes, workbook_bytes
 from .manager import Manager
@@ -60,6 +60,10 @@ class LoginIn(BaseModel):
 
 class ShowIn(BaseModel):
     show: bool
+
+
+class KeyIn(BaseModel):
+    key: str = Field(max_length=300, pattern=r"^\s*[A-Za-z0-9_]*\s*$")
 
 
 def create_app(manager: Manager | None = None, *, port: int = 8790) -> FastAPI:
@@ -156,6 +160,25 @@ def create_app(manager: Manager | None = None, *, port: int = 8790) -> FastAPI:
         else:
             raise HTTPException(400, "unknown action")
         return agent.status()
+
+    @app.post("/api/relay/key")
+    def relay_key(body: KeyIn):
+        """The read-only GitHub key for a private repository. Kept on this computer only, never sent back to the page."""
+        relay.save_key(body.key.strip())
+        agent = manager.agents.get(relay.SITE)
+        if agent is None:
+            raise HTTPException(404, "unknown website")
+        agent.receiver.forget()
+        try:
+            agent.receiver.fetch()
+        except relay.RelayOff as exc:
+            if exc.why == relay.NO_KEY:
+                relay.save_key("")
+            return {"ok": False, "why": exc.why, "detail": str(exc)}
+        finally:
+            agent.receiver.forget()
+            agent.wake.set()
+        return {"ok": True}
 
     @app.get("/api/plates")
     def plate_list(request: Request, limit: int = 60, offset: int = 0):

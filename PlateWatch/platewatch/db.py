@@ -490,6 +490,69 @@ def add_reject(site: str, site_id: str, url: str, reason: str, detail: str = "")
         return True
 
 
+# ---------- passing a site on (relay.py) ----------
+
+_SHARED = (
+    "site_id", "url", "plate_type", "category", "number", "digits", "pattern", "family", "plate_key", "price", "call_for_price",
+    "first_price", "views", "listed_at", "bumped_at", "fresh_at", "featured", "baseline", "first_seen", "last_seen", "status",
+    "gone_at", "missed", "price_changes", "last_price_change",
+)
+_SHARED_RUN = ("mode", "started", "finished", "pages", "seen", "new", "changed", "rejected", "errors", "status")
+
+
+def share_out(site: str, since: str, newest: int = 120) -> dict:
+    """What happened on a site since then: the events, the listings they are about, and the ones just looked at."""
+    cols = ", ".join(_SHARED)
+    rows = {r["site_id"]: r for r in _rows(
+        f"SELECT {cols} FROM listings WHERE site = ? AND id IN (SELECT listing_id FROM events WHERE site = ? AND ts >= ?)", (site, site, since))}
+    for r in _rows(f"SELECT {cols} FROM listings WHERE site = ? AND status = 'active' ORDER BY last_seen DESC LIMIT ?", (site, newest)):
+        rows.setdefault(r["site_id"], r)
+    events = _rows(
+        """SELECT l.site_id, e.ts, e.plate_key, e.kind, e.old_value, e.new_value FROM events e JOIN listings l ON l.id = e.listing_id
+           WHERE e.site = ? AND e.ts >= ? ORDER BY e.id""", (site, since))
+    runs = _rows(f"SELECT {', '.join(_SHARED_RUN)} FROM runs WHERE site = ? AND started >= ? AND status = 'ok' ORDER BY id", (site, since))
+    return {"rows": list(rows.values()), "events": events, "runs": runs}
+
+
+def share_in(site: str, data: dict) -> list[dict]:
+    """Save what another computer passed on, exactly as it saw it. Returns the news (new / price / back / gone) we
+    did not have yet. The same data twice changes nothing."""
+    news: list[dict] = []
+    changed = 0
+    with tx() as con:
+        ids: dict[str, tuple[int, dict]] = {}
+        for row in data.get("rows") or []:
+            vals = [row.get(k) for k in _SHARED]
+            lid = con.execute(
+                f"""INSERT INTO listings (site, {', '.join(_SHARED)}) VALUES (?{',?' * len(_SHARED)})
+                    ON CONFLICT (site, site_id) DO UPDATE SET {', '.join(f'{k} = excluded.{k}' for k in _SHARED if k != 'site_id')}
+                    RETURNING id""", (site, *vals)).fetchone()[0]
+            ids[str(row["site_id"])] = (lid, row)
+            if row.get("views") is not None:
+                last = con.execute("SELECT MAX(ts) FROM views_log WHERE listing_id = ?", (lid,)).fetchone()[0]
+                if last is None or parse_iso(row["last_seen"]) - parse_iso(last) >= VIEWS_LOG_EVERY:
+                    con.execute("INSERT OR IGNORE INTO views_log (listing_id, ts, views) VALUES (?,?,?)", (lid, row["last_seen"], row["views"]))
+        for e in data.get("events") or []:
+            lid, row = ids.get(str(e["site_id"]), (None, None))
+            if lid is None or con.execute("SELECT 1 FROM events WHERE listing_id = ? AND ts = ? AND kind = ?", (lid, e["ts"], e["kind"])).fetchone():
+                continue
+            con.execute(
+                "INSERT INTO events (ts, site, listing_id, plate_key, kind, old_value, new_value) VALUES (?,?,?,?,?,?,?)",
+                (e["ts"], site, lid, e["plate_key"], e["kind"], e["old_value"], e["new_value"]))
+            changed += 1
+            if e["kind"] in MARKET_KINDS:
+                item = _brief(row, lid, site, row["fresh_at"]) | {"kind": e["kind"]}
+                if e["kind"] == "price":
+                    item["old_price"] = e["old_value"]
+                news.append(item)
+        for r in data.get("runs") or []:
+            if not con.execute("SELECT 1 FROM runs WHERE site = ? AND mode = ? AND started = ?", (site, r["mode"], r["started"])).fetchone():
+                con.execute(
+                    f"INSERT INTO runs (site, {', '.join(_SHARED_RUN)}) VALUES (?{',?' * len(_SHARED_RUN)})", (site, *[r.get(k) for k in _SHARED_RUN]))
+    _note_changes(changed)
+    return news
+
+
 # ---------- runs ----------
 
 def run_start(site: str, mode: str) -> int:

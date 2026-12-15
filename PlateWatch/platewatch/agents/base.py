@@ -20,7 +20,7 @@ import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from .. import db, settings
+from .. import db, relay, settings
 from ..fetch import Blocked, Busy, Disallowed, FetchError, Fetcher, Offline
 from ..models import REASONS, SITE_LABELS, RawListing, validate
 from ..plates import iso, now_utc, parse_iso
@@ -30,6 +30,7 @@ log = logging.getLogger("platewatch.agents")
 
 BUSY = ("waiting", "The site is busy, waiting a bit")
 OFFLINE = ("offline", "No connection, trying again")
+AWAY = ("away", "The office PC is not sending this site right now")
 
 
 class NeedsFix(Exception):
@@ -84,6 +85,8 @@ class Agent(threading.Thread):
         self.data_at = None  # when this site's listings were last read, also before this start
         self.started_at = now_utc()
         self.current_mode: str | None = None
+        self.office: dict | None = None  # set when the office PC reads this site for us (relay.py)
+        self.receiver = relay.Receiver()
 
     # ----- settings and status -----
 
@@ -106,8 +109,8 @@ class Agent(threading.Thread):
 
     def status(self) -> dict:
         cfg = self.cfg()
-        goes_on = cfg["enabled"] and not self.blocked_reason  # a stopped agent has no next check
-        return {
+        goes_on = cfg["enabled"] and not self.blocked_reason and self.state != "away"  # a stopped agent has no next check
+        out = {
             "site": self.site,
             "label": self.label,
             "home": self.home,
@@ -133,7 +136,17 @@ class Agent(threading.Thread):
             "delay_seconds": cfg["delay_seconds"],
             "quick_minutes": cfg["quick_minutes"],
             "sweep_hours": cfg["sweep_hours"],
+            "office": None,
         }
+        if self.office is not None:
+            # the office PC does the reading: its times are the real ones
+            theirs = self.office.get("agent") or {}
+            out["office"] = {"why": self.office.get("why"), "key": bool(relay.load_key())}
+            out["last_quick"] = theirs.get("last_quick") or out["last_quick"]
+            out["last_sweep"] = theirs.get("last_sweep") or out["last_sweep"]
+            out["next_quick"] = theirs.get("next_quick") if goes_on else None
+            out["next_sweep"] = theirs.get("next_sweep") if goes_on else None
+        return out
 
     def _progress_out(self) -> dict | None:
         """Progress as shown: a sweep whose site gives no page count is measured against the last full sweep."""
@@ -192,6 +205,7 @@ class Agent(threading.Thread):
         self.errors_in_row = 0
         self.busy_until = 0
         self.pending = "quick"
+        self.receiver.forget()
         self.wake.set()
 
     def stop(self) -> None:
@@ -219,6 +233,10 @@ class Agent(threading.Thread):
             if self.paused:
                 self._set("paused", "Paused", None)
                 self._sleep(5)
+                continue
+            if relay.from_office(self.site):
+                self._through_the_office()
+                self._sleep(relay.EVERY)
                 continue
             if self.blocked_reason:
                 self._set("blocked", self.blocked_reason, None)
@@ -285,6 +303,8 @@ class Agent(threading.Thread):
             self.blocked_reason = f"Stopped: {exc}. PlateWatch does not work around bot checks."
             self.last_error = str(exc)
             log.warning("%s blocked: %s", self.site, exc)
+            if self.site == relay.SITE and not settings.load()["share"]["send"]:
+                db.meta_set(f"from_office:{self.site}", "1")  # this computer is not welcome there: do not ask again
         except Disallowed as exc:
             status = "disallowed"
             self.last_error = str(exc)
@@ -337,6 +357,35 @@ class Agent(threading.Thread):
             )
             self.manager.bus.publish("run", {"site": self.site, "mode": mode, "status": status, "seen": ctx.seen, "new": ctx.new})
             self._set(progress=None)
+
+    def _through_the_office(self) -> None:
+        """The office PC reads this site live and passes every check on. Nothing goes from here to the site itself."""
+        self.office = self.office or {"agent": {}, "why": None}
+        self.blocked_reason = None
+        self.pending = None
+        try:
+            data = self.receiver.fetch()
+        except relay.RelayOff as exc:
+            self.office["why"] = exc.why
+            self.last_error = str(exc)
+            if exc.why == relay.NO_LINK and relay.is_fresh(self.office["agent"]):
+                return  # one answer missed: what we have is still current
+            self._set(*(OFFLINE if exc.why == relay.NO_LINK else AWAY), None)
+            return
+        if data is not None:
+            news = db.share_in(self.site, data)
+            db.set_baseline_done(self.site)
+            self.office["agent"] = data.get("agent") or {}
+            self.data_at = parse_iso(self.office["agent"].get("data_at")) or self.data_at
+            for item in news:
+                self.manager.bus.publish(item.pop("kind"), item)
+            self.manager.bus.publish("run", {"site": self.site, "mode": "quick", "status": "ok", "new": len(news)})
+        self.last_error = None
+        fresh = relay.is_fresh(self.office["agent"])
+        self.office["why"] = None if fresh else relay.NOTHING
+        self._set(*(("idle", "Read live by the office PC") if fresh else AWAY), None)
+        if data is not None:
+            self.manager.bus.publish("agent", self.status())  # same state, new times
 
     def _wait(self, seconds: float, state: str, action: str) -> None:
         self.busy_until = time.time() + seconds
